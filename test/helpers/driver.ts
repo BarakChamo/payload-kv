@@ -16,22 +16,25 @@ export const testKV = (): TestKV => {
 /**
  * Builds the KV driver for a test run:
  * - memory: in-process (default)
- * - upstash: UPSTASH_REDIS_REST_URL/TOKEN (a real Upstash database, or the local
- *   serverless-redis-http container from `npm run redis:up`)
+ * - upstash: the local serverless-redis-http container (`npm run redis:up`), or with KV_LIVE=1 the
+ *   hosted database in UPSTASH_REDIS_REST_URL/TOKEN
  * - cloudflare: a Miniflare KV namespace (real Workers KV runtime, locally)
  */
 export const createTestDriver = async (
   kind: TestKV = testKV(),
 ): Promise<{ cleanup: () => Promise<void>; driver: KVDriver; kind: TestKV; prefix: string }> => {
   const prefix = `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+  // hosted services (credentials in .env) are only used when asked for explicitly
+  const live = process.env.KV_LIVE === '1'
   if (kind === 'upstash') {
-    const url = process.env.UPSTASH_REDIS_REST_URL ?? localRedisURL()
-    const token = process.env.UPSTASH_REDIS_REST_TOKEN ?? LOCAL_REDIS_TOKEN
+    const hosted = live && Boolean(process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN)
+    const url = hosted ? process.env.UPSTASH_REDIS_REST_URL! : localRedisURL()
+    const token = hosted ? process.env.UPSTASH_REDIS_REST_TOKEN! : LOCAL_REDIS_TOKEN
     // serverless-redis-http runs every request on one shared Redis connection: concurrent MULTI/EXEC
     // blocks collide ("MULTI calls can not be nested") and a pipeline arriving mid-transaction is queued
     // into it. Upstash itself isolates requests, so only the local proxy is serialized.
     let chain: Promise<unknown> = Promise.resolve()
-    const local = !process.env.UPSTASH_REDIS_REST_URL
+    const local = !hosted
     const serialFetch: typeof fetch = (input, init) => {
       if (!local) {
         return fetch(input, init)
@@ -54,6 +57,23 @@ export const createTestDriver = async (
     }
   }
   if (kind === 'cloudflare') {
+    // A real Cloudflare account (REST API): CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN (Workers KV
+    // Storage edit) and CLOUDFLARE_KV_NAMESPACE_ID (use a namespace dedicated to tests).
+    const { CLOUDFLARE_ACCOUNT_ID: accountId, CLOUDFLARE_API_TOKEN: apiToken, CLOUDFLARE_KV_NAMESPACE_ID: namespaceId } = process.env
+    if (live && accountId && apiToken && namespaceId) {
+      const driver = cloudflareKVDriver({ accountId, apiToken, namespaceId })
+      return {
+        cleanup: async () => {
+          const keys = await driver.keys(`${prefix}:`)
+          for (let i = 0; i < keys.length; i += 100) {
+            await driver.exec([['del', ...keys.slice(i, i + 100)]])
+          }
+        },
+        driver,
+        kind,
+        prefix,
+      }
+    }
     // CF_MINIFLARE=1 runs the whole suite on the real Workers runtime (slow: one local HTTP call
     // per KV operation); by default an in-process namespace with the same API is used.
     if (process.env.CF_MINIFLARE === '1') {

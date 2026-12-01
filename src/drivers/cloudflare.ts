@@ -14,7 +14,18 @@ export type KVNamespaceLike = {
   put(key: string, value: string, options?: { expiration?: number; expirationTtl?: number }): Promise<void>
 }
 
-export type CloudflareKVDriverOptions =
+type CommonOptions = {
+  /**
+   * Read-your-writes: remember this process's writes for `seconds` and serve reads of those keys
+   * locally. Cloudflare caches KV reads at the edge (~60s), so without it an overwrite can stay
+   * invisible to the next read for up to a minute. Writes from other instances are still seen only
+   * after Cloudflare's cache expires. Default `{ seconds: 65, maxKeys: 10000 }`; `false` disables.
+   */
+  readYourWrites?: { maxKeys?: number; seconds?: number } | false
+}
+
+export type CloudflareKVDriverOptions = CommonOptions &
+  (
   | {
       /** Cloudflare account id (REST API mode). */
       accountId: string
@@ -30,6 +41,7 @@ export type CloudflareKVDriverOptions =
       binding: KVNamespaceLike
       now?: () => number
     }
+  )
 
 /** Cloudflare KV rejects expirations closer than 60s; shorter TTLs are enforced on read instead. */
 const CF_MIN_TTL_MS = 60_000
@@ -105,11 +117,37 @@ export const cloudflareKVRestNamespace = (options: {
 export const cloudflareKVDriver = (options: CloudflareKVDriverOptions): KVDriver => {
   const ns = 'binding' in options ? options.binding : cloudflareKVRestNamespace(options)
   const now = ('now' in options && options.now) || (() => Date.now())
+  const ryw = options.readYourWrites === false ? undefined : { maxKeys: 10_000, seconds: 65, ...options.readYourWrites }
+  /** This process's recent writes: key → value written (undefined = deleted) and until when to trust it. */
+  const recent = new Map<string, { raw: null | string; until: number }>()
+  const remember = (key: string, raw: null | string) => {
+    if (!ryw) {
+      return
+    }
+    recent.delete(key) // re-insert to keep Map order = recency
+    recent.set(key, { raw, until: Date.now() + ryw.seconds * 1000 })
+    if (recent.size > ryw.maxKeys) {
+      recent.delete(recent.keys().next().value!)
+    }
+  }
+  const getRaw = async (key: string): Promise<null | string> => {
+    const hit = recent.get(key)
+    if (hit) {
+      if (hit.until > Date.now()) {
+        return hit.raw
+      }
+      recent.delete(key)
+    }
+    return ns.get(key, 'text')
+  }
   const engine = createEngine(
     {
-      delete: (key) => ns.delete(key),
+      delete: async (key) => {
+        await ns.delete(key)
+        remember(key, null)
+      },
       get: async (key) => {
-        const raw = await ns.get(key, 'text')
+        const raw = await getRaw(key)
         if (raw === null) {
           return undefined
         }
@@ -135,7 +173,9 @@ export const cloudflareKVDriver = (options: CloudflareKVDriverOptions): KVDriver
         if (entry.e !== undefined && entry.e - now() >= CF_MIN_TTL_MS) {
           putOptions.expiration = Math.ceil(entry.e / 1000)
         }
-        await ns.put(key, JSON.stringify(entry), putOptions)
+        const raw = JSON.stringify(entry)
+        await ns.put(key, raw, putOptions)
+        remember(key, raw)
       },
     },
     now,

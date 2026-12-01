@@ -4,7 +4,7 @@ No accounts or long-lived services are needed:
 - Databases are throwaway: SQLite temp files, `embedded-postgres`, and `mongodb-memory-server` (a replica set, so transactions run).
 - KV backends:
   - memory: in-process.
-  - upstash: a real Redis behind Upstash's REST protocol (`serverless-redis-http`, via `npm run redis:up`), or a real Upstash database through `UPSTASH_REDIS_REST_URL`/`_TOKEN`.
+  - upstash: a real Redis behind Upstash's REST protocol (`serverless-redis-http`, via `npm run redis:up`), or, with `KV_LIVE=1`, the hosted database in `UPSTASH_REDIS_REST_URL`/`_TOKEN`.
   - cloudflare: the Cloudflare driver on an in-process Workers KV namespace for the integration matrix, and on the real Workers runtime (Miniflare) in `test/unit/miniflare.test.ts`.
 
 | Suite | What it covers |
@@ -39,7 +39,22 @@ Payload 4 = 4.0.0-beta.12; Payload 3 = 3.94.2 (via `scripts/test-payload3.sh`).
 | e2e · memory KV | ✅ 5/5 | ✅ 5/5 |
 | e2e · Redis KV | ✅ 5/5 | — |
 
-The Lua scripts ran on real Redis 7 (behind `serverless-redis-http`). Not yet run against a hosted Upstash, Vercel KV or Cloudflare account: run `TEST_KV=upstash` with real credentials before release.
+The Lua scripts ran on real Redis 7 (behind `serverless-redis-http`). Hosted Upstash and Cloudflare were verified too; see Hosted services below. Vercel KV uses the same Upstash REST protocol and driver.
+
+## Hosted services (live suites)
+
+`npm run test:live` runs the driver checks against real services, and `TEST_KV=upstash|cloudflare npm run test:live` adds a small end-to-end Payload app. Credentials come from `.env`:
+- `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`
+- `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_KV_NAMESPACE_ID`
+
+Tests use random key prefixes and delete their keys afterwards. Hosted services are used only when asked for: the live project sets `KV_LIVE=1`, and `KV_LIVE=1 TEST_KV=upstash npm run test:int` runs the whole integration matrix against hosted Upstash. Without `KV_LIVE=1`, tests always use the local backends even when `.env` has credentials. The same works for Cloudflare, but Cloudflare's API rate limit (about 1,200 requests per 5 minutes) makes that impractical for Cloudflare.
+
+Results on 2026-12-01:
+- **Upstash** (database `payload-kv-tests`, us-east-1): driver checks pass, covering commands, Lua scripts via `EVAL` then `EVALSHA`, `cjson`, scripts inside MULTI, `SINTER`/`SUNION`, and the sync token. End-to-end passes 2/2, and the **full integration suite passes 72/72** against it (`KV_LIVE=1 TEST_KV=upstash npm run test:int`, about 7 minutes).
+- **Cloudflare** (namespace `payload-kv-tests`, REST API): driver checks pass. End-to-end passes 2/2.
+- **Found by the live runs, now fixed and covered by tests:**
+  - Cloudflare's edge rejected index keys containing control characters. Keys are now printable, and long values are hashed to respect the 512-byte key limit.
+  - Cloudflare caches reads, so an overwrite was invisible for about 52s. The driver now has read-your-writes.
 
 ## Notes
 
