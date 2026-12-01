@@ -44,6 +44,12 @@
 - **Cloudflare / memory:** each batch prefetches its keys in parallel, works on that copy and writes back only changed keys.
 - New commands: `SINTER`, `SUNION`, `SPOP`, plus named atomic scripts.
 
+### Verified on hosted services
+- Live suites for Upstash and Cloudflare (`npm run test:live`).
+- Fixes found by the live runs:
+  - Index keys are printable (Cloudflare rejected control characters), and long values are hashed to stay under Cloudflare's 512-byte key limit.
+  - The Cloudflare driver adds read-your-writes (`readYourWrites`), because Cloudflare's edge cache kept overwrites invisible for about 52s.
+
 ### Tests
 - New efficiency suite asserting round trips, command shapes, documents loaded and database calls.
 - New Miniflare conformance suite for the Cloudflare driver.

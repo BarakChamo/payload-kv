@@ -56,6 +56,18 @@ describe('KV collections', () => {
     expect(keys).toEqual([])
   })
 
+  test('long indexed values (hashed index keys) still query and stay unique', async () => {
+    const long = `LONG-${'x'.repeat(400)}`
+    const doc = await reserve({ code: long })
+    const found = await t.payload.find({ collection: 'reservations', where: { code: { equals: long } }, ...O })
+    expect(found.docs.map((d) => d.id)).toEqual([doc.id])
+    expect((await t.payload.find({ collection: 'reservations', where: { code: { equals: `${long}y` } }, ...O })).totalDocs).toBe(0)
+    await expect(reserve({ code: long })).rejects.toThrow()
+    // a value starting with "!" never collides with "no value"
+    await reserve({ code: '!null' })
+    expect((await t.payload.find({ collection: 'reservations', where: { code: { equals: '!null' } }, ...O })).totalDocs).toBe(1)
+  })
+
   test('validation and unique constraints still apply', async () => {
     await expect(t.payload.create({ collection: 'reservations', data: { seats: 1 } as never, ...O })).rejects.toThrow()
     await reserve({ code: 'UNIQUE-1' })

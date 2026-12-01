@@ -7,7 +7,7 @@ import type { KVService } from '../service.js'
 import type { ResolvedKVCollection } from '../types.js'
 
 import { decodeValue, encodeValue, toNumber } from '../drivers/types.js'
-import { encodeIndexValue } from '../keys.js'
+import { encodeIndexValue, MAX_KEY_VALUE_LENGTH } from '../keys.js'
 import { ulid } from '../utils/ulid.js'
 import { coerce, KVQueryError, matchesWhere, parseSort, resolveFieldInfo, sortDocs, valuesAt } from './where.js'
 
@@ -304,7 +304,11 @@ export class KVCollectionStore {
         }
         const info = resolveFieldInfo(this.fields, path)
         if (index.type === 'eq' && (op === 'equals' || op === 'in')) {
-          const keys = [...new Set(listOperand(operand, op).map((v) => this.keys.eq(this.slug, path, coerce(v, info.type))))]
+          const values = listOperand(operand, op).map((v) => coerce(v, info.type))
+          if (values.some((v) => v !== null && String(v).length > MAX_KEY_VALUE_LENGTH)) {
+            exact = false // hashed index key: verify matches against the documents
+          }
+          const keys = [...new Set(values.map((v) => this.keys.eq(this.slug, path, v)))]
           if (keys.length === 1) {
             eqKeys.push(keys[0]!)
           } else {

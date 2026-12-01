@@ -20,18 +20,38 @@
  */
 export type Keys = ReturnType<typeof createKeys>
 
+/** Values longer than this are hashed in index keys (Cloudflare KV keys are limited to 512 bytes). */
+export const MAX_KEY_VALUE_LENGTH = 200
+
+/** 64-bit FNV-1a (sync, dependency-free) as 16 hex characters. */
+const fnv1a64 = (text: string): string => {
+  let hash = 0xcbf29ce484222325n
+  for (const byte of new TextEncoder().encode(text)) {
+    hash ^= BigInt(byte)
+    hash = (hash * 0x100000001b3n) & 0xffffffffffffffffn
+  }
+  return hash.toString(16).padStart(16, '0')
+}
+
+/**
+ * Encodes a value for an index key. Only printable characters (Cloudflare rejects control
+ * characters in keys): "no value" is `!null`, and values starting with `!` get it doubled so they
+ * can't collide with it. Long values are hashed (`!h:` + 64-bit hash); queries on them are not
+ * treated as exact, so a collision can never return a wrong document.
+ */
 const enc = (value: unknown): string => {
   if (value === null || value === undefined) {
-    return '\u0000null'
+    return '!null'
   }
   if (typeof value === 'object' && 'value' in (value as object) && 'relationTo' in (value as object)) {
     const v = value as { relationTo: string; value: unknown }
     return `${v.relationTo}|${enc(v.value)}`
   }
-  if (value instanceof Date) {
-    return value.toISOString()
+  const text = value instanceof Date ? value.toISOString() : String(value)
+  if (text.length > MAX_KEY_VALUE_LENGTH) {
+    return `!h:${fnv1a64(text)}`
   }
-  return String(value)
+  return text.startsWith('!') ? `!${text}` : text
 }
 
 export const createKeys = (prefix: string) => {
