@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 import { getKV } from '../../src/index.js'
 import { setupTestPayload, type TestContext } from '../helpers/payload.js'
+import { skipOnQuota } from './quota.js'
 
 /**
  * End-to-end on a hosted KV service, selected like the integration suite:
@@ -21,11 +22,12 @@ describe.skipIf(!configured)(`payload-kv on hosted ${kv}`, () => {
   beforeAll(async () => {
     t = await setupTestPayload()
   })
+  const run = (fn: () => Promise<void>) => (ctx: { skip: (note?: string) => void }) => skipOnQuota(ctx, fn)
   afterAll(async () => {
     await t?.cleanup()
   })
 
-  test('KV fields on a database document', async () => {
+  test('KV fields on a database document', run(async () => {
     const api = getKV(t.payload)
     const post = await t.payload.create({ collection: 'posts', data: { banner: 'Hello', score: 7, title: 'Live' } as never, ...O })
     expect(await api.incr({ by: 3, collection: 'posts', field: 'views', id: post.id, ...O })).toBe(3)
@@ -45,9 +47,9 @@ describe.skipIf(!configured)(`payload-kv on hosted ${kv}`, () => {
     await api.incr({ by: 10, collection: 'posts', field: 'views', id: other.id, ...O })
     const top = await t.payload.find({ collection: 'posts', limit: 2, sort: '-views', where: { views: { greater_than: 0 } }, ...O })
     expect(top.docs.map((d) => d.title)).toEqual(['Live 2', 'Live'])
-  })
+  }))
 
-  test('a collection stored in KV: CRUD, indexes, TTL and relationships', async () => {
+  test('a collection stored in KV: CRUD, indexes, TTL and relationships', run(async () => {
     const post = await t.payload.create({ collection: 'posts', data: { title: 'Event' } as never, ...O })
     const a = await t.payload.create({ collection: 'reservations', data: { code: 'LIVE-A', post: post.id, seats: 2, status: 'held' } as never, ...O })
     await t.payload.create({ collection: 'reservations', data: { code: 'LIVE-B', post: post.id, seats: 5, status: 'confirmed' } as never, ...O })
@@ -68,5 +70,5 @@ describe.skipIf(!configured)(`payload-kv on hosted ${kv}`, () => {
 
     await t.payload.delete({ collection: 'reservations', id: a.id, ...O })
     expect((await t.payload.count({ collection: 'reservations', ...O })).totalDocs).toBe(1)
-  })
+  }))
 })
