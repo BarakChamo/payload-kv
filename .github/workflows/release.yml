@@ -1,7 +1,9 @@
 name: Release
 
 # Push a tag matching the package version (e.g. `v0.1.0`) to publish to npm and create a GitHub
-# release. Requires the repository secret NPM_TOKEN (an npm automation / granular publish token).
+# release. Publishing uses npm trusted publishing (OIDC): no token; the package's npm settings list
+# this repository and workflow (`release.yml`) as a trusted publisher. Re-running is safe: an
+# already-published version or existing release is skipped.
 on:
   push:
     tags: ['v*']
@@ -32,13 +34,21 @@ jobs:
       - run: npm run lint
       - run: npm run test:unit
       - run: npm run build
-      - run: npm publish --provenance --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Publish to npm (trusted publishing)
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if npm view "payload-kv@$version" version >/dev/null 2>&1; then
+            echo "payload-kv@$version is already on npm; skipping publish"
+          else
+            npm publish --provenance --access public
+          fi
       - name: GitHub release from the CHANGELOG section
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="${GITHUB_REF_NAME#v}"
           awk -v v="$version" '$0 ~ "^## "v"( |$)" {on=1; next} on && /^## / {exit} on {print}' CHANGELOG.md > release-notes.md
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "Release $GITHUB_REF_NAME already exists"; exit 0
+          fi
           gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file release-notes.md
