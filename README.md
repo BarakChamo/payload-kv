@@ -1,5 +1,7 @@
 # payload-kv
 
+[![CI](https://github.com/BarakChamo/payload-kv/actions/workflows/ci.yml/badge.svg)](https://github.com/BarakChamo/payload-kv/actions/workflows/ci.yml) [![npm](https://img.shields.io/npm/v/payload-kv.svg)](https://www.npmjs.com/package/payload-kv) [![license](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
+
 Keep high-churn and short-lived data in a serverless KV store (Upstash Redis, Vercel KV, Cloudflare KV) while it behaves like ordinary Payload data. It works with the Local API, REST, GraphQL, access control, `depth` population, `select`, and `where`/`sort`.
 
 Works with **Payload 4 (beta) and Payload 3 (≥ 3.94)** from the same package, on Postgres, SQLite and MongoDB.
