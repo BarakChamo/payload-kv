@@ -1,0 +1,54 @@
+import { afterAll, beforeAll, expect, test } from 'vitest'
+import type { KVDriver } from '../../src/drivers/types.js'
+import { getKV } from '../../src/index.js'
+import { setupTestPayload, type TestContext } from '../helpers/payload.js'
+
+let t: TestContext
+const O = { overrideAccess: true } as const
+const stats = { cmds: 0, trips: 0, byOp: {} as Record<string, number>, db: {} as Record<string, number> }
+const reset = () => { stats.cmds = 0; stats.trips = 0; stats.byOp = {}; stats.db = {} }
+const out: string[] = []
+const report = (label: string, ms: number) => out.push(`${label.padEnd(58)} trips=${String(stats.trips).padStart(4)} cmds=${String(stats.cmds).padStart(5)} db=${JSON.stringify(stats.db)} ops=${JSON.stringify(stats.byOp)} ${ms.toFixed(0)}ms`)
+const measure = async (label: string, fn: () => Promise<unknown>) => { reset(); const s = performance.now(); await fn(); report(label, performance.now() - s) }
+
+beforeAll(async () => {
+  t = await setupTestPayload()
+  const d = t.driver as KVDriver & { exec: KVDriver['exec'] }
+  const exec = d.exec.bind(d)
+  ;(d as any).exec = (cmds: any[], o: any) => { stats.trips++; stats.cmds += cmds.length; for (const c of cmds) stats.byOp[c[0]] = (stats.byOp[c[0]] ?? 0) + 1; return exec(cmds, o) }
+  const db = t.payload.db as any
+  for (const m of ['find', 'findOne', 'count', 'updateOne', 'create']) { const orig = db[m]; db[m] = function (a: any) { if (!a?.collection?.startsWith?.('payload-')) stats.db[`${m}:${a.collection}`] = (stats.db[`${m}:${a.collection}`] ?? 0) + 1; return orig.call(this, a) } }
+  const kv = getKV(t.payload)
+  for (let i = 0; i < 100; i++) {
+    const p = await t.payload.create({ collection: 'posts', data: { title: `P${i}`, score: i } as never, ...O })
+    await kv.incr({ by: i, collection: 'posts', field: 'views', id: p.id, ...O })
+    if (i % 3 === 0) await kv.add({ collection: 'posts', field: 'likes', id: p.id, member: 'u1', ...O })
+  }
+  for (let i = 0; i < 2000; i++) await t.payload.create({ collection: 'reservations', data: { code: `R${i}`, seats: i % 10, status: i % 4 ? 'held' : 'confirmed', user: i % 2 ? t.users.alice.id : t.users.bob.id } as never, ...O })
+}, 600_000)
+afterAll(async () => { (await import('node:fs')).writeFileSync(process.env.BENCH_OUT ?? 'bench-results.txt', out.join('\n') + '\n'); await t?.cleanup() })
+
+test('bench', async () => {
+  const kv = getKV(t.payload)
+  await measure('find posts limit 100 (all KV fields)', () => t.payload.find({ collection: 'posts', limit: 100, ...O }))
+  await measure('find posts limit 100 select {title,views}', () => t.payload.find({ collection: 'posts', limit: 100, select: { title: true, views: true } as never, ...O }))
+  await measure('find posts sort -views limit 10', () => t.payload.find({ collection: 'posts', limit: 10, sort: '-views', select: { title: true } as never, ...O }))
+  await measure('find posts where views>90 limit 10', () => t.payload.find({ collection: 'posts', limit: 10, where: { views: { greater_than: 90 } }, select: { title: true } as never, ...O }))
+  await measure('find posts where views<5 (not_in path) limit 10', () => t.payload.find({ collection: 'posts', limit: 10, where: { views: { less_than: 5 } }, select: { title: true } as never, ...O }))
+  await measure('users find depth 1 (kvJoin, overrideAccess)', () => t.payload.find({ collection: 'users', depth: 1, limit: 10, ...O }))
+  await measure('users find depth 0 as alice (kvJoin + Where access)', async () => (await t.api('GET', '/users?depth=0&limit=10', { as: 'alice' })).json())
+  await measure('reservations list default (2000 docs)', () => t.payload.find({ collection: 'reservations', limit: 10, ...O }))
+  await measure('reservations count (no where)', () => t.payload.count({ collection: 'reservations', ...O }))
+  await measure('reservations status=held limit 10 (eq index)', () => t.payload.find({ collection: 'reservations', limit: 10, where: { status: { equals: 'held' } }, ...O }))
+  await measure('reservations status=held & seats=3 limit 10', () => t.payload.find({ collection: 'reservations', limit: 10, where: { status: { equals: 'held' }, seats: { equals: 3 } }, ...O }))
+  await measure('reservations list as alice (Where access) limit 10', async () => (await t.api('GET', '/reservations?limit=10', { as: 'alice' })).json())
+  const r = (await t.payload.find({ collection: 'reservations', limit: 1, ...O })).docs[0]!
+  await measure('reservations findByID', () => t.payload.findByID({ collection: 'reservations', id: r.id, ...O }))
+  await measure('reservations update by id', () => t.payload.update({ collection: 'reservations', id: r.id, data: { seats: 9 }, ...O }))
+  const p = (await t.payload.find({ collection: 'posts', limit: 1, ...O })).docs[0]!
+  await measure('kv.incr local (overrideAccess)', () => kv.incr({ collection: 'posts', field: 'views', id: p.id, ...O }))
+  await measure('REST incr as editor', () => t.api('POST', `/posts/${p.id}/kv/views/incr`, { as: 'editor', body: { by: 1 } }))
+  await measure('REST toggle like as alice', () => t.api('POST', `/posts/${p.id}/kv/likes/toggle`, { as: 'alice' }))
+  await measure('sync (100 dirty views)', () => kv.sync())
+  expect(1).toBe(1)
+}, 600_000)

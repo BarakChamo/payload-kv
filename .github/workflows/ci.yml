@@ -1,0 +1,87 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    name: Payload ${{ matrix.payload }} · ${{ matrix.db }} · ${{ matrix.kv }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        payload: ['4', '3']
+        db: [sqlite, mongodb, postgres]
+        kv: [memory]
+        include:
+          - { payload: '4', db: sqlite, kv: upstash }
+          - { payload: '4', db: sqlite, kv: cloudflare }
+          - { payload: '3', db: postgres, kv: upstash }
+    services:
+      redis:
+        image: redis:7-alpine
+        ports: ['6390:6379']
+      srh:
+        image: hiett/serverless-redis-http:latest
+        ports: ['8079:80']
+        env:
+          SRH_MODE: env
+          SRH_TOKEN: payload-kv-local-token
+          SRH_CONNECTION_STRING: redis://redis:6379
+    env:
+      TEST_DB: ${{ matrix.db }}
+      TEST_KV: ${{ matrix.kv }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - name: Payload 4
+        if: matrix.payload == '4'
+        run: |
+          npm run typecheck
+          npm run lint
+          npm run test:unit
+          npm run test:int
+      - name: Payload 3
+        if: matrix.payload == '3'
+        run: |
+          scripts/test-payload3.sh typecheck
+          scripts/test-payload3.sh unit
+          scripts/test-payload3.sh int
+
+  e2e:
+    name: E2E (Payload ${{ matrix.payload }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        payload: ['4', '3']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: npx playwright install --with-deps chromium
+      - if: matrix.payload == '4'
+        run: npm run test:e2e
+      - if: matrix.payload == '3'
+        run: scripts/test-payload3.sh e2e
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: npm run build
+      - run: npm pack --dry-run

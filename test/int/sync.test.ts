@@ -1,0 +1,92 @@
+import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+
+import { getKV } from '../../src/index.js'
+import { setupTestPayload, type TestContext } from '../helpers/payload.js'
+
+let t: TestContext
+const O = { overrideAccess: true } as const
+
+beforeAll(async () => {
+  t = await setupTestPayload({ pluginOptions: { builtinKV: true, sync: { secret: 'cron-secret' } } })
+})
+afterAll(async () => {
+  await t?.cleanup()
+})
+
+const raw = async (id: number | string) =>
+  (await t.payload.db.findOne({ collection: 'posts', where: { id: { equals: id } } })) as Record<string, unknown>
+
+describe('write-behind sync', () => {
+  test('sync copies dirty values into hidden snapshot columns without touching other data', async () => {
+    const post = await t.payload.create({ collection: 'posts', data: { category: 'news', title: 'Synced' } as never, ...O })
+    const kv = getKV(t.payload)
+    await kv.incr({ by: 12, collection: 'posts', field: 'views', id: post.id, ...O })
+    await kv.push({ collection: 'posts', field: 'comments', id: post.id, item: { body: 'first' }, ...O })
+    expect((await raw(post.id)).viewsSnapshot ?? null).toBeNull()
+
+    const result = await kv.sync()
+    expect(result.synced).toBeGreaterThanOrEqual(2)
+    const row = await raw(post.id)
+    expect(row.viewsSnapshot).toBe(12)
+    expect((row.commentsSnapshot as { body: string }[])[0]!.body).toBe('first')
+    expect(row).toMatchObject({ category: 'news', title: 'Synced', updatedAt: post.updatedAt })
+
+    // nothing dirty → nothing to do
+    expect((await kv.sync()).synced).toBe(0)
+
+    // snapshots are hidden from API responses
+    const found = await t.payload.findByID({ collection: 'posts', id: post.id, ...O })
+    expect(found).not.toHaveProperty('viewsSnapshot')
+  })
+
+  test('hydrate on miss: a lost KV value is served from the snapshot and re-seeded', async () => {
+    const post = await t.payload.create({ collection: 'posts', data: { title: 'Hydrate' } as never, ...O })
+    const kv = getKV(t.payload)
+    await kv.incr({ by: 30, collection: 'posts', field: 'views', id: post.id, ...O })
+    await kv.sync()
+    // simulate losing Redis data
+    await t.driver.exec([['del', `${t.prefix}:v1:f:posts:${post.id}:views`]])
+    await t.driver.exec([['zrem', `${t.prefix}:v1:i:posts:views`, String(post.id)]])
+
+    const found = await t.payload.findByID({ collection: 'posts', id: post.id, ...O })
+    expect(found.views).toBe(30)
+    const [restored] = await t.driver.exec([['get', `${t.prefix}:v1:f:posts:${post.id}:views`]])
+    expect(Number(restored)).toBe(30)
+    const [score] = await t.driver.exec([['zscore', `${t.prefix}:v1:i:posts:views`, String(post.id)]])
+    expect(score).toBe(30)
+    expect(await kv.incr({ collection: 'posts', field: 'views', id: post.id, ...O })).toBe(31)
+  })
+
+  test('the payload-kv-sync job task runs through Payload jobs', async () => {
+    const post = await t.payload.create({ collection: 'posts', data: { title: 'Job' } as never, ...O })
+    await getKV(t.payload).incr({ by: 3, collection: 'posts', field: 'views', id: post.id, ...O })
+    await t.payload.jobs.queue({ input: {}, overrideAccess: true, task: 'payload-kv-sync' as never } as never)
+    await t.payload.jobs.run({ overrideAccess: true } as never)
+    expect((await raw(post.id)).viewsSnapshot).toBe(3)
+  })
+
+  test('maintenance endpoints require the cron secret or an admin user', async () => {
+    expect((await t.api('POST', '/_kv/sync')).status).toBe(401)
+    expect((await t.api('POST', '/_kv/sync', { headers: { authorization: 'Bearer wrong' } })).status).toBe(401)
+    const ok = await t.api('GET', '/_kv/sync', { headers: { authorization: 'Bearer cron-secret' } })
+    expect(ok.status).toBe(200)
+    expect(await ok.json()).toMatchObject({ fields: 2 })
+    const pruned = await t.api('POST', '/_kv/prune', { as: 'admin' })
+    expect(pruned.status).toBe(200)
+    expect(await pruned.json()).toMatchObject({ removed: expect.any(Number) })
+  })
+})
+
+describe("Payload's built-in KV (builtinKV: true)", () => {
+  test('payload.kv is stored in the KV driver instead of a database collection', async () => {
+    await t.payload.kv.set('greeting', { hello: 'world' })
+    expect(await t.payload.kv.get('greeting')).toEqual({ hello: 'world' })
+    expect(await t.payload.kv.has('greeting')).toBe(true)
+    expect(await t.payload.kv.keys()).toContain('greeting')
+    const [stored] = await t.driver.exec([['get', `${t.prefix}:v1:kv:greeting`]])
+    expect(JSON.parse(stored as string)).toEqual({ hello: 'world' })
+    await t.payload.kv.delete('greeting')
+    expect(await t.payload.kv.get('greeting')).toBeNull()
+    expect(t.payload.collections).not.toHaveProperty('payload-kv')
+  })
+})
