@@ -47,7 +47,7 @@ The Lua scripts ran on real Redis 7 (behind `serverless-redis-http`). Hosted Ups
 - `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`
 - `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_KV_NAMESPACE_ID`
 
-Tests use random key prefixes and delete their keys afterwards. Hosted services are used only when asked for: the live project sets `KV_LIVE=1`, and `KV_LIVE=1 TEST_KV=upstash npm run test:int` runs the whole integration matrix against hosted Upstash. Without `KV_LIVE=1`, tests always use the local backends even when `.env` has credentials. The same works for Cloudflare, but Cloudflare's API rate limit (about 1,200 requests per 5 minutes) makes that impractical for Cloudflare.
+Tests use random key prefixes and delete their keys afterwards. Cloudflare's free plan allows about 1,000 KV writes per day; when that quota is used up, Cloudflare answers `429 … free usage limit`, and the live tests report a skip with that reason instead of failing. Hosted services are used only when asked for: the live project sets `KV_LIVE=1`, and `KV_LIVE=1 TEST_KV=upstash npm run test:int` runs the whole integration matrix against hosted Upstash. Without `KV_LIVE=1`, tests always use the local backends even when `.env` has credentials. The same works for Cloudflare, but Cloudflare's API rate limit (about 1,200 requests per 5 minutes) makes that impractical for Cloudflare.
 
 Results on 2026-12-01:
 - **Upstash** (database `payload-kv-tests`, us-east-1): driver checks pass, covering commands, Lua scripts via `EVAL` then `EVALSHA`, `cjson`, scripts inside MULTI, `SINTER`/`SUNION`, and the sync token. End-to-end passes 2/2, and the **full integration suite passes 72/72** against it (`KV_LIVE=1 TEST_KV=upstash npm run test:int`, about 7 minutes).
