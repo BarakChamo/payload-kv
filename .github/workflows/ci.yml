@@ -79,7 +79,8 @@ jobs:
     # (tests skip themselves otherwise).
     name: Live (hosted KV)
     runs-on: ubuntu-latest
-    if: github.event_name == 'push'
+    # secrets are available on pushes and on pull requests from this repository (not from forks)
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
     env:
       UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
       UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
