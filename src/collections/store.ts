@@ -309,7 +309,9 @@ export class KVCollectionStore {
             exact = false // hashed index key: verify matches against the documents
           }
           const keys = [...new Set(values.map((v) => this.keys.eq(this.slug, path, v)))]
-          if (keys.length === 1) {
+          if (!keys.length) {
+            idLists.push([]) // `in: []` matches nothing
+          } else if (keys.length === 1) {
             eqKeys.push(keys[0]!)
           } else {
             unions.push(keys)
@@ -396,20 +398,35 @@ export class KVCollectionStore {
   }
 
   /** Ids that are still alive (drops ids whose documents have expired but are not cleaned up yet). */
+  /**
+   * Ids that exist (are in the `all` index — id lists in a where come straight from the operand)
+   * and have not expired. One pipeline.
+   */
   private async alive(ids: string[]): Promise<string[]> {
-    if (!ids.length || !this.options.ttl) {
+    if (!ids.length) {
       return ids
     }
-    const now = this.now()
-    const expiries: (null | number)[] = []
+    const withTTL = Boolean(this.options.ttl)
     const cmds: KVCommand[] = []
     for (let i = 0; i < ids.length; i += 1000) {
-      cmds.push(['zmscore', this.keys.expiry(this.slug), ...ids.slice(i, i + 1000)])
+      const chunk = ids.slice(i, i + 1000)
+      cmds.push(['zmscore', this.keys.all(this.slug), ...chunk])
+      if (withTTL) {
+        cmds.push(['zmscore', this.keys.expiry(this.slug), ...chunk])
+      }
     }
-    for (const r of (await this.driver.exec(cmds)) as unknown[][]) {
-      expiries.push(...r.map(toNumber))
+    const results = (await this.driver.exec(cmds)) as unknown[][]
+    const exists: (null | number)[] = []
+    const expiries: (null | number)[] = []
+    let r = 0
+    for (let i = 0; i < ids.length; i += 1000) {
+      exists.push(...(results[r++] ?? []).map(toNumber))
+      if (withTTL) {
+        expiries.push(...(results[r++] ?? []).map(toNumber))
+      }
     }
-    return ids.filter((_, i) => expiries[i] === null || expiries[i]! > now)
+    const now = this.now()
+    return ids.filter((_, i) => exists[i] !== null && (!withTTL || expiries[i] === null || expiries[i]! > now))
   }
 
   /** The sorted set holding sort scores for `path`, or `'id'` for id ordering, or undefined. */
@@ -438,28 +455,38 @@ export class KVCollectionStore {
       chunks.push(all.slice(i, i + 1000))
     }
     const withTTL = Boolean(this.options.ttl)
+    const allKey = this.keys.all(this.slug)
+    const separateScores = source !== 'id' && source !== allKey
     for (const chunk of chunks) {
+      cmds.push(['zmscore', allKey, ...chunk]) // existence (and createdAt scores)
       if (withTTL) {
         cmds.push(['zmscore', this.keys.expiry(this.slug), ...chunk])
       }
-      if (source !== 'id') {
+      if (separateScores) {
         cmds.push(['zmscore', source, ...chunk])
       }
     }
-    const results = (cmds.length ? await this.driver.exec(cmds) : []) as unknown[][]
+    const results = (await this.driver.exec(cmds)) as unknown[][]
+    const exists: (null | number)[] = []
     const expiries: (null | number)[] = []
     const scores: (null | number)[] = []
     let r = 0
     for (const chunk of chunks) {
+      const created = (results[r++] ?? chunk.map(() => null)).map(toNumber)
+      exists.push(...created)
       if (withTTL) {
         expiries.push(...(results[r++] ?? chunk.map(() => null)).map(toNumber))
       }
-      if (source !== 'id') {
+      if (separateScores) {
         scores.push(...(results[r++] ?? chunk.map(() => null)).map(toNumber))
+      } else if (source === allKey) {
+        scores.push(...created)
       }
     }
     const now = this.now()
-    const live = all.map((id, i) => ({ i, id })).filter(({ i }) => !withTTL || expiries[i] === null || expiries[i]! > now)
+    const live = all
+      .map((id, i) => ({ i, id }))
+      .filter(({ i }) => exists[i] !== null && (!withTTL || expiries[i] === null || expiries[i]! > now))
     if (source === 'id') {
       return live.map((x) => x.id).sort((a, b) => (desc ? b.localeCompare(a) : a.localeCompare(b)))
     }
@@ -528,6 +555,10 @@ export class KVCollectionStore {
     // Index-only plan: the indexes answer the filter, the sort key has a sorted set → order ids by
     // score and load only the requested page.
     if (plan.exact && single && this.sortSource(single.path)) {
+      if (!plan.ids) {
+        const [count] = (await this.driver.exec([['zcard', this.keys.all(this.slug)]])) as [number]
+        this.guardScan(count)
+      }
       const ids = plan.ids ?? (await this.allIDs())
       const usePagination = args.pagination !== false && args.limit !== 0
       const limit = usePagination ? (args.limit ?? 10) : 0
@@ -740,7 +771,18 @@ export class KVCollectionStore {
     if (!checks.length) {
       return
     }
-    const results = (await this.driver.exec(checks.map((c) => ['smembers', this.eqKey(c.name, c.value)] as KVCommand))) as string[][]
+    const results = (await this.driver.exec(
+      checks.map((c) => {
+        const index = this.options.indexes.find((i) => i.field === c.name)
+        if (index?.type === 'range') {
+          const score = coerce(c.value, resolveFieldInfo(this.fields, c.name).type)
+          if (typeof score === 'number') {
+            return ['zrangebyscore', this.keys.range(this.slug, c.name), score, score] as KVCommand
+          }
+        }
+        return ['smembers', this.eqKey(c.name, c.value)] as KVCommand
+      }),
+    )) as string[][]
     const errors: { message: string; path: string }[] = []
     for (let i = 0; i < checks.length; i++) {
       const others = (results[i] ?? []).filter((id) => id !== doc.id)
@@ -761,6 +803,12 @@ export class KVCollectionStore {
     const ttl = this.options.ttl
     if (ttl?.seconds !== undefined && (doc[ttl.field] === undefined || doc[ttl.field] === null)) {
       doc[ttl.field] = new Date(this.now() + ttl.seconds * 1000).toISOString()
+    }
+    if (data.id !== undefined || args.customID !== undefined) {
+      const [taken] = (await this.driver.exec([['exists', this.keys.doc(this.slug, id)]])) as [number]
+      if (taken) {
+        throw new ValidationError({ collection: this.slug, errors: [{ message: 'Value must be unique', path: 'id' }] } as never)
+      }
     }
     await this.assertUnique(doc)
     await this.driver.exec(this.writeCommands(doc), { atomic: true })
@@ -885,7 +933,8 @@ export class KVCollectionStore {
    */
   async reindex(): Promise<{ documents: number }> {
     const prefix = this.keys.collectionPrefix(this.slug)
-    const stale = (await this.driver.keys(prefix)).filter((k) => /:(e|z|j|m):/.test(k.slice(prefix.length - 1)))
+    // only index keys (`e:` / `z:` / `j:` / `m:` directly after the prefix), never documents
+    const stale = (await this.driver.keys(prefix)).filter((k) => /^(e|z|j|m):/.test(k.slice(prefix.length)))
     for (let i = 0; i < stale.length; i += 500) {
       await this.driver.exec([['del', ...stale.slice(i, i + 500)]])
     }

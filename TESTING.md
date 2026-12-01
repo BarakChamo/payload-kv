@@ -9,7 +9,7 @@ No accounts or long-lived services are needed:
 
 | Suite | What it covers |
 |---|---|
-| `test/unit` (66) | Redis command engine (memory and emulated Cloudflare) incl. `SINTER`/`SUNION`/`SPOP` and the atomic scripts; Upstash protocol (`EVALSHA` with `EVAL` fallback for pipelines and MULTI, `upstash-sync-token`); read batcher coalescing (`MGET`/`ZMSCORE`/`SMISMEMBER`, dedupe, chunking); agreement of both KV-condition strategies for every operator; `where`/sort/pagination evaluator; key schema; config validation; Cloudflare driver on the real Workers runtime (Miniflare) incl. one read and one write per key per batch |
+| `test/unit` (67) | Redis command engine (memory and emulated Cloudflare) incl. `SINTER`/`SUNION`/`SPOP` and the atomic scripts; Upstash protocol (`EVALSHA` with `EVAL` fallback for pipelines and MULTI, `upstash-sync-token`); read batcher coalescing (`MGET`/`ZMSCORE`/`SMISMEMBER`, dedupe, chunking); agreement of both KV-condition strategies for every operator; `where`/sort/pagination evaluator; key schema; config validation; Cloudflare driver on the real Workers runtime (Miniflare) incl. one read and one write per key per batch |
 | `test/int/fields` | Defaults, kvValue writes through documents, guards against counter overwrites, batching, `select`, field access, `depth`, REST and GraphQL reads, delete cleanup, rollback discarding KV writes |
 | `test/int/atomic` | incr under concurrency, set/clear, lists (trim, paging, remove), sets and `likedByMe`, access rules, REST endpoints, GraphQL mutation |
 | `test/int/query` | Every supported operator on indexed KV fields, REST coercion, `and`/`or` mixed with SQL, access control, `count`, KV sort with pagination and tie-breaks, reindex |
@@ -27,15 +27,15 @@ Payload 4 = 4.0.0-beta.12; Payload 3 = 3.94.2 (via `scripts/test-payload3.sh`).
 | | Payload 4 | Payload 3 |
 |---|---|---|
 | typecheck + lint + build | ✅ | ✅ (typecheck) |
-| unit | ✅ 66/66 | ✅ 66/66 |
-| int · SQLite · memory | ✅ 71/71 | ✅ 71/71 |
-| int · Postgres · memory | ✅ 71/71 | ✅ 71/71 |
-| int · MongoDB · memory | ✅ 71/71 | ✅ 71/71 |
-| int · SQLite · Redis (Upstash protocol) | ✅ 71/71 | — |
-| int · Postgres · Redis (Upstash protocol) | ✅ 71/71 | ✅ 71/71 |
-| int · MongoDB · Redis (Upstash protocol) | ✅ 71/71 | — |
-| int · SQLite · Cloudflare driver | ✅ 71/71 | ✅ 71/71 |
-| int · MongoDB · Cloudflare driver | ✅ 71/71 | — |
+| unit | ✅ 67/67 | ✅ 67/67 |
+| int · SQLite · memory | ✅ 77/77 | ✅ 77/77 |
+| int · Postgres · memory | ✅ 77/77 | ✅ 77/77 |
+| int · MongoDB · memory | ✅ 77/77 | ✅ 77/77 |
+| int · SQLite · Redis (Upstash protocol) | ✅ 77/77 | — |
+| int · Postgres · Redis (Upstash protocol) | ✅ 77/77 | ✅ 77/77 |
+| int · MongoDB · Redis (Upstash protocol) | ✅ 77/77 | — |
+| int · SQLite · Cloudflare driver | ✅ 77/77 | ✅ 77/77 |
+| int · MongoDB · Cloudflare driver | ✅ 77/77 | — |
 | e2e · memory KV | ✅ 5/5 | ✅ 5/5 |
 | e2e · Redis KV | ✅ 5/5 | — |
 

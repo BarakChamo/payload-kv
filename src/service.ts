@@ -260,8 +260,13 @@ export class KVService {
       if (sync.hydrateOnMiss !== false) {
         const snap = this.snapshot(req, `${slug}:${id}:${snapshotName(def)}`)
         if (snap !== null && snap !== undefined) {
-          await this.reseed(slug, id, def, snap)
-          return this.readField(slug, id, def)
+          // A pending (not yet synced) change means KV is authoritative and the value is empty on
+          // purpose (cleared, last member removed): only a lost key is restored from the snapshot.
+          const pending = await this.batcher.load(['sismember', this.keys.dirty(slug, def.name), String(id)])
+          if (!Number(pending)) {
+            await this.reseed(slug, id, def, snap)
+            return this.readField(slug, id, def)
+          }
         }
       }
     }

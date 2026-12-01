@@ -44,6 +44,19 @@
 - **Cloudflare / memory:** each batch prefetches its keys in parallel, works on that copy and writes back only changed keys.
 - New commands: `SINTER`, `SUNION`, `SPOP`, plus named atomic scripts.
 
+### Fixes from code review
+- **KV collections**
+  - `count` and finds with an `id in`/`equals` filter no longer include ids that don't exist.
+  - Creating a document with an existing id fails instead of overwriting it (which also left stale index entries).
+  - `unique` is enforced on number and date fields.
+  - `in: []` matches nothing; it used to send an invalid `SUNION` to Redis.
+  - Sorted listings of a whole collection respect `maxScan`.
+  - `reindexCollection` can never delete documents whose id contains `:e:`, `:m:`, and so on.
+- **Synced fields:** hydrate-on-miss no longer brings back a value that was cleared or emptied on purpose; it skips documents with pending, unsynced changes. A `kvValue` with both `ttl` and `sync` is rejected.
+- **`kvJoin`** leaves out documents that expired but are not pruned yet.
+- **REST:** a literal `%` in a route parameter is handled, instead of returning a 500.
+- **ULIDs** stay strictly increasing when the random part overflows within a millisecond, or when the clock goes backwards.
+
 ### Verified on hosted services
 - Live suites for Upstash and Cloudflare (`npm run test:live`).
 - Fixes found by the live runs:
