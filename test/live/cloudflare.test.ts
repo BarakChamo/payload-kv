@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 
 import { cloudflareKVDriver } from '../../src/drivers/cloudflare.js'
+import { skipOnQuota } from './quota.js'
 
 /** Cloudflare driver against a real account (REST API). Needs CLOUDFLARE_ACCOUNT_ID / _API_TOKEN / _KV_NAMESPACE_ID. */
 const { CLOUDFLARE_ACCOUNT_ID: accountId, CLOUDFLARE_API_TOKEN: apiToken, CLOUDFLARE_KV_NAMESPACE_ID: namespaceId } = process.env
@@ -9,7 +10,7 @@ describe.skipIf(!accountId || !apiToken || !namespaceId)('cloudflare driver (liv
   const d = cloudflareKVDriver({ accountId: accountId!, apiToken: apiToken!, namespaceId: namespaceId! })
   const p = `live${Date.now().toString(36)}`
 
-  test('commands, scripts, TTL and key listing', async () => {
+  test('commands, scripts, TTL and key listing', (ctx) => skipOnQuota(ctx, async () => {
     try {
       expect(await d.exec([['set', `${p}:a`, 'x'], ['incrby', `${p}:n`, 4], ['sadd', `${p}:s`, 'u1', 'u2'], ['zadd', `${p}:z`, 3, 'm']])).toEqual(['OK', 4, 2, 1])
       expect(await d.exec([['get', `${p}:a`], ['scard', `${p}:s`], ['zscore', `${p}:z`, 'm']])).toEqual(['x', 2, 3])
@@ -28,10 +29,10 @@ describe.skipIf(!accountId || !apiToken || !namespaceId)('cloudflare driver (liv
       }
       expect(keys.length).toBeGreaterThanOrEqual(6)
     } finally {
-      const keys = await d.keys(`${p}:`)
+      const keys = await d.keys(`${p}:`).catch(() => [])
       if (keys.length) {
-        await d.exec([['del', ...keys]])
+        await d.exec([['del', ...keys]]).catch(() => undefined)
       }
     }
-  })
+  }))
 })
