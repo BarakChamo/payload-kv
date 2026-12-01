@@ -15,6 +15,15 @@
     "ttl"
   ],
   "license": "MIT",
+  "author": "Barak Chamo",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/BarakChamo/payload-kv.git"
+  },
+  "homepage": "https://github.com/BarakChamo/payload-kv#readme",
+  "bugs": {
+    "url": "https://github.com/BarakChamo/payload-kv/issues"
+  },
   "type": "module",
   "sideEffects": false,
   "exports": {
@@ -49,6 +58,7 @@
   "files": [
     "dist",
     "README.md",
+    "CHANGELOG.md",
     "LICENSE"
   ],
   "scripts": {
@@ -72,7 +82,8 @@
     "redis:down": "portless compose -p payload-kv -f scripts/docker-compose.redis.yml down",
     "prepublishOnly": "npm run build",
     "dev:direct": "tsx scripts/dev.ts",
-    "test:bench": "vitest run --project bench"
+    "test:bench": "vitest run --project bench",
+    "release:check": "npm run typecheck && npm run lint && npm run test:unit && npm run build && npm pack --dry-run"
   },
   "peerDependencies": {
     "payload": "^3.94.0 || ^4.0.0-beta.12"
@@ -121,5 +132,9 @@
     "@embedded-postgres/darwin-x64",
     "@embedded-postgres/linux-x64",
     "@embedded-postgres/linux-arm64"
-  ]
+  ],
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  }
 }
