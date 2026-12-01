@@ -10,4 +10,4 @@
    ```
    The **Release** workflow checks that the tag matches `package.json`, runs the checks, publishes to npm with provenance, and creates the GitHub release from the CHANGELOG section.
 
-**One-time setup:** add an npm automation token as the repository secret `NPM_TOKEN`. The repository also needs these secrets for the live job: `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_KV_NAMESPACE_ID`.
+**One-time setup:** publishing uses [npm trusted publishing](https://docs.npmjs.com/trusted-publishers), so no npm token is stored. On npmjs.com, under `payload-kv` → Settings → Trusted publishing, add a GitHub Actions publisher: repository `BarakChamo/payload-kv`, workflow `release.yml`. A trusted publisher can only be added once the package exists, so the very first version was published by hand (`npm publish --provenance=false`). The repository also needs these secrets for the live job: `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_KV_NAMESPACE_ID`.
