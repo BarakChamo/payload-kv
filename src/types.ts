@@ -1,0 +1,208 @@
+import type { Field, FieldAccess, PayloadRequest } from 'payload'
+
+import type { KVDriver } from './drivers/types.js'
+
+export const PLUGIN_KEY = 'payload-kv'
+export const CUSTOM_FIELD_KEY = 'payloadKV'
+export const CONTEXT_SYNC = 'payloadKV:sync'
+
+export type KVWriteOp = 'add' | 'clear' | 'incr' | 'push' | 'remove' | 'set' | 'toggle'
+
+export type KVWriteAccessArgs = {
+  /** The document id the KV field belongs to. */
+  id: number | string
+  /** Collection slug. */
+  collection: string
+  field: string
+  op: KVWriteOp
+  req: PayloadRequest
+  value?: unknown
+}
+
+/**
+ * Who may change a KV field through the atomic API (`incr`, `push`, `toggle`, ...).
+ * Defaults to the collection's `update` access.
+ */
+export type KVWriteAccess = (args: KVWriteAccessArgs) => boolean | Promise<boolean>
+
+export type KVSyncOptions = {
+  /** Name of the stored snapshot field. Defaults to `{name}Snapshot`. */
+  field?: string
+  /** When the KV key is missing, serve (and re-seed) the snapshot. Default `true`. */
+  hydrateOnMiss?: boolean
+}
+
+type KVFieldCommon = {
+  /** Field-level read access (Payload semantics). */
+  access?: { read?: FieldAccess }
+  admin?: Record<string, unknown>
+  /** Maintain a sorted-set index so the field can be used in `where` and `sort`. */
+  index?: boolean
+  label?: false | Record<string, string> | string
+  name: string
+  /**
+   * Cache reads of this field in process memory for this many seconds (e.g. `1` for hot pages).
+   * Writes made through this process invalidate the entry; writes from other instances are seen
+   * after the TTL. Off by default.
+   */
+  cacheTTL?: number
+  /** Keep a periodically-synced snapshot in a real database column (write-behind). */
+  sync?: boolean | KVSyncOptions
+  /** Who may use the atomic API on this field. Defaults to the collection's `update` access. */
+  writeAccess?: KVWriteAccess
+}
+
+export type KVCounterFieldOptions = KVFieldCommon & {
+  /** Value reported when the key does not exist. Default `0`. */
+  defaultValue?: number
+  /** Allow fractional increments (INCRBYFLOAT). */
+  float?: boolean
+  /** Clamp results (applied after increment; requires an extra command). */
+  max?: number
+  min?: number
+}
+
+export type KVValueType = 'checkbox' | 'date' | 'email' | 'json' | 'number' | 'select' | 'text' | 'textarea'
+
+export type KVValueFieldOptions = KVFieldCommon & {
+  defaultValue?: unknown
+  /** Options for `type: 'select'`. */
+  options?: ({ label: string; value: string } | string)[]
+  /** Expire the value after this many seconds. Not combinable with `index`. */
+  ttl?: number
+  type: KVValueType
+}
+
+export type KVListFieldOptions = KVFieldCommon & {
+  /** Fields of each list item. */
+  fields: Field[]
+  /** Cap the list length (oldest items are trimmed). Default 1000. */
+  max?: number
+  /** How many of the newest items are returned when a document is read. Default 10. */
+  readLimit?: number
+}
+
+export type KVSetFieldOptions = KVFieldCommon & {
+  /** What the field returns when a document is read: the member count (default) or the members. */
+  expose?: 'count' | 'members'
+}
+
+export type KVSetHasFieldOptions = {
+  access?: KVFieldCommon['access']
+  admin?: Record<string, unknown>
+  label?: KVFieldCommon['label']
+  name: string
+  /** Name of the `kvSet` field (same collection) to check the current user against. */
+  set: string
+}
+
+export type KVRefFieldOptions = {
+  admin?: Record<string, unknown>
+  hasMany?: boolean
+  label?: KVFieldCommon['label']
+  name: string
+  /** The KV collection slug. */
+  relationTo: string
+  required?: boolean
+}
+
+export type KVJoinFieldOptions = {
+  admin?: Record<string, unknown>
+  /** KV collection slug to look up. */
+  collection: string
+  label?: KVFieldCommon['label']
+  /** Max related docs returned. Default 10. */
+  limit?: number
+  name: string
+  /** Field on the KV collection that references this document (must be equality-indexed). */
+  on: string
+  /** Sort applied to related docs (any KV-collection sort). Default `-createdAt`. */
+  sort?: string
+}
+
+export type KVFieldDef =
+  | ({ kind: 'counter' } & KVCounterFieldOptions)
+  | ({ kind: 'join' } & KVJoinFieldOptions)
+  | ({ kind: 'list' } & Omit<KVListFieldOptions, 'fields'>)
+  | ({ kind: 'ref' } & KVRefFieldOptions)
+  | ({ kind: 'set' } & KVSetFieldOptions)
+  | ({ kind: 'setHas' } & KVSetHasFieldOptions)
+  | ({ kind: 'value' } & Omit<KVValueFieldOptions, 'options'>)
+
+export type KVCollectionOptions = {
+  /** Fields to index (equality index for text/select/checkbox/relationship, range index for number/date). */
+  indexes?: string[]
+  /** Refuse queries that would scan more than this many documents without an index. Default 10000. */
+  maxScan?: number
+  /** Re-apply a numeric `ttl` from "now" whenever the document is updated. */
+  refreshTTLOnUpdate?: boolean
+  /**
+   * Expire documents. A number is seconds from creation (an `expiresAt` field is added and can be
+   * edited); `{ field }` uses an existing date field as the absolute expiry.
+   */
+  ttl?: { field: string } | number
+}
+
+export type KVPluginOptions = {
+  /** Also back Payload's built-in `payload.kv` store with this driver. Default `false`. */
+  builtinKV?: boolean
+  /** Root KV collections, by slug. Collections can also opt in with `custom: { kv: true | {...} }`. */
+  collections?: Record<string, KVCollectionOptions | true>
+  /** Disable the plugin while keeping the schema stable (KV fields resolve to defaults). */
+  disabled?: boolean
+  driver: KVDriver
+  /** Expose REST endpoints for the atomic API. Default `true`. */
+  endpoints?: boolean
+  /** Add GraphQL mutations for the atomic API. Default `true`. */
+  graphQL?: boolean
+  /**
+   * Allow counters, lists, sets and indexes on drivers without atomic operations (Cloudflare KV).
+   * Concurrent writes may be lost.
+   */
+  allowNonAtomic?: boolean
+  /** Key prefix. Default `pkv`. */
+  prefix?: string
+  query?: {
+    /** Max ids an index condition may resolve to before the query is refused. Default 10000. */
+    maxIndexIds?: number
+    /** Max candidate documents when sorting by a KV field. Default 10000. */
+    maxSortCandidates?: number
+    /**
+     * When a KV condition matches more documents than this, the query is answered "database first"
+     * (fetch matching ids from the database, filter by KV scores) instead of sending a huge
+     * `id IN (...)` list. Default 1000.
+     */
+    inListThreshold?: number
+  }
+  /**
+   * Check that the document exists before atomic operations (one database read). Default `true`.
+   * Always on when access is enforced (REST / `overrideAccess: false`).
+   */
+  verifyDocuments?: boolean | { cacheTTL?: number }
+  /**
+   * Skip KV fields while Payload loads the authenticated user (it runs a full `findByID` on every
+   * authenticated request). `req.user`, login and `/me` responses then omit KV fields of auth
+   * collections. Default `true`.
+   */
+  skipKVOnAuth?: boolean
+  sync?: {
+    /** Documents per sync batch. Default 500. */
+    batchSize?: number
+    /** Cron expression to run the sync job via Payload's job scheduler (e.g. every 5 minutes). */
+    schedule?: string
+    /** Parallel database updates while syncing. Default 10. */
+    concurrency?: number
+    /** Secret accepted by `POST /api/_kv/sync` as `Authorization: Bearer <secret>`. Defaults to `CRON_SECRET`. */
+    secret?: string
+  }
+}
+
+export type ResolvedKVCollection = {
+  indexes: { field: string; type: 'eq' | 'range' }[]
+  /** Reverse-lookup indexes for kvJoin fields: one sorted set per referenced value. */
+  joins: { desc: boolean; on: string; sort: string }[]
+  maxScan: number
+  refreshTTLOnUpdate: boolean
+  slug: string
+  ttl?: { field: string; seconds?: number }
+}
