@@ -108,10 +108,12 @@ export const Reservations: CollectionConfig = {
 /** A KV collection without TTL (sessions-like). */
 export const Presence: CollectionConfig = {
   slug: 'presence',
+  custom: { kv: true },
   access: { create: () => true, delete: () => true, read: () => true, update: () => true },
   fields: [
     { name: 'room', type: 'text', index: true },
     { name: 'user', type: 'relationship', relationTo: 'users' },
     { name: 'lastSeen', type: 'date', index: true },
+    { name: 'seq', type: 'number', unique: true },
   ],
 }

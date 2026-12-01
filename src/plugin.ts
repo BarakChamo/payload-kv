@@ -348,6 +348,9 @@ export const kvPlugin =
             fail(`"${where}": a value with a ttl cannot be indexed`)
           }
         }
+        if (def.kind === 'value' && def.ttl && isSynced(def)) {
+          fail(`"${where}": a value with a ttl cannot be synced (the snapshot would bring expired values back)`)
+        }
         if (def.kind === 'ref' && !kvSlugs.has(def.relationTo)) {
           fail(`kvRef "${where}" must point to a KV collection ("${def.relationTo}" is not one)`)
         }
@@ -712,6 +715,15 @@ const readJoin = async (
   const { desc, path } = parseSort(def.sort ?? '-createdAt')[0] ?? { desc: true, path: 'createdAt' }
   const key = store.joinKey(def.on, path, desc, id)
   const limit = def.limit ?? 10
+  /** Drops ids whose documents expired but are still indexed (until prune runs). */
+  const unexpired = async (ids: string[]): Promise<string[]> => {
+    if (!store.options.ttl || !ids.length) {
+      return ids
+    }
+    const expiries = (await service.batcher.load(['zmscore', service.keys.expiry(def.collection), ...ids])) as unknown[]
+    const now = Date.now()
+    return ids.filter((_, i) => expiries[i] === null || expiries[i] === undefined || Number(expiries[i]) > now)
+  }
 
   // Access answered by indexes (e.g. `{ user: { equals: me } }`): intersect with the join index via
   // one ZMSCORE — no document loads, no scanning past documents the user can't see.
@@ -722,12 +734,12 @@ const readJoin = async (
         return []
       }
       const scores = (await service.batcher.load(['zmscore', key, ...allowed])) as unknown[]
-      return allowed
+      const ranked = allowed
         .map((rid, i) => ({ rid, score: scores[i] === null || scores[i] === undefined ? null : Number(scores[i]) }))
         .filter((x): x is { rid: string; score: number } => x.score !== null)
         .sort((a, b) => (a.score === b.score ? b.rid.localeCompare(a.rid) : desc ? b.score - a.score : a.score - b.score))
-        .slice(0, limit)
         .map((x) => x.rid)
+      return (await unexpired(ranked)).slice(0, limit)
     }
   }
 
@@ -740,7 +752,7 @@ const readJoin = async (
       break
     }
     if (access === true) {
-      out.push(...ids)
+      out.push(...(await unexpired(ids)))
     } else {
       const raws = await Promise.all(ids.map((rid) => service.batcher.load(['get', service.keys.doc(def.collection, rid)])))
       ids.forEach((rid, i) => {

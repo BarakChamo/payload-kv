@@ -38,7 +38,14 @@ export const readJsonBody = async <T extends Record<string, unknown>>(req: Paylo
 
 export const routeParam = (req: PayloadRequest, name: string): string | undefined => {
   const value = req.routeParams?.[name]
-  return typeof value === 'string' && value ? decodeURIComponent(value) : undefined
+  if (typeof value !== 'string' || !value) {
+    return undefined
+  }
+  try {
+    return decodeURIComponent(value)
+  } catch {
+    return value // already decoded (e.g. contains a literal '%')
+  }
 }
 
 export const searchParam = (req: PayloadRequest, name: string): string | undefined => {
