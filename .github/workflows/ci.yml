@@ -74,6 +74,29 @@ jobs:
       - if: matrix.payload == '3'
         run: scripts/test-payload3.sh e2e
 
+  live:
+    # Hosted Upstash / Cloudflare. Runs only when the repository has the secrets configured
+    # (tests skip themselves otherwise).
+    name: Live (hosted KV)
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push'
+    env:
+      UPSTASH_REDIS_REST_URL: ${{ secrets.UPSTASH_REDIS_REST_URL }}
+      UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_KV_NAMESPACE_ID: ${{ secrets.CLOUDFLARE_KV_NAMESPACE_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: npm run test:live
+      - run: TEST_KV=upstash npm run test:live
+      - run: TEST_KV=cloudflare npm run test:live
+
   build:
     runs-on: ubuntu-latest
     steps:

@@ -46,6 +46,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: 'live',
+          env: { KV_LIVE: '1' },
           environment: 'node',
           include: ['test/live/**/*.test.ts'],
           hookTimeout: 600_000,

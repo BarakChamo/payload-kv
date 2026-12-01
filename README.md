@@ -62,8 +62,14 @@ export default buildConfig({
 |---|---|---|---|
 | Upstash Redis | `upstashDriver({ url?, token?, readYourWrites? })` from `payload-kv/upstash` | ✅ | REST over `fetch`, edge/serverless-safe, no SDK. Batches use `/pipeline`, atomic writes use `/multi-exec`, and write scripts are Lua (`EVALSHA`). `readYourWrites` (default `true`) passes Upstash's sync token for global databases. |
 | Vercel KV / Upstash for Vercel | `vercelKVDriver()` from `payload-kv/vercel` | ✅ | Same protocol; reads `KV_REST_API_URL` / `KV_REST_API_TOKEN`. |
-| Cloudflare Workers KV | `cloudflareKVDriver({ binding })` or `({ accountId, namespaceId, apiToken })` from `payload-kv/cloudflare` | ❌ | Counters, lists, sets and indexes are emulated with read-modify-write and need `allowNonAtomic: true`. Batches are serialized within a process, but other instances can race, and KV is eventually consistent. Best for TTL values and id lookups. |
+| Cloudflare Workers KV | `cloudflareKVDriver({ binding })` or `({ accountId, namespaceId, apiToken })` from `payload-kv/cloudflare` | ❌ | Counters, lists, sets and indexes are emulated with read-modify-write and need `allowNonAtomic: true`. Batches are serialized within a process, but other instances can race. See the note below. |
 | Memory | `memoryDriver()` from `payload-kv/memory` | ✅ | Tests and local development. |
+
+**Cloudflare KV consistency (measured on a real account).** Cloudflare caches KV reads at the edge:
+- Over the REST API, a new key was readable after about 0.7s, but an overwrite stayed invisible for about 52s.
+- The driver therefore keeps **read-your-writes**: what this process wrote is remembered for 65s and served locally, so a single instance always sees its own writes (`readYourWrites: { seconds, maxKeys }` or `false`).
+- Writes from other instances or isolates can take up to about a minute to show up, and concurrent writers to the same key can lose updates.
+- Use Cloudflare KV for TTL values, cached blobs and documents looked up by id; use Upstash for counters, feeds, likes and anything queried through indexes across instances.
 
 A driver is a small object (`exec(commands, { atomic })`, `keys(prefix)`, `capabilities`), so adding others (ioredis, Valkey, DynamoDB…) is straightforward.
 
