@@ -1,0 +1,18 @@
+# Local Redis behind Upstash's REST protocol (serverless-redis-http), for `TEST_KV=upstash` and
+# `KV_DRIVER=local npm run dev` without an Upstash account.
+#
+#   npm run redis:up     # portless compose → http://srh.payload-kv.localhost (no fixed host ports)
+#
+# Token: payload-kv-local-token. Redis itself publishes no host port (only the proxy talks to it).
+# Plain `docker compose up` still works and publishes the proxy on 127.0.0.1:8079.
+services:
+  redis:
+    image: redis:7-alpine
+  srh:
+    image: hiett/serverless-redis-http:latest
+    ports: ['127.0.0.1:8079:80']
+    environment:
+      SRH_MODE: env
+      SRH_TOKEN: payload-kv-local-token
+      SRH_CONNECTION_STRING: redis://redis:6379
+    depends_on: [redis]

@@ -1,0 +1,46 @@
+import { describe, expect, test } from 'vitest'
+
+import { upstashDriver } from '../../src/drivers/upstash.js'
+
+/** The Upstash driver against a real database. Needs UPSTASH_REDIS_REST_URL / _TOKEN. */
+const { UPSTASH_REDIS_REST_TOKEN: token, UPSTASH_REDIS_REST_URL: url } = process.env
+
+describe.skipIf(!url || !token)('upstash driver (live)', () => {
+  test('commands, Lua scripts (EVAL then EVALSHA, cjson), MULTI and read-your-writes', async () => {
+    const seen: (null | string)[] = []
+    const d = upstashDriver({
+      fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+        seen.push((init?.headers as Record<string, string>)?.['upstash-sync-token'] ?? null)
+        return fetch(input, init)
+      }) as typeof fetch,
+      token,
+      url,
+    })
+    const p = `live${Date.now().toString(36)}`
+    try {
+      expect(await d.exec([['set', `${p}:a`, 'x'], ['get', `${p}:a`], ['incrby', `${p}:n`, 4]])).toEqual(['OK', 'x', 4])
+      // scripts: first EVAL, then EVALSHA (same results)
+      for (let i = 0; i < 2; i++) {
+        await d.exec([['script', 'incr', [`${p}:c`, `${p}:idx`, `${p}:dirty`], ['doc', 7, 0, 0, 10]]])
+      }
+      expect(await d.exec([['get', `${p}:c`], ['zscore', `${p}:idx`, 'doc'], ['smembers', `${p}:dirty`]])).toEqual(['10', 10, ['doc']])
+      expect(await d.exec([['script', 'set_member', [`${p}:s`, `${p}:si`, ''], ['doc', 'u1', 'toggle']]])).toEqual([[1, 1]])
+      await d.exec([['rpush', `${p}:l`, JSON.stringify({ id: 'a' }), JSON.stringify({ id: 'b' })]])
+      expect(await d.exec([['script', 'list_remove', [`${p}:l`, ''], ['doc', 'a']]])).toEqual([1]) // cjson in Lua
+      // atomic MULTI with a script
+      expect(await d.exec([['script', 'incr', [`${p}:m`, '', ''], ['doc', 1.5, 1, '', '']], ['get', `${p}:m`]], { atomic: true })).toEqual(['1.5', '1.5'])
+      // new set commands
+      await d.exec([['sadd', `${p}:x`, '1', '2'], ['sadd', `${p}:y`, '2', '3']])
+      const [inter, union] = (await d.exec([['sinter', `${p}:x`, `${p}:y`], ['sunion', `${p}:x`, `${p}:y`]])) as string[][]
+      expect(inter).toEqual(['2'])
+      expect([...union!].sort()).toEqual(['1', '2', '3'])
+      expect((await d.keys(`${p}:`)).length).toBeGreaterThanOrEqual(10)
+      expect(seen.some((s) => s)).toBe(true) // sync token round-trips
+    } finally {
+      const keys = await d.keys(`${p}:`)
+      if (keys.length) {
+        await d.exec([['del', ...keys]])
+      }
+    }
+  })
+})
