@@ -236,3 +236,23 @@ describe('KV condition semantics', () => {
     }
   })
 })
+
+describe('review regressions', () => {
+  test('ULIDs stay strictly increasing on random-part overflow and when the clock goes backwards', async () => {
+    const { __setULIDState, ulid } = await import('../../src/utils/ulid.js')
+    const A = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
+    const time = (id: string) => [...id.slice(0, 10)].reduce((n, c) => n * 32 + A.indexOf(c), 0)
+    const t0 = 1_800_000_000_000
+    // the largest possible id for t0: the next id in the same millisecond must move to t0 + 1
+    __setULIDState(t0, Array.from({ length: 16 }, () => 31))
+    const overflowed = ulid(t0)
+    expect(time(overflowed)).toBe(t0 + 1)
+    // a clock going backwards never produces a smaller id
+    const backwards = ulid(t0 - 10_000)
+    expect(backwards > overflowed).toBe(true)
+    expect(time(backwards)).toBe(t0 + 1)
+    const ids = Array.from({ length: 2000 }, () => ulid(t0 + 5))
+    expect([...ids].sort()).toEqual(ids)
+    expect(new Set(ids).size).toBe(ids.length)
+  })
+})

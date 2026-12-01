@@ -57,6 +57,25 @@ describe('write-behind sync', () => {
     expect(await kv.incr({ collection: 'posts', field: 'views', id: post.id, ...O })).toBe(31)
   })
 
+  test('hydrate never resurrects a value that was cleared or emptied on purpose', async () => {
+    const post = await t.payload.create({ collection: 'posts', data: { title: 'No zombies' } as never, ...O })
+    const kv = getKV(t.payload)
+    const base = { collection: 'posts', id: post.id, ...O }
+    await kv.incr({ ...base, by: 5, field: 'views' })
+    const item = await kv.push({ ...base, field: 'comments', item: { body: 'only one' } })
+    await kv.sync()
+    // snapshots now hold 5 and the comment; clear / empty them in KV
+    await kv.clear({ ...base, field: 'views' })
+    await kv.remove({ ...base, field: 'comments', member: item.id })
+    const read = await t.payload.findByID({ collection: 'posts', id: post.id, ...O })
+    expect(read).toMatchObject({ comments: [], views: 0 })
+    await kv.sync()
+    const row = (await raw(post.id)) as Record<string, unknown>
+    expect(row.viewsSnapshot ?? null).toBeNull()
+    expect(row.commentsSnapshot ?? null).toBeNull()
+    expect((await t.payload.findByID({ collection: 'posts', id: post.id, ...O })).views).toBe(0)
+  })
+
   test('the payload-kv-sync job task runs through Payload jobs', async () => {
     const post = await t.payload.create({ collection: 'posts', data: { title: 'Job' } as never, ...O })
     await getKV(t.payload).incr({ by: 3, collection: 'posts', field: 'views', id: post.id, ...O })

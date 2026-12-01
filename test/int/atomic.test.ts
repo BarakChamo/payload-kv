@@ -155,3 +155,10 @@ describe('GraphQL', () => {
     expect(r.errors?.[0]?.message).toBeTruthy()
   })
 })
+
+describe('REST route params', () => {
+  test('a literal % in a route param is a 404, not a 500', async () => {
+    const res = await t.api('POST', '/posts/1/kv/li%25kes/incr', { as: 'editor', body: {} })
+    expect(res.status).toBe(404)
+  })
+})

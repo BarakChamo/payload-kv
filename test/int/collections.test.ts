@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 
 import { getKV } from '../../src/index.js'
+import { getService } from '../../src/service.js'
 import { setupTestPayload, type TestContext } from '../helpers/payload.js'
 
 let t: TestContext
@@ -66,6 +67,47 @@ describe('KV collections', () => {
     // a value starting with "!" never collides with "no value"
     await reserve({ code: '!null' })
     expect((await t.payload.find({ collection: 'reservations', where: { code: { equals: '!null' } }, ...O })).totalDocs).toBe(1)
+  })
+
+  test('review regressions: ids that do not exist, duplicate ids, unique numbers, empty `in`', async () => {
+    const real = await reserve({ code: 'REG-REAL' })
+    expect((await t.payload.count({ collection: 'reservations', where: { id: { equals: 'does-not-exist' } }, ...O })).totalDocs).toBe(0)
+    expect((await t.payload.count({ collection: 'reservations', where: { id: { in: [real.id, 'nope-1', 'nope-2'] } }, ...O })).totalDocs).toBe(1)
+    const page = await t.payload.find({ collection: 'reservations', sort: '-seats', where: { id: { in: [real.id, 'nope'] } }, ...O })
+    expect(page.docs.map((d) => d.id)).toEqual([real.id])
+    expect(page.totalDocs).toBe(1)
+
+    // creating with an id that already exists fails instead of overwriting (and corrupting indexes)
+    await t.payload.create({ collection: 'presence', data: { id: 'dup-1', room: 'a' } as never, ...O })
+    await expect(t.payload.create({ collection: 'presence', data: { id: 'dup-1', room: 'b' } as never, ...O })).rejects.toThrow()
+    const inA = await t.payload.find({ collection: 'presence', where: { room: { equals: 'a' } }, ...O })
+    expect(inA.docs.map((d) => d.id)).toContain('dup-1')
+    expect((await t.payload.find({ collection: 'presence', where: { room: { equals: 'b' } }, ...O })).totalDocs).toBe(0)
+
+    // unique on a number field (range-indexed)
+    await t.payload.create({ collection: 'presence', data: { room: 'u', seq: 5 } as never, ...O })
+    await expect(t.payload.create({ collection: 'presence', data: { room: 'u', seq: 5 } as never, ...O })).rejects.toThrow()
+    await t.payload.create({ collection: 'presence', data: { room: 'u', seq: 6 } as never, ...O })
+
+    // `in: []` matches nothing (Redis rejects a SUNION without keys)
+    expect((await t.payload.find({ collection: 'reservations', where: { status: { in: [] } }, ...O })).totalDocs).toBe(0)
+    expect((await t.payload.count({ collection: 'reservations', where: { status: { in: [] } }, ...O })).totalDocs).toBe(0)
+  })
+
+  test('review regressions: whole-collection index scans respect maxScan; reindex never deletes documents', async () => {
+    const options = (getService(t.payload).collections.get('reservations') as { maxScan: number })
+    const previous = options.maxScan
+    await reserve({ code: 'SCAN-1' })
+    await reserve({ code: 'SCAN-2' })
+    options.maxScan = 1
+    try {
+      await expect(t.payload.find({ collection: 'reservations', sort: 'seats', ...O })).rejects.toThrow(/maxScan/)
+    } finally {
+      options.maxScan = previous
+    }
+    const tricky = await t.payload.create({ collection: 'presence', data: { id: 'org:m:42:e:x', room: 'r' } as never, ...O })
+    await getKV(t.payload).reindexCollection('presence')
+    expect((await t.payload.findByID({ collection: 'presence', id: tricky.id, ...O })).room).toBe('r')
   })
 
   test('validation and unique constraints still apply', async () => {
@@ -215,6 +257,17 @@ describe('relationships between database and KV documents', () => {
     // clearing
     const cleared = await t.payload.update({ collection: 'posts', data: { pinnedReservation: null } as never, id: post.id, ...O })
     expect(cleared.pinnedReservation).toBeNull()
+  })
+
+  test('kvJoin leaves out documents that expired but are not pruned yet', async () => {
+    vi.useFakeTimers({ now: Date.now(), toFake: ['Date'] })
+    const post = await t.payload.create({ collection: 'posts', data: { title: 'Join TTL' } as never, ...O })
+    await reserve({ code: 'JT-LIVE', expiresAt: new Date(Date.now() + 3_600_000).toISOString(), post: post.id })
+    await reserve({ code: 'JT-SOON', expiresAt: new Date(Date.now() + 120_000).toISOString(), post: post.id })
+    expect((await t.payload.findByID({ collection: 'posts', depth: 1, id: post.id, ...O })).reservations).toHaveLength(2)
+    vi.setSystemTime(Date.now() + 121_000)
+    const after = await t.payload.findByID({ collection: 'posts', depth: 1, id: post.id, ...O })
+    expect((after.reservations as { code: string }[]).map((r) => r.code)).toEqual(['JT-LIVE'])
   })
 
   test('database → KV: kvJoin lists KV documents pointing at the document (one multi-level query)', async () => {
