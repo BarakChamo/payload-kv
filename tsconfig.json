@@ -25,6 +25,6 @@
       "payload-kv/memory": ["./src/exports/memory.ts"]
     }
   },
-  "include": ["src", "test", "dev", "scripts", "*.config.ts"],
+  "include": ["src", "test", "dev", "scripts", "examples", "*.config.ts"],
   "exclude": ["node_modules", "dist", "dev/.next", ".tmp"]
 }
