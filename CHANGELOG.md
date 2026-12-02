@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.1 (2026-12-03)
+
+### Fixed
+- `refreshTTLOnUpdate` now restarts the TTL when a document is updated through Payload. Payload passes the whole document to the adapter, so the unchanged expiry looked like an explicit one and the TTL was never refreshed. An update that sets a different expiry still keeps it.
+
+### Docs
+- Example: [last login and device limits](examples/device-limits).
+
 ## 0.1.0 (2026-12-01)
 
 First release. Supports Payload 4 (beta) and Payload 3 (≥ 3.94) from one package, on Postgres, SQLite and MongoDB.

@@ -227,6 +227,10 @@ How reads stay cheap:
 - **Scripts.** Write scripts are sent as `EVALSHA` once Redis knows them, falling back to `EVAL` if its script cache was flushed.
 - **Cloudflare KV.** Each batch reads every key it touches once, in parallel, and writes back only the keys that changed, so billed KV operations are one read and at most one write per distinct key.
 
+## Examples
+
+- [Last login and device limits](examples/device-limits): track when each user last signed in, and allow at most 3 connected devices per account within a rolling 1-hour window, as streaming services do.
+
 ## Payload's built-in KV
 
 `kvPlugin({ builtinKV: true })` backs `payload.kv` with the same driver instead of the `payload-kv` database collection. Or use `config.kv = payloadKVAdapter(driver)`.
