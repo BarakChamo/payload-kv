@@ -1,6 +1,6 @@
 {
   "name": "payload-kv",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Redis / KV-backed fields and collections for Payload CMS (v3 and v4): counters, feeds, TTL data \u2014 queryable, access-controlled and populated alongside your SQL data",
   "keywords": [
     "payload",
@@ -71,7 +71,7 @@
     "generate:importmap": "npm run dev:payload generate:importmap",
     "generate:types": "npm run dev:payload generate:types",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "lint": "eslint src test dev scripts",
+    "lint": "eslint src test dev scripts examples",
     "test": "npm run test:unit && npm run test:int",
     "test:unit": "vitest run --project unit",
     "test:int": "vitest run --project int",
