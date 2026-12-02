@@ -826,7 +826,10 @@ export class KVCollectionStore {
       updatedAt: clean.updatedAt ?? new Date(this.now()).toISOString(),
     }
     const ttl = this.options.ttl
-    if (ttl?.seconds !== undefined && this.options.refreshTTLOnUpdate && clean[ttl.field] === undefined) {
+    // Payload passes the whole merged document, so an unchanged expiry is not an explicit one:
+    // restart the TTL unless this update actually sets a different expiry.
+    const explicitExpiry = clean[ttl?.field ?? ''] !== undefined && clean[ttl?.field ?? ''] !== previous[ttl?.field ?? '']
+    if (ttl?.seconds !== undefined && this.options.refreshTTLOnUpdate && !explicitExpiry) {
       doc[ttl.field] = new Date(this.now() + ttl.seconds * 1000).toISOString()
     }
     await this.assertUnique(doc, previous)
