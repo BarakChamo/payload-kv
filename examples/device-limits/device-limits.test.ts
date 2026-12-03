@@ -64,7 +64,7 @@ describe('example: last login + device limits', () => {
   beforeAll(async () => {
     // only Date is faked: the database, KV TTLs and document expiry all follow this clock
     vi.useFakeTimers({ now: clock, toFake: ['Date'] })
-    const db = await createTestDatabase('sqlite')
+    const db = await createTestDatabase() // TEST_DB: sqlite (default), postgres or mongodb
     cleanupDB = db.cleanup
     payload = await getPayload({
       config: deviceLimitsConfig({ db: db.adapter, driver: memoryDriver(), secret: 'device-limits-test', telemetry: false }),
