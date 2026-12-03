@@ -59,7 +59,7 @@ The `403` response lists the connected devices so the client can offer to sign o
 
 ## Run the tests
 ```bash
-npx vitest run --project int examples
+npx vitest run --project int examples/device-limits   # TEST_DB=postgres|mongodb for other databases
 ```
 
 ## Things to adapt
