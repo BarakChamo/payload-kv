@@ -5,6 +5,7 @@ import { memoryDriver } from 'payload-kv/memory'
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 
 import { createTestDatabase } from '../../test/helpers/db.js'
+import { destroyPayload } from '../../test/helpers/payload.js'
 import { deviceLimitsConfig } from './src/config.js'
 import { DEVICE_LIMIT, DEVICE_WINDOW_SECONDS } from './src/devices.js'
 
@@ -64,7 +65,7 @@ describe('example: last login + device limits', () => {
   beforeAll(async () => {
     // only Date is faked: the database, KV TTLs and document expiry all follow this clock
     vi.useFakeTimers({ now: clock, toFake: ['Date'] })
-    const db = await createTestDatabase('sqlite')
+    const db = await createTestDatabase() // TEST_DB: sqlite (default), postgres or mongodb
     cleanupDB = db.cleanup
     payload = await getPayload({
       config: deviceLimitsConfig({ db: db.adapter, driver: memoryDriver(), secret: 'device-limits-test', telemetry: false }),
@@ -75,7 +76,9 @@ describe('example: last login + device limits', () => {
 
   afterAll(async () => {
     vi.useRealTimers()
-    await payload?.destroy().catch(() => undefined)
+    if (payload) {
+      await destroyPayload(payload)
+    }
     await cleanupDB?.()
   })
 
