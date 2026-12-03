@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Docs
+- Example: [rate limiting](examples/rate-limiting).
+- The example tests run on every database in the test matrix (`TEST_DB`).
+
 ## 0.1.1 (2026-12-03)
 
 ### Fixed

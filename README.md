@@ -230,6 +230,9 @@ How reads stay cheap:
 ## Examples
 
 - [Last login and device limits](examples/device-limits): track when each user last signed in, and allow at most 3 connected devices per account within a rolling 1-hour window, as streaming services do.
+- [Rate limiting](examples/rate-limiting): sliding-window limits on sign-in (per IP), writes and custom endpoints (per user), with `RateLimit-*` headers, temporary blocks that admins can see and lift, and a per-user throttle count. One atomic Redis round trip per check, on the same driver as the plugin.
+
+Each example has its own README and end-to-end tests: `npx vitest run --project int examples`.
 
 ## Payload's built-in KV
 

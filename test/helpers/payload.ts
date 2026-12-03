@@ -45,6 +45,25 @@ export type TestContext = {
   users: Record<Role, { id: number | string }>
 }
 
+/**
+ * Shuts Payload down. On Postgres, the pool's idle clients are terminated when the throwaway
+ * server stops; without error listeners that surfaces as an unhandled error and fails the run.
+ */
+export const destroyPayload = async (payload: Payload): Promise<void> => {
+  type PgClient = { on?: (e: string, fn: () => void) => void }
+  type Pool = { _clients?: PgClient[]; end?: () => Promise<void>; on?: (e: string, fn: () => void) => void; totalCount?: number }
+  const pool = (payload.db as { pool?: Pool }).pool
+  pool?.on?.('error', () => undefined)
+  for (const client of pool?._clients ?? []) {
+    client.on?.('error', () => undefined)
+  }
+  await payload.destroy().catch(() => undefined)
+  await pool?.end?.().catch(() => undefined)
+  for (let i = 0; i < 100 && (pool?.totalCount ?? 0) > 0; i++) {
+    await new Promise((r) => setTimeout(r, 20))
+  }
+}
+
 export const setupTestPayload = async ({
   collections = (c) => c,
   configOverrides = {},
@@ -142,18 +161,7 @@ export const setupTestPayload = async ({
   return {
     api,
     cleanup: async () => {
-      type PgClient = { on?: (e: string, fn: () => void) => void }
-      type Pool = { _clients?: PgClient[]; end?: () => Promise<void>; on?: (e: string, fn: () => void) => void; totalCount?: number }
-      const pool = (payload.db as { pool?: Pool }).pool
-      pool?.on?.('error', () => undefined)
-      for (const client of pool?._clients ?? []) {
-        client.on?.('error', () => undefined)
-      }
-      await payload.destroy().catch(() => undefined)
-      await pool?.end?.().catch(() => undefined)
-      for (let i = 0; i < 100 && (pool?.totalCount ?? 0) > 0; i++) {
-        await new Promise((r) => setTimeout(r, 20))
-      }
+      await destroyPayload(payload)
       await testDriver.cleanup()
       await database.cleanup()
     },
