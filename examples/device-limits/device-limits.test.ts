@@ -5,6 +5,7 @@ import { memoryDriver } from 'payload-kv/memory'
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 
 import { createTestDatabase } from '../../test/helpers/db.js'
+import { destroyPayload } from '../../test/helpers/payload.js'
 import { deviceLimitsConfig } from './src/config.js'
 import { DEVICE_LIMIT, DEVICE_WINDOW_SECONDS } from './src/devices.js'
 
@@ -75,7 +76,9 @@ describe('example: last login + device limits', () => {
 
   afterAll(async () => {
     vi.useRealTimers()
-    await payload?.destroy().catch(() => undefined)
+    if (payload) {
+      await destroyPayload(payload)
+    }
     await cleanupDB?.()
   })
 

@@ -6,6 +6,7 @@ import { memoryDriver } from 'payload-kv/memory'
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 
 import { createTestDatabase } from '../../test/helpers/db.js'
+import { destroyPayload } from '../../test/helpers/payload.js'
 import { rateLimitingConfig } from './src/config.js'
 import { createRateLimiter } from './src/limiter.js'
 import { BLOCK_SECONDS, RULES } from './src/limits.js'
@@ -118,7 +119,9 @@ describe('example: rate limiting a Payload app', () => {
 
   afterAll(async () => {
     vi.useRealTimers()
-    await payload?.destroy().catch(() => undefined)
+    if (payload) {
+      await destroyPayload(payload)
+    }
     await cleanupDB?.()
   })
 
