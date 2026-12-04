@@ -18,7 +18,7 @@ No accounts or long-lived services are needed:
 | `test/int/join-access` | `kvJoin` when the KV collection's access can't be answered by indexes (batched windowed loading) |
 | `test/int/sync` | Write-behind snapshots (`updatedAt` untouched), hydrate-on-miss, jobs task, cron endpoint auth, `payload.kv` on the driver |
 | `test/e2e` (Playwright) | Admin list showing and sorting by KV counters, atomic REST from the browser session, editing a document with KV fields, KV collection create/list/edit/delete in the admin, kvRef population |
-| `test/bench` (`npm run test:bench`) | Round trips, commands and database calls for common operations (numbers in the README) |
+| `test/bench` (`npm run test:bench`) | Round trips, commands and database calls for common operations (numbers in [docs/performance.md](docs/performance.md)) |
 
 ## Results (2026-12-01, after the performance work)
 
