@@ -58,6 +58,8 @@ kvPlugin({ driver: cloudflareKVDriver({ accountId, namespaceId, apiToken }), all
 
 Workers KV has no atomic operations. Counters, lists, sets and indexes are emulated with read-modify-write, so they need `allowNonAtomic: true`. Batches are serialized within a process, but other instances can race.
 
+Options: `binding` (in a Worker), or `accountId`, `namespaceId` and `apiToken` (an API token with Workers KV Storage edit permission) plus optional `fetch`; and for both, `readYourWrites`, `retries` and `retryDelayMs` (below).
+
 **Consistency (measured on a real account).** Cloudflare caches KV reads at the edge:
 - Over the REST API, a new key was readable after about 0.7s, but an overwrite stayed invisible for about 52s.
 - So the driver keeps **read-your-writes**: what this process wrote is remembered for 65s and served locally, and a single instance always sees its own writes. Tune it with `readYourWrites: { seconds, maxKeys }`, or turn it off with `false`.
