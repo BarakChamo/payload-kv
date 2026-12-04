@@ -37,7 +37,7 @@ Counters, lists and sets change through the [atomic API](atomic-api.md), never t
 
 KV fields take the Payload options you'd expect:
 
-- **Every KV field:** `label`, `admin`, `access.read`, `hidden`, `custom` and `hooks`. The field's own `afterRead` hooks receive the KV value.
+- **Every KV field:** `label`, `admin`, `access.read`, `hidden`, `custom` and `hooks`. The field's own `afterRead` hooks receive the KV value. A `hidden` field is left out of responses (unless `showHiddenFields`) and not read from KV.
 - **`kvValue`** is written through documents, so it also takes:
   - `required` and `validate`. The field type's built-in validation (email format, select options) applies by default. As on any Payload field, a custom `validate` replaces the built-in one, including the `required` check.
   - `access.create` and `access.update`.
@@ -57,7 +57,7 @@ Anywhere you set a TTL or a cache time, use seconds (`900`) or a string with a u
 
 ## Writes and transactions
 
-- `kvValue` writes made through document create/update are held until the database transaction commits, and dropped if it rolls back. Reads in the same request see them right away.
+- `kvValue` writes made through document create/update are held until the database transaction commits, and dropped if it rolls back. Reads in the same request see them right away. [Atomic operations](atomic-api.md) are different: they write immediately.
 - Payload submits the whole document on every update, and the admin form re-submits every field. Values that didn't change (as the document showed them, after the field's own `afterRead` hooks) aren't written. An update that only touches `title` sends nothing to KV, a value's TTL keeps running, and a concurrent `kv.set` isn't overwritten with a stale value.
 - Deleting a document removes its KV keys and index entries after the commit.
 

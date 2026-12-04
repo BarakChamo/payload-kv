@@ -2,13 +2,13 @@ import type { FlattenedField, PayloadRequest, SanitizedCollectionConfig, Where }
 
 import { ValidationError } from 'payload'
 
-import type { KVCommand, ScoreBound } from '../drivers/types.js'
+import type { KVCommand, KVGuard, ScoreBound } from '../drivers/types.js'
 import type { KVService } from '../service.js'
 import type { ResolvedKVCollection } from '../types.js'
 
 import { decodeValue, encodeValue, toNumber } from '../drivers/types.js'
 import { encodeIndexValue, MAX_KEY_VALUE_LENGTH } from '../keys.js'
-import { ulid, wasGenerated } from '../utils/ulid.js'
+import { ulid } from '../utils/ulid.js'
 import { coerce, KVQueryError, matchesWhere, parseSort, resolveFieldInfo, sortDocs, valuesAt } from './where.js'
 
 type Doc = Record<string, unknown> & { id: string }
@@ -46,6 +46,55 @@ export type Plan = { exact: boolean; ids?: string[] }
 
 /** Keys per MGET when loading documents (all chunks still go out in one pipeline). */
 const MGET_CHUNK = 500
+/** Expired documents cleaned up per prune round. */
+const PRUNE_CHUNK = 500
+/** Documents per guarded delete (each guard carries the document's stored JSON). */
+const DELETE_CHUNK = 100
+/** Attempts at a guarded write before giving up when other writers keep changing the document. */
+const WRITE_ATTEMPTS = 5
+
+/**
+ * Merges removals of many members from the same key into one variadic command
+ * (`SREM key a b c` instead of three), and the `DEL`s into one.
+ */
+const groupCommands = (cmds: KVCommand[]): KVCommand[] => {
+  const removals = new Map<string, Set<string>>()
+  const dels = new Set<string>()
+  const rest: KVCommand[] = []
+  for (const cmd of cmds) {
+    if (cmd[0] === 'srem' || cmd[0] === 'zrem') {
+      const id = `${cmd[0]} ${cmd[1]}`
+      const members = removals.get(id) ?? new Set<string>()
+      for (const m of cmd.slice(2) as string[]) {
+        members.add(m)
+      }
+      removals.set(id, members)
+    } else if (cmd[0] === 'del') {
+      for (const k of cmd.slice(1) as string[]) {
+        dels.add(k)
+      }
+    } else {
+      rest.push(cmd)
+    }
+  }
+  const out: KVCommand[] = [...rest]
+  for (const [id, members] of removals) {
+    const space = id.indexOf(' ')
+    out.push([id.slice(0, space) as 'srem', id.slice(space + 1), ...members])
+  }
+  if (dels.size) {
+    out.push(['del', ...dels])
+  }
+  return out
+}
+
+const chunk = <T>(items: T[], size: number): T[][] => {
+  const out: T[][] = []
+  for (let i = 0; i < items.length; i += size) {
+    out.push(items.slice(i, i + size))
+  }
+  return out
+}
 /**
  * Up to this many candidates (or twice the page size, if larger), loading the candidates directly
  * (one MGET) beats sorting by index scores first (ZMSCORE, then MGET of the page).
@@ -227,7 +276,11 @@ export class KVCollectionStore {
     if (!ids.length) {
       return
     }
-    const manifests = (await this.driver.exec(ids.map((id) => ['get', this.keys.manifest(this.slug, id)] as KVCommand))) as unknown[]
+    const manifests = (
+      (await this.driver.exec(
+        chunk(ids, MGET_CHUNK).map((c) => ['mget', ...c.map((id) => this.keys.manifest(this.slug, id))] as KVCommand),
+      )) as unknown[][]
+    ).flat()
     const cmds: KVCommand[] = []
     ids.forEach((id, i) => {
       const manifest = parseManifest(manifests[i])
@@ -246,7 +299,7 @@ export class KVCollectionStore {
       }
       cmds.push(['del', this.keys.manifest(this.slug, id)])
     })
-    await this.driver.exec(cmds, { atomic: true })
+    await this.driver.exec(groupCommands(cmds), { atomic: true })
   }
 
   /**
@@ -531,7 +584,7 @@ export class KVCollectionStore {
       ])) as [number, number, string[]]
       if (expired > 0 && this.options.ttl) {
         // expired documents are still indexed: clean them up so totals and pages are exact
-        await this.prune()
+        await this.prune(1)
         continue
       }
       const docs = await this.load(ids, args.req)
@@ -760,39 +813,46 @@ export class KVCollectionStore {
     ]
   }
 
-  /** Enforces `unique: true` fields using their equality index (what a DB unique constraint would do). */
-  private async assertUnique(doc: Doc, previous?: Doc): Promise<void> {
-    const checks = this.fields
+  /**
+   * Guards enforcing `unique: true` fields through their index (what a DB unique constraint would
+   * do). Checked inside the write itself, so two concurrent writes can't both claim a value.
+   */
+  private uniqueGuards(doc: Doc, previous?: Doc): { field: string; guard: KVGuard }[] {
+    return this.fields
       .filter((f) => (f as { unique?: boolean }).unique && f.name !== 'id')
       .map((f) => ({ name: f.name, value: doc[f.name] }))
       .filter((c) => c.value !== null && c.value !== undefined && c.value !== '')
       // unchanged values were already unique
       .filter((c) => !previous || JSON.stringify(previous[c.name]) !== JSON.stringify(c.value))
-    if (!checks.length) {
-      return
-    }
-    const results = (await this.driver.exec(
-      checks.map((c) => {
+      .map((c) => {
+        const base = { docPrefix: this.keys.doc(this.slug, ''), id: doc.id, type: 'unique' as const }
         const index = this.options.indexes.find((i) => i.field === c.name)
         if (index?.type === 'range') {
           const score = coerce(c.value, resolveFieldInfo(this.fields, c.name).type)
           if (typeof score === 'number') {
-            return ['zrangebyscore', this.keys.range(this.slug, c.name), score, score] as KVCommand
+            return { field: c.name, guard: { ...base, key: this.keys.range(this.slug, c.name), score } }
           }
         }
-        return ['smembers', this.eqKey(c.name, c.value)] as KVCommand
-      }),
-    )) as string[][]
-    const errors: { message: string; path: string }[] = []
-    for (let i = 0; i < checks.length; i++) {
-      const others = (results[i] ?? []).filter((id) => id !== doc.id)
-      if (others.length && (await this.load(others)).length) {
-        errors.push({ message: 'Value must be unique', path: checks[i]!.name })
-      }
-    }
-    if (errors.length) {
-      throw new ValidationError({ collection: this.slug, errors } as never)
-    }
+        return { field: c.name, guard: { ...base, key: this.eqKey(c.name, c.value) } }
+      })
+  }
+
+  /** Guard: the document is stored exactly as `doc` (or, for `null`, doesn't exist). */
+  private unchangedGuard(id: string, doc: Doc | null): KVGuard {
+    return { key: this.keys.doc(this.slug, id), type: 'equals', value: doc ? encodeValue(doc) : null }
+  }
+
+  /** Runs `commands` only if every guard holds; returns the indexes of the guards that failed. */
+  private async guarded(guards: KVGuard[], commands: KVCommand[]): Promise<number[]> {
+    const [failed] = (await this.driver.exec([['guarded', guards, commands]])) as [number[]]
+    return failed ?? []
+  }
+
+  private uniqueError(fields: string[]): ValidationError {
+    return new ValidationError({
+      collection: this.slug,
+      errors: fields.map((path) => ({ message: 'Value must be unique', path })),
+    } as never)
   }
 
   async create(args: { customID?: number | string; data: Record<string, unknown>; req?: Req }): Promise<Doc> {
@@ -804,20 +864,51 @@ export class KVCollectionStore {
     if (ttl?.seconds !== undefined && (doc[ttl.field] === undefined || doc[ttl.field] === null)) {
       doc[ttl.field] = new Date(this.now() + ttl.seconds * 1000).toISOString()
     }
-    if ((data.id !== undefined || args.customID !== undefined) && !wasGenerated(id)) {
-      const [taken] = (await this.driver.exec([['exists', this.keys.doc(this.slug, id)]])) as [number]
-      if (taken) {
-        throw new ValidationError({ collection: this.slug, errors: [{ message: 'Value must be unique', path: 'id' }] } as never)
-      }
+    // the id must be free and unique values unclaimed, checked atomically with the write
+    const unique = this.uniqueGuards(doc)
+    const failed = await this.guarded(
+      [this.unchangedGuard(id, null), ...unique.map((u) => u.guard)],
+      this.writeCommands(doc),
+    )
+    if (failed.length) {
+      throw this.uniqueError(failed.map((i) => (i === 0 ? 'id' : unique[i - 1]!.field)))
     }
-    await this.assertUnique(doc)
-    await this.driver.exec(this.writeCommands(doc), { atomic: true })
     this.remember(args.req, [doc])
     return doc
   }
 
-  private async update(previous: Doc, data: Record<string, unknown>, req: Req): Promise<Doc> {
+  /**
+   * Writes an update. The write only lands if the document is still stored as `previous`, so the
+   * index entries computed from it are right; if another request changed it in between, the update
+   * is re-applied to the latest version (last writer wins, as in a database).
+   */
+  private async update(previous: Doc, data: Record<string, unknown>, req: Req): Promise<Doc | null> {
     const clean = this.strip(data)
+    let base: Doc | null = previous
+    for (let attempt = 0; attempt < WRITE_ATTEMPTS && base; attempt++) {
+      const doc = this.merge(base, clean)
+      const unique = this.uniqueGuards(doc, base)
+      const failed = await this.guarded(
+        [this.unchangedGuard(base.id, base), ...unique.map((u) => u.guard)],
+        this.writeCommands(doc, base),
+      )
+      if (!failed.length) {
+        this.remember(req, [doc])
+        return doc
+      }
+      if (!failed.includes(0)) {
+        throw this.uniqueError(failed.map((i) => unique[i - 1]!.field))
+      }
+      // changed (or deleted) by another request: retry on the stored version
+      base = (await this.load([base.id], req))[0] ?? null
+    }
+    if (!base) {
+      return null
+    }
+    throw new Error(`[payload-kv] "${this.slug}" document ${previous.id} kept changing during the update; try again`)
+  }
+
+  private merge(previous: Doc, clean: Record<string, unknown>): Doc {
     const doc: Doc = {
       ...previous,
       ...clean,
@@ -832,9 +923,6 @@ export class KVCollectionStore {
     if (ttl?.seconds !== undefined && this.options.refreshTTLOnUpdate && !explicitExpiry) {
       doc[ttl.field] = new Date(this.now() + ttl.seconds * 1000).toISOString()
     }
-    await this.assertUnique(doc, previous)
-    await this.driver.exec(this.writeCommands(doc, previous), { atomic: true })
-    this.remember(req, [doc])
     return doc
   }
 
@@ -861,14 +949,18 @@ export class KVCollectionStore {
     }
     const out: Doc[] = []
     for (const doc of docs) {
-      out.push(await this.update(doc, args.data, args.req))
+      const updated = await this.update(doc, args.data, args.req)
+      if (updated) {
+        out.push(updated)
+      }
     }
     return out
   }
 
   async upsert(args: { data: Record<string, unknown>; req?: Req; where: Where }): Promise<Doc> {
     const existing = await this.findOne({ req: args.req, where: args.where })
-    return existing ? this.update(existing, args.data, args.req) : this.create({ data: args.data, req: args.req })
+    const updated = existing ? await this.update(existing, args.data, args.req) : null
+    return updated ?? this.create({ data: args.data, req: args.req })
   }
 
   private deleteCommands(doc: Doc): KVCommand[] {
@@ -886,48 +978,85 @@ export class KVCollectionStore {
     ]
   }
 
+  /**
+   * Deletes documents and their index entries. Each delete only lands if the document is still
+   * stored as read (so the right index entries are removed); documents changed in between are
+   * re-read and deleted again. Returns the documents as they were deleted.
+   */
+  private async deleteDocs(docs: Doc[], req: Req): Promise<Doc[]> {
+    const deleted: Doc[] = []
+    for (const part of chunk(docs, DELETE_CHUNK)) {
+      let pending = part
+      for (let attempt = 0; attempt < WRITE_ATTEMPTS && pending.length; attempt++) {
+        const failed = new Set(
+          await this.guarded(
+            pending.map((doc) => this.unchangedGuard(doc.id, doc)),
+            groupCommands(pending.flatMap((doc) => this.deleteCommands(doc))),
+          ),
+        )
+        if (!failed.size) {
+          deleted.push(...pending)
+          break
+        }
+        // nothing was deleted: drop documents that are gone, re-read the changed ones, retry
+        pending = await this.load(pending.map((doc) => doc.id))
+        if (attempt === WRITE_ATTEMPTS - 1 && pending.length) {
+          throw new Error(`[payload-kv] "${this.slug}" documents kept changing during the delete; try again`)
+        }
+      }
+    }
+    for (const doc of docs) {
+      this.forget(req, doc.id)
+    }
+    return deleted
+  }
+
   async deleteOne(args: { id?: number | string; req?: Req; where: Where }): Promise<Doc | null> {
     const doc = await this.current(args)
     if (!doc) {
       return null
     }
-    await this.driver.exec(this.deleteCommands(doc), { atomic: true })
-    this.forget(args.req, doc.id)
-    return doc
+    return (await this.deleteDocs([doc], args.req))[0] ?? null
   }
 
   async deleteMany(args: { req?: Req; where: Where }): Promise<void> {
     const docs = await this.query(args.where, args.req)
-    if (!docs.length) {
-      return
-    }
-    await this.driver.exec(
-      docs.flatMap((doc) => this.deleteCommands(doc)),
-      { atomic: true },
-    )
-    for (const doc of docs) {
-      this.forget(args.req, doc.id)
+    if (docs.length) {
+      await this.deleteDocs(docs, args.req)
     }
   }
 
-  /** Cleans index entries of expired documents. Returns how many were removed. */
-  async prune(): Promise<number> {
-    const [ids] = (await this.driver.exec([['zrangebyscore', this.keys.expiry(this.slug), '-inf', this.now()]])) as [string[]]
-    if (!ids.length) {
-      return 0
+  /**
+   * Cleans index entries of expired documents, `PRUNE_CHUNK` at a time. Returns how many were
+   * removed. `rounds` bounds the work (reads call it with 1 so a page load never waits on a big
+   * cleanup; the prune job and `getKV(payload).prune()` run until done).
+   */
+  async prune(rounds = Infinity): Promise<number> {
+    let removed = 0
+    for (let round = 0; round < rounds; round++) {
+      const [ids] = (await this.driver.exec([
+        ['zrangebyscore', this.keys.expiry(this.slug), '-inf', this.now(), { count: PRUNE_CHUNK, offset: 0 }],
+      ])) as [string[]]
+      if (!ids.length) {
+        break
+      }
+      const [values] = (await this.driver.exec([['mget', ...ids.map((id) => this.keys.doc(this.slug, id))]])) as [unknown[]]
+      const gone = ids.filter((_, i) => values[i] === null || values[i] === undefined)
+      // keys that have not been evicted yet: delete them now
+      const still = ids.filter((_, i) => values[i] !== null && values[i] !== undefined)
+      if (still.length) {
+        await this.driver.exec(
+          groupCommands(still.flatMap((id) => this.deleteCommands(decodeValue(values[ids.indexOf(id)]) as Doc))),
+          { atomic: true },
+        )
+      }
+      await this.cleanupMissing(gone)
+      removed += ids.length
+      if (ids.length < PRUNE_CHUNK) {
+        break
+      }
     }
-    const [values] = (await this.driver.exec([['mget', ...ids.map((id) => this.keys.doc(this.slug, id))]])) as [unknown[]]
-    const gone = ids.filter((_, i) => values[i] === null || values[i] === undefined)
-    // keys that have not been evicted yet (e.g. Cloudflare's 60s minimum TTL): delete them now
-    const still = ids.filter((_, i) => values[i] !== null && values[i] !== undefined)
-    if (still.length) {
-      await this.driver.exec(
-        still.flatMap((id) => this.deleteCommands(decodeValue(values[ids.indexOf(id)]) as Doc)),
-        { atomic: true },
-      )
-    }
-    await this.cleanupMissing(gone)
-    return ids.length
+    return removed
   }
 
   /**

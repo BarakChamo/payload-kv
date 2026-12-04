@@ -34,7 +34,7 @@ import { CONTEXT_SYNC, PLUGIN_KEY } from './types.js'
 import { resolveCollectionAccess } from './utils/access.js'
 import { toSeconds } from './utils/duration.js'
 import { payloadMajorVersion } from './utils/version.js'
-import { generateID } from './utils/ulid.js'
+import { ulid } from './utils/ulid.js'
 
 const fail = (message: string): never => {
   throw new Error(`[payload-kv] ${message}`)
@@ -330,7 +330,7 @@ export const kvPlugin =
             type: 'text',
             admin: { hidden: true },
             hooks: {
-              beforeValidate: [({ operation, value }) => (operation === 'create' && !value ? generateID() : value)],
+              beforeValidate: [({ operation, value }) => (operation === 'create' && !value ? ulid() : value)],
             },
           })
         }
@@ -572,8 +572,9 @@ export const kvPlugin =
       c.hooks.beforeOperation = [...(c.hooks.beforeOperation ?? []), beforeOperation]
       c.hooks.afterOperation = [afterOperation, ...(c.hooks.afterOperation ?? [])]
 
-      if (options.endpoints !== false && hasData) {
-        c.endpoints = [...(Array.isArray(c.endpoints) ? c.endpoints : []), ...collectionEndpoints(slug)]
+      // `endpoints: false` turns the collection's REST API off: leave it off
+      if (options.endpoints !== false && hasData && c.endpoints !== false) {
+        c.endpoints = [...(c.endpoints ?? []), ...collectionEndpoints(slug)]
       }
       return c as CollectionConfig
     })
@@ -613,7 +614,7 @@ export const kvPlugin =
             { name: 'fields', type: 'number' },
             { name: 'synced', type: 'number' },
           ],
-          ...(options.sync?.schedule ? { schedule: [{ cron: options.sync.schedule, queue: 'payload-kv' }] } : {}),
+          ...(options.sync?.schedule ? { schedule: [{ cron: options.sync.schedule, queue: options.sync.queue ?? 'default' }] } : {}),
         } as TaskConfig)
       }
       if (anyTTL) {
@@ -721,7 +722,11 @@ const rememberHook =
 const readHook =
   (service: KVService, slug: string, def: KVFieldDef): FieldHook =>
   async (args) => {
-    const { data, field, overrideAccess, req, siblingData, value } = args
+    const { data, field, overrideAccess, req, showHiddenFields, siblingData, value } = args
+    // Payload strips hidden fields before hooks run, while a KV field is still empty: hide it here
+    if ((field as AnyField | undefined)?.hidden && !showHiddenFields) {
+      return undefined
+    }
     const doc = (data ?? siblingData) as AnyField | undefined
     const id = doc?.id as number | string | undefined
     if (id === undefined || id === null) {

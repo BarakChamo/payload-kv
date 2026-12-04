@@ -11,6 +11,15 @@ export type UpstashDriverOptions = {
    * process's last write. Default `true` (same as the official SDK).
    */
   readYourWrites?: boolean
+  /**
+   * How often a failed request is retried (network error, timeout, HTTP 429 or 5xx), with
+   * exponential backoff. Only batches that are safe to repeat are retried: anything containing a
+   * counter increment, a list push, an SPOP or a script is sent once, because a request that timed
+   * out may still have been applied. Default `2`.
+   */
+  retries?: number
+  /** Milliseconds before a request is aborted. Default `10_000`; `0` disables the timeout. */
+  timeout?: number
   /** REST token. Defaults to `UPSTASH_REDIS_REST_TOKEN`, then `KV_REST_API_TOKEN`. */
   token?: string
   /** REST URL. Defaults to `UPSTASH_REDIS_REST_URL`, then `KV_REST_API_URL`. */
@@ -18,6 +27,9 @@ export type UpstashDriverOptions = {
 }
 
 type RestResult = { error?: string; result?: unknown }
+
+/** A request failure that a retry may fix (network error, timeout, 429, 5xx). */
+class Retryable extends Error {}
 
 const env = (name: string): string | undefined =>
   typeof process !== 'undefined' && process.env ? process.env[name] : undefined
@@ -58,8 +70,9 @@ export const toRedisArgs = (cmd: KVCommand): (number | string)[] => {
     }
     case 'sscan':
       return ['SMEMBERS', cmd[1]]
+    case 'guarded':
     case 'script': {
-      const [, name, keys, args] = cmd
+      const { args, keys, name } = scriptCall(cmd)!
       return ['EVAL', LUA_SCRIPTS[name], keys.length, ...keys, ...args]
     }
     default: {
@@ -68,6 +81,27 @@ export const toRedisArgs = (cmd: KVCommand): (number | string)[] => {
     }
   }
 }
+
+/**
+ * The Lua script behind a command, if any. A `guarded` batch is sent as `guarded_write` with its
+ * guards and commands as JSON (every argument as a string: Lua would round numbers to 14 digits).
+ */
+const scriptCall = (cmd: KVCommand): undefined | { args: (number | string)[]; keys: string[]; name: ScriptName } => {
+  if (cmd[0] === 'script') {
+    return { args: cmd[3], keys: cmd[2], name: cmd[1] }
+  }
+  if (cmd[0] === 'guarded') {
+    const guards = cmd[1].map((g) => (g.type === 'unique' && g.score !== undefined ? { ...g, score: String(g.score) } : g))
+    const commands = cmd[2].map((c) => toRedisArgs(c).map(String))
+    return { args: [JSON.stringify(guards), JSON.stringify(commands)], keys: [], name: 'guarded_write' }
+  }
+  return undefined
+}
+
+/** Commands that change state differently when applied twice: batches holding them are never retried. */
+const NOT_REPEATABLE = new Set<KVCommand[0]>(['guarded', 'incrby', 'incrbyfloat', 'lpush', 'rpush', 'script', 'spop', 'zincrby'])
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const num = (v: unknown): null | number => (v === null || v === undefined ? null : Number(v))
 
@@ -82,6 +116,8 @@ export const normalizeReply = (cmd: KVCommand, reply: unknown): unknown => {
       return Array.isArray(reply) ? reply.map(num) : reply
     case 'smismember':
       return Array.isArray(reply) ? reply.map(Number) : reply
+    case 'guarded':
+      return Array.isArray(reply) ? reply.map(Number) : []
     default:
       return reply
   }
@@ -104,14 +140,31 @@ export const upstashDriver = (options: UpstashDriverOptions = {}): KVDriver => {
   }
   const doFetch = options.fetch ?? fetch
   const readYourWrites = options.readYourWrites !== false
+  const timeout = options.timeout ?? 10_000
+  const retries = Math.max(0, options.retries ?? 2)
   let syncToken = ''
 
-  const post = async (path: string, body: unknown): Promise<unknown> => {
+  /** POSTs once; throws `Retryable` for failures a retry may fix. */
+  const postOnce = async (path: string, body: string): Promise<unknown> => {
     const headers: Record<string, string> = { authorization: `Bearer ${token}`, 'content-type': 'application/json' }
     if (readYourWrites && syncToken) {
       headers['upstash-sync-token'] = syncToken
     }
-    const res = await doFetch(`${url}${path}`, { body: JSON.stringify(body), headers, method: 'POST' })
+    let res: Response
+    try {
+      res = await doFetch(`${url}${path}`, {
+        body,
+        headers,
+        method: 'POST',
+        ...(timeout > 0 ? { signal: AbortSignal.timeout(timeout) } : {}),
+      })
+    } catch (error) {
+      throw new Retryable(`[payload-kv] Upstash ${path} request failed: ${(error as Error)?.message ?? error}`)
+    }
+    if (res.status === 429 || res.status >= 500) {
+      const text = await res.text().catch(() => '')
+      throw new Retryable(`[payload-kv] Upstash ${path} failed (${res.status}): ${text.slice(0, 200)}`)
+    }
     if (readYourWrites) {
       syncToken = res.headers?.get?.('upstash-sync-token') ?? syncToken
     }
@@ -129,6 +182,20 @@ export const upstashDriver = (options: UpstashDriverOptions = {}): KVDriver => {
     return parsed
   }
 
+  const post = async (path: string, body: unknown, repeatable: boolean): Promise<unknown> => {
+    const text = JSON.stringify(body)
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await postOnce(path, text)
+      } catch (error) {
+        if (!(error instanceof Retryable) || !repeatable || attempt >= retries) {
+          throw error instanceof Retryable ? new Error(error.message) : error
+        }
+        await sleep(Math.min(1000, 50 * 2 ** attempt) * (0.5 + Math.random()))
+      }
+    }
+  }
+
   // Scripts are sent as EVALSHA once Redis has seen them (EVAL caches the script server-side).
   const loaded = new Set<ScriptName>()
   const shas = new Map<ScriptName, string>()
@@ -144,14 +211,15 @@ export const upstashDriver = (options: UpstashDriverOptions = {}): KVDriver => {
   const send = async (commands: KVCommand[], atomic: boolean, useSha: boolean): Promise<RestResult[]> => {
     const body = await Promise.all(
       commands.map(async (cmd) => {
-        if (cmd[0] === 'script' && useSha && loaded.has(cmd[1])) {
-          const [, name, keys, args] = cmd
-          return ['EVALSHA', await scriptSha(name), keys.length, ...keys, ...args]
+        const script = scriptCall(cmd)
+        if (script && useSha && loaded.has(script.name)) {
+          return ['EVALSHA', await scriptSha(script.name), script.keys.length, ...script.keys, ...script.args]
         }
         return toRedisArgs(cmd)
       }),
     )
-    const results = (await post(atomic && commands.length > 1 ? '/multi-exec' : '/pipeline', body)) as RestResult[]
+    const repeatable = commands.every((cmd) => !NOT_REPEATABLE.has(cmd[0]))
+    const results = (await post(atomic && commands.length > 1 ? '/multi-exec' : '/pipeline', body, repeatable)) as RestResult[]
     if (!Array.isArray(results)) {
       throw new Error('[payload-kv] Upstash returned an unexpected response')
     }
@@ -167,8 +235,9 @@ export const upstashDriver = (options: UpstashDriverOptions = {}): KVDriver => {
       // the script cache was flushed (or another process never loaded it): resend as EVAL.
       // Only scripts failed with NOSCRIPT, but a MULTI aborts as a whole, so the batch is retried.
       for (const cmd of commands) {
-        if (cmd[0] === 'script') {
-          loaded.delete(cmd[1])
+        const script = scriptCall(cmd)
+        if (script) {
+          loaded.delete(script.name)
         }
       }
       results = atomic ? await send(commands, atomic, false) : await retryScripts(commands, results)
@@ -178,8 +247,9 @@ export const upstashDriver = (options: UpstashDriverOptions = {}): KVDriver => {
         throw new Error(`[payload-kv] Redis error for ${commands[i]![0]}: ${r.error}`)
       }
       const cmd = commands[i]!
-      if (cmd[0] === 'script') {
-        loaded.add(cmd[1])
+      const script = scriptCall(cmd)
+      if (script) {
+        loaded.add(script.name)
       }
       return normalizeReply(cmd, r?.result ?? null)
     })
@@ -204,7 +274,7 @@ export const upstashDriver = (options: UpstashDriverOptions = {}): KVDriver => {
       let cursor = '0'
       const pattern = `${prefix.replace(/[*?[\]\\]/g, (c) => `\\${c}`)}*`
       do {
-        const [r] = (await post('/pipeline', [['SCAN', cursor, 'MATCH', pattern, 'COUNT', 1000]])) as RestResult[]
+        const [r] = (await post('/pipeline', [['SCAN', cursor, 'MATCH', pattern, 'COUNT', 1000]], true)) as RestResult[]
         if (r?.error) {
           throw new Error(`[payload-kv] Redis SCAN failed: ${r.error}`)
         }

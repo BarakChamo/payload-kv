@@ -43,7 +43,7 @@ export type CloudflareKVDriverOptions = CommonOptions &
     }
   )
 
-/** Cloudflare KV rejects expirations closer than 60s; shorter TTLs are enforced on read instead. */
+/** Cloudflare KV rejects TTLs under 60s; shorter TTLs are enforced on read, and stored with 60s. */
 const CF_MIN_TTL_MS = 60_000
 
 /** Builds a namespace-like client on top of the Cloudflare REST API. */
@@ -169,9 +169,12 @@ export const cloudflareKVDriver = (options: CloudflareKVDriverOptions): KVDriver
         return out
       },
       put: async (key, entry) => {
-        const putOptions: { expiration?: number } = {}
-        if (entry.e !== undefined && entry.e - now() >= CF_MIN_TTL_MS) {
-          putOptions.expiration = Math.ceil(entry.e / 1000)
+        // A relative TTL (not an absolute expiration) so clock skew can't push it under Cloudflare's
+        // minimum. Shorter TTLs are stored with the minimum: reads already treat the key as gone at
+        // its exact expiry (`e`), and Cloudflare removes it shortly after.
+        const putOptions: { expirationTtl?: number } = {}
+        if (entry.e !== undefined) {
+          putOptions.expirationTtl = Math.max(CF_MIN_TTL_MS / 1000, Math.ceil((entry.e - now()) / 1000))
         }
         const raw = JSON.stringify(entry)
         await ns.put(key, raw, putOptions)

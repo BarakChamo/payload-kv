@@ -9,35 +9,35 @@ No accounts or long-lived services are needed:
 
 | Suite | What it covers |
 |---|---|
-| `test/unit` (67) | Redis command engine (memory and emulated Cloudflare) incl. `SINTER`/`SUNION`/`SPOP` and the atomic scripts; Upstash protocol (`EVALSHA` with `EVAL` fallback for pipelines and MULTI, `upstash-sync-token`); read batcher coalescing (`MGET`/`ZMSCORE`/`SMISMEMBER`, dedupe, chunking); agreement of both KV-condition strategies for every operator; `where`/sort/pagination evaluator; key schema; config validation; Cloudflare driver on the real Workers runtime (Miniflare) incl. one read and one write per key per batch |
+| `test/unit` (81) | Redis command engine (memory and emulated Cloudflare) incl. `SINTER`/`SUNION`/`SPOP` and the atomic scripts; Upstash protocol (`EVALSHA` with `EVAL` fallback for pipelines and MULTI, `upstash-sync-token`, timeouts and retries only for repeatable batches, guarded writes); read batcher coalescing (`MGET`/`ZMSCORE`/`SMISMEMBER`, dedupe, chunking); agreement of both KV-condition strategies for every operator; `where`/sort/pagination evaluator; key schema; config validation; Cloudflare driver on the real Workers runtime (Miniflare) incl. one read and one write per key per batch, no writes for unchanged keys, and TTLs under Cloudflare's minimum |
 | `test/int/fields` | Defaults, kvValue writes through documents, guards against counter overwrites, batching, `select`, field access, `depth`, REST and GraphQL reads, delete cleanup, rollback discarding KV writes |
 | `test/int/atomic` | incr under concurrency, set/clear, lists (trim, paging, remove), sets and `likedByMe`, access rules, REST endpoints, GraphQL mutation |
 | `test/int/query` | Every supported operator on indexed KV fields, REST coercion, `and`/`or` mixed with SQL, access control, `count`, KV sort with pagination and tie-breaks, reindex |
 | `test/int/collections` | KV collections: CRUD, validation and `unique`, indexed and scanned filters, `findDistinct`, bulk operations, TTL, prune, Where access over REST, GraphQL, relationships both ways |
 | `test/int/efficiency` | **How** data is read: one round trip and one `MGET` per page, set counts from the index, fields denied by access and auth lookups not read, `cacheTTL`, one command per atomic write, existence cache, clamped counters, one batch per transaction; database-first equals the id-list path for 11 query shapes and never sends large `IN` lists; leaderboard equals the general path on every page incl. ties; index-only pages load only the page, `SINTER`, `or` unions, counts load nothing, exact totals with unpruned expired docs, updates reuse Payload's read and write only changed index entries, `kvJoin` access intersection without loads, `reindexCollection`; sync merges fields per document and retries failures |
+| `test/int/hardening` | Concurrent updates, creates and deletes on KV collections keep indexes consistent and `unique` atomic; counter precision past 1e14 and for floats; integer counters refuse fractions; `endpoints: false`, `hidden`, the sync job's queue, `req.user` isolation and partial `req`s, `access.read` with the document, maintenance endpoint auth; bounded, grouped prune |
 | `test/int/join-access` | `kvJoin` when the KV collection's access can't be answered by indexes (batched windowed loading) |
 | `test/int/sync` | Write-behind snapshots (`updatedAt` untouched), hydrate-on-miss, jobs task, cron endpoint auth, `payload.kv` on the driver |
 | `test/e2e` (Playwright) | Admin list showing and sorting by KV counters, atomic REST from the browser session, editing a document with KV fields, KV collection create/list/edit/delete in the admin, kvRef population |
 | `test/bench` (`npm run test:bench`) | Round trips, commands and database calls for common operations (numbers in [docs/performance.md](docs/performance.md)) |
 
-## Results (2026-12-01, after the performance work)
+## Results (2026-12-04, after the hardening fixes)
 
 Payload 4 = 4.0.0-beta.12; Payload 3 = 3.94.2 (via `scripts/test-payload3.sh`).
 
 | | Payload 4 | Payload 3 |
 |---|---|---|
 | typecheck + lint + build | ✅ | ✅ (typecheck) |
-| unit | ✅ 67/67 | ✅ 67/67 |
-| int · SQLite · memory | ✅ 77/77 | ✅ 77/77 |
-| int · Postgres · memory | ✅ 77/77 | ✅ 77/77 |
-| int · MongoDB · memory | ✅ 77/77 | ✅ 77/77 |
-| int · SQLite · Redis (Upstash protocol) | ✅ 77/77 | — |
-| int · Postgres · Redis (Upstash protocol) | ✅ 77/77 | ✅ 77/77 |
-| int · MongoDB · Redis (Upstash protocol) | ✅ 77/77 | — |
-| int · SQLite · Cloudflare driver | ✅ 77/77 | ✅ 77/77 |
-| int · MongoDB · Cloudflare driver | ✅ 77/77 | — |
+| unit | ✅ 81/81 | ✅ 81/81 |
+| int · SQLite · memory | ✅ 121/121 | ✅ 121/121 |
+| int · Postgres · memory | ✅ 121/121 | ✅ 121/121 |
+| int · MongoDB · memory | ✅ 121/121 | ✅ 121/121 |
+| int · SQLite · Redis (Upstash protocol) | ✅ 121/121 | — |
+| int · Postgres · Redis (Upstash protocol) | ✅ 121/121 | — |
+| int · MongoDB · Redis (Upstash protocol) | ✅ 121/121 | — |
+| int · SQLite · Cloudflare driver | ✅ 121/121 | — |
+| int · MongoDB · Cloudflare driver | ✅ 121/121 | — |
 | e2e · memory KV | ✅ 5/5 | ✅ 5/5 |
-| e2e · Redis KV | ✅ 5/5 | — |
 
 The Lua scripts ran on real Redis 7 (behind `serverless-redis-http`). Hosted Upstash and Cloudflare were verified too; see Hosted services below. Vercel KV uses the same Upstash REST protocol and driver.
 

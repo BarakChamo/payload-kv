@@ -38,6 +38,8 @@ Collection slugs autocomplete from your generated Payload types.
 - The document must be readable by the user.
 - Writes need the field's `writeAccess`, which defaults to the collection's `update` access.
 - In sets, users can only add or remove **themselves**.
+- A field's `access.read` gets the document (`doc`, `data`), as it does in Payload. It's only loaded when the field has that rule.
+- `user` passed alongside `req` applies to that call only; the request's own `req.user` is left alone. A partial `req` (such as `{ transactionID }` or `{ user }`) is kept.
 
 The check is one id-only database count that applies the read access, and also the update access for writes. Both may be Where rules. A custom `writeAccess` runs after it, so it only ever sees documents the user can read.
 - A missing document, or one hidden by a read rule, is a 404. A document that is readable but not writable is a 403.
@@ -50,8 +52,10 @@ When access is overridden, the plugin still checks that the document exists (one
 
 ## Every write is one command
 
-- `incr` runs as a server-side script: increment, `min`/`max` clamp, index update and the dirty mark for [sync](sync.md), all at once.
+- `incr` runs as a server-side script: increment, `min`/`max` clamp, index update and the dirty mark for [sync](sync.md), all at once. Large and float counters keep full precision.
 - So do `add`, `remove` and `toggle` (with the member-count index), and removing a list item.
+- Counters are integers unless the field has `float: true`: `set` and `incr` refuse fractions, and so do `min`, `max` and `defaultValue` when the config is built.
+- Atomic operations write right away, even when they're called from a hook with a `req` that holds a database transaction: they aren't held until the commit and aren't undone by a rollback. (`kvValue` writes made through document saves are; see [Fields](fields.md#writes-and-transactions).)
 
 ## REST
 

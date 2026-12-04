@@ -2,7 +2,7 @@ import type { CollectionConfig, Config, Payload, SanitizedConfig } from 'payload
 
 import { buildConfig, getPayload, handleEndpoints } from 'payload'
 
-import type { KVDriver } from '../../src/drivers/types.js'
+import type { KVCommand, KVDriver } from '../../src/drivers/types.js'
 import type { KVPluginOptions } from '../../src/types.js'
 
 import { kvPlugin } from '../../src/index.js'
@@ -84,10 +84,16 @@ export const setupTestPayload = async ({
   const rawExec = testDriver.driver.exec.bind(testDriver.driver)
   ;(testDriver.driver as { exec: KVDriver['exec'] }).exec = (commands, options) => {
     stats.trips++
-    for (const cmd of commands) {
-      stats.commands.push(cmd as KVCommandLike)
+    const record = (cmd: KVCommand) => {
       stats.byOp[cmd[0]] = (stats.byOp[cmd[0]] ?? 0) + 1
+      if (cmd[0] === 'guarded') {
+        // count the writes inside a guarded batch like any others
+        cmd[2].forEach(record)
+      } else {
+        stats.commands.push(cmd as KVCommandLike)
+      }
     }
+    commands.forEach(record)
     return rawExec(commands, options)
   }
 

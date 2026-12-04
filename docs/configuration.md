@@ -14,7 +14,7 @@ kvPlugin({
   verifyDocuments: true,  // existence check for atomic ops with overrideAccess, or { cacheTTL: '30s' } / false
   skipKVOnAuth: true,     // don't read KV fields while Payload loads req.user
   query: { maxIndexIds: 10_000, maxSortCandidates: 10_000, inListThreshold: 1000 },
-  sync: { batchSize: 500, concurrency: 10, schedule: undefined, secret: process.env.CRON_SECRET },
+  sync: { batchSize: 500, concurrency: 10, queue: 'default', schedule: undefined, secret: process.env.CRON_SECRET },
   disabled: false,        // keep the schema (snapshot and ref columns) but do nothing else
 })
 ```

@@ -220,6 +220,11 @@ export type KVPluginOptions = {
   sync?: {
     /** Documents per sync batch. Default 500. */
     batchSize?: number
+    /**
+     * Job queue the scheduled sync runs on. Default `'default'`, the queue Payload's `jobs.autoRun`
+     * and `/api/payload-jobs/run` process unless told otherwise.
+     */
+    queue?: string
     /** Cron expression to run the sync job via Payload's job scheduler (e.g. every 5 minutes). */
     schedule?: string
     /** Parallel database updates while syncing. Default 10. */

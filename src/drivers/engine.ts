@@ -1,4 +1,4 @@
-import type { KVCommand, ScoreBound, SetOptions, ZRangeByScoreOptions } from './types.js'
+import type { KVCommand, KVGuard, ScoreBound, SetOptions, ZRangeByScoreOptions } from './types.js'
 
 /**
  * A Redis command interpreter over a plain "string value store" (get/put/delete).
@@ -57,6 +57,8 @@ const keysOf = (cmd: KVCommand): string[] => {
   switch (cmd[0]) {
     case 'script':
       return cmd[2].filter(Boolean)
+    case 'guarded':
+      return [...cmd[1].map((g) => g.key), ...cmd[2].flatMap(keysOf)]
     case 'del':
     case 'mget':
     case 'sinter':
@@ -310,6 +312,20 @@ export const createEngine = (store: ValueStore, now: () => number) => {
       }
       case 'script':
         return runScript(cmd[1], cmd[2], cmd[3].map(String))
+      case 'guarded': {
+        const failed: number[] = []
+        for (const [i, guard] of cmd[1].entries()) {
+          if (!(await guardHolds(guard))) {
+            failed.push(i)
+          }
+        }
+        if (!failed.length) {
+          for (const inner of cmd[2]) {
+            await run(inner)
+          }
+        }
+        return failed
+      }
       case 'zadd': {
         const [, key, score, member] = cmd
         const entry = (await typed(key, 'zset')) ?? { t: 'zset' as const, v: {} }
@@ -392,6 +408,23 @@ export const createEngine = (store: ValueStore, now: () => number) => {
     }
   }
 
+  /** Same checks as the `guarded_write` Lua script. */
+  async function guardHolds(guard: KVGuard): Promise<boolean> {
+    if (guard.type === 'equals') {
+      const value = (await typed(guard.key, 'str'))?.v ?? null
+      return value === guard.value
+    }
+    const members = (
+      guard.score !== undefined ? await run(['zrangebyscore', guard.key, guard.score, guard.score]) : await run(['smembers', guard.key])
+    ) as string[]
+    for (const member of members) {
+      if (member !== guard.id && (await read(`${guard.docPrefix}${member}`))) {
+        return false
+      }
+    }
+    return true
+  }
+
   /** JavaScript equivalents of the Lua scripts in scripts.ts (same keys/args/results). */
   async function runScript(name: string, keys: string[], args: string[]): Promise<unknown> {
     switch (name) {
@@ -472,10 +505,15 @@ export const createEngine = (store: ValueStore, now: () => number) => {
      */
     async exec(commands: KVCommand[]): Promise<unknown[]> {
       const cache = new Map<string, StoredEntry | undefined>()
+      /** Each key's value as read at the start of the batch, to skip writes that change nothing. */
+      const original = new Map<string, string | undefined>()
       const dirty = new Set<string>()
       const keys = [...new Set(commands.flatMap(keysOf))]
       const fetched = await Promise.all(keys.map((k) => store.get(k)))
-      keys.forEach((k, i) => cache.set(k, fetched[i]))
+      keys.forEach((k, i) => {
+        cache.set(k, fetched[i])
+        original.set(k, JSON.stringify(fetched[i]))
+      })
       current = {
         delete: async (k) => {
           cache.set(k, undefined)
@@ -483,7 +521,9 @@ export const createEngine = (store: ValueStore, now: () => number) => {
         },
         get: async (k) => {
           if (!cache.has(k)) {
-            cache.set(k, await store.get(k))
+            const entry = await store.get(k)
+            cache.set(k, entry)
+            original.set(k, JSON.stringify(entry))
           }
           const entry = cache.get(k)
           return entry ? structuredClone(entry) : undefined
@@ -502,10 +542,12 @@ export const createEngine = (store: ValueStore, now: () => number) => {
       } finally {
         current = store
         await Promise.all(
-          [...dirty].map((k) => {
-            const entry = cache.get(k)
-            return entry ? store.put(k, entry) : store.delete(k)
-          }),
+          [...dirty]
+            .filter((k) => !original.has(k) || JSON.stringify(cache.get(k)) !== original.get(k))
+            .map((k) => {
+              const entry = cache.get(k)
+              return entry ? store.put(k, entry) : store.delete(k)
+            }),
         )
       }
       return out

@@ -31,7 +31,8 @@ kvPlugin({ driver: upstashDriver({ url, token }) }) // both default to the env v
 - Batches use `/pipeline`, atomic writes use `/multi-exec`, and write scripts are Lua, sent as `EVALSHA` once Redis knows them (falling back to `EVAL` if the script cache was flushed).
 - **Read-your-writes** (`readYourWrites`, default `true`). The driver passes Upstash's `upstash-sync-token` along, as the official SDK does, so global databases with read replicas never serve state older than this process's last write.
 - Works with any server that speaks the Upstash REST protocol, such as [serverless-redis-http](https://github.com/hiett/serverless-redis-http) in front of your own Redis.
-- Options: `url`, `token`, `readYourWrites`, and `fetch` (for instrumentation).
+- **Timeouts and retries.** A request is aborted after `timeout` (default 10s). Network errors, timeouts, 429s and 5xx responses are retried with backoff (`retries`, default 2), but only for batches that are safe to repeat: increments, list pushes, `SPOP` and scripts are sent once, because a request that timed out may still have been applied.
+- Options: `url`, `token`, `readYourWrites`, `timeout`, `retries`, and `fetch` (for instrumentation).
 
 ## Vercel KV
 
@@ -60,11 +61,12 @@ Workers KV has no atomic operations. Counters, lists, sets and indexes are emula
 **Consistency (measured on a real account).** Cloudflare caches KV reads at the edge:
 - Over the REST API, a new key was readable after about 0.7s, but an overwrite stayed invisible for about 52s.
 - So the driver keeps **read-your-writes**: what this process wrote is remembered for 65s and served locally, and a single instance always sees its own writes. Tune it with `readYourWrites: { seconds, maxKeys }`, or turn it off with `false`.
-- Writes from other instances or isolates can take up to about a minute to show up, and concurrent writers to the same key can lose updates.
+- Writes from other instances or isolates usually show up within a minute, but Cloudflare gives no fixed deadline. A key read as missing can also stay "missing" for a while after another instance creates it.
+- Concurrent writers to the same key can lose updates, and Cloudflare limits writes to one key to about one per second (more fail with 429). Every counter increment in a collection also rewrites the same index and sync keys, so a busy counter hits that limit across the whole collection, not just per document.
 
-**Cost.** Each batch reads every key it touches once, in parallel, and writes back only the keys that changed: one billed read and at most one write per distinct key. Saves that don't change a KV value write nothing.
+**Cost.** Each batch reads every key it touches once, in parallel, and writes back only the keys whose value actually changed: one billed read and at most one write per distinct key. Adding a member that's already in a set, or a save that doesn't change a KV value, writes nothing.
 
-**TTLs** shorter than Cloudflare's 60-second minimum still work: the plugin enforces them itself.
+**TTLs** shorter than Cloudflare's 60-second minimum still work: reads treat the key as gone at its exact expiry, and it's stored with the 60-second minimum so Cloudflare removes it shortly after.
 
 Use Cloudflare KV for TTL values, cached blobs and documents looked up by id. Use Upstash for counters, feeds, likes, and anything queried through indexes across instances.
 
@@ -101,3 +103,5 @@ const driver: KVDriver = {
   keys: async (prefix) => { /* list keys starting with prefix */ },
 }
 ```
+
+KV collections write through a `guarded` command (conditions checked atomically right before a batch of writes); `src/drivers/scripts.ts` has the Lua version and `src/drivers/engine.ts` a JavaScript one.

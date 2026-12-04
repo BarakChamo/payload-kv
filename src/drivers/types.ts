@@ -12,6 +12,7 @@ export type KVCommand =
   | ['exists', string]
   | ['expire', string, number]
   | ['get', string]
+  | ['guarded', KVGuard[], KVCommand[]]
   | ['incrby', string, number]
   | ['incrbyfloat', string, number]
   | ['llen', string]
@@ -50,7 +51,18 @@ export type KVCommand =
  * Server-side atomic operations. Redis drivers run them as Lua scripts (one round trip);
  * the command engine (memory / Cloudflare) runs equivalent JavaScript. See `scripts.ts`.
  */
-export type ScriptName = 'incr' | 'list_remove' | 'set_member'
+export type ScriptName = 'guarded_write' | 'incr' | 'list_remove' | 'set_member'
+
+/**
+ * A condition checked atomically right before a `guarded` batch of writes runs.
+ *
+ * - `equals`: the string at `key` must be `value` (`null`: the key must not exist).
+ * - `unique`: no live document other than `id` may be in the index at `key` (a set, or a sorted
+ *   set entry with `score`). A member counts as live when `{docPrefix}{member}` exists.
+ */
+export type KVGuard =
+  | { key: string; type: 'equals'; value: null | string }
+  | { docPrefix: string; id: string; key: string; score?: number; type: 'unique' }
 
 export type SetOptions = {
   /** TTL in seconds. */
