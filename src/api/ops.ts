@@ -1,4 +1,4 @@
-import type { Payload, PayloadRequest, Where } from 'payload'
+import type { CollectionSlug, Payload, PayloadRequest, Where } from 'payload'
 
 import { APIError, Forbidden, NotFound } from 'payload'
 
@@ -10,13 +10,15 @@ import type { KVFieldDef, KVWriteOp } from '../types.js'
 import { decodeValue, encodeValue, toNumber } from '../drivers/types.js'
 import { isSynced } from '../fields.js'
 import { getService } from '../service.js'
-import { hasCollectionAccess } from '../utils/access.js'
+import { resolveCollectionAccess } from '../utils/access.js'
+import { toSeconds } from '../utils/duration.js'
 import { createLocalRequest } from '../utils/localReq.js'
 import { ulid } from '../utils/ulid.js'
 import { payloadMajorVersion } from '../utils/version.js'
 
 export type KVOpArgs = {
-  collection: string
+  /** Collection slug (autocompleted from your generated Payload types). */
+  collection: (string & {}) | CollectionSlug
   field: string
   id: number | string
   /** Defaults to the installed Payload's Local API default (v3: `true`, v4: `false`). Endpoints pass `false`. */
@@ -70,40 +72,61 @@ export class KVApi {
     const id = this.service.castID(args.collection, String(args.id))
 
     if (!overrideAccess) {
-      // the document must exist and be readable by the user
-      const found = await this.payload.find({
-        collection: args.collection as never,
-        depth: 0,
-        limit: 1,
-        overrideAccess: false,
-        pagination: false,
-        req,
-        select: { id: true } as never,
-        where: { id: { equals: id } } as Where,
-      })
-      if (!found.docs.length) {
-        throw new NotFound(req.t)
+      const custom = mode !== 'read' && def.kind !== 'join' && def.kind !== 'ref' && def.kind !== 'setHas' ? def.writeAccess : undefined
+      // the document must exist and be readable (and, for writes without `writeAccess`, updatable)
+      await this.checkDocumentAccess(args.collection, id, mode === 'read' || custom ? 'read' : 'update', req)
+      if (custom && !(await custom({ id, collection: args.collection, field: args.field, op: mode as KVWriteOp, req, value }))) {
+        throw new Forbidden(req.t)
       }
-    } else if (this.service.options.verifyDocuments !== false) {
-      await this.assertExists(args.collection, id, req)
-    }
-
-    if (!overrideAccess) {
       if (mode === 'read') {
         const readAccess = (def as { access?: { read?: (a: unknown) => unknown } }).access?.read
         if (readAccess && !(await readAccess({ id, doc: undefined, req }))) {
           throw new Forbidden(req.t)
         }
-      } else {
-        const allowed = def.kind !== 'join' && def.kind !== 'ref' && def.kind !== 'setHas' && def.writeAccess
-          ? await def.writeAccess({ id, collection: args.collection, field: args.field, op: mode, req, value })
-          : await hasCollectionAccess({ id, collectionSlug: args.collection, operation: 'update', req })
-        if (!allowed) {
-          throw new Forbidden(req.t)
-        }
       }
+    } else if (this.service.options.verifyDocuments !== false) {
+      await this.assertExists(args.collection, id, req)
     }
     return { id, def, key: this.service.keys.field(args.collection, id, def.name), req, slug: args.collection }
+  }
+
+  /**
+   * One count of the document under the collection's read access (and update access for writes),
+   * remembered for the request so several operations on one document (e.g. GraphQL aliases) share it.
+   * No read access → 403, missing or filtered out by a read Where → 404, readable but not updatable → 403.
+   */
+  private checkDocumentAccess(slug: string, id: number | string, need: 'read' | 'update', req: PayloadRequest): Promise<void> {
+    const checks = this.service.accessChecksFor(req)
+    const key = `${String(req.user?.collection)}:${String(req.user?.id)}:${slug}:${String(id)}:${need}`
+    let check = checks.get(key)
+    if (!check) {
+      check = (async () => {
+        const read = await resolveCollectionAccess({ id, collectionSlug: slug, operation: 'read', req })
+        if (read === false) {
+          throw new Forbidden(req.t)
+        }
+        const update = need === 'update' ? await resolveCollectionAccess({ id, collectionSlug: slug, operation: 'update', req }) : true
+        if (update === false) {
+          throw new Forbidden(req.t)
+        }
+        const count = async (constraints: (boolean | Where)[]) =>
+          (
+            await this.payload.count({
+              collection: slug as never,
+              overrideAccess: true,
+              req,
+              where: { and: [{ id: { equals: id } }, ...constraints.filter((c): c is Where => typeof c === 'object')] },
+            })
+          ).totalDocs
+        if (await count([read, update])) {
+          return
+        }
+        throw typeof update === 'object' && (await count([read])) ? new Forbidden(req.t) : new NotFound(req.t)
+      })()
+      checks.set(key, check)
+      check.catch(() => checks.delete(key))
+    }
+    return check
   }
 
   /**
@@ -112,7 +135,7 @@ export class KVApi {
    */
   private async assertExists(slug: string, id: number | string, req: PayloadRequest) {
     const verify = this.service.options.verifyDocuments
-    const ttl = typeof verify === 'object' ? (verify.cacheTTL ?? 30) : 30
+    const ttl = typeof verify === 'object' ? (toSeconds(verify.cacheTTL, 'verifyDocuments.cacheTTL') ?? 30) : 30
     const key = `${slug}:${String(id)}`
     const now = Date.now()
     if (ttl > 0 && (this.service.existing.get(key) ?? 0) > now) {

@@ -15,7 +15,8 @@ import type {
 import { ValidationError } from 'payload'
 
 import type { KVCollectionStore } from './collections/store.js'
-import type { KVFieldDef, KVPluginOptions, ResolvedKVCollection } from './types.js'
+import type { KVDriver } from './drivers/types.js'
+import type { KVFieldDef, KVPluginOptions, ResolvedKVCollection, ResolvedKVPluginOptions } from './types.js'
 
 import { wrapDatabaseAdapter } from './adapter.js'
 import { collectionEndpoints, rootEndpoints } from './api/endpoints.js'
@@ -23,14 +24,17 @@ import { kvMutations } from './api/graphql.js'
 import { getKV } from './api/ops.js'
 import { payloadKVAdapter } from './builtin.js'
 import { parseSort } from './collections/where.js'
+import { memoryDriver } from './drivers/memory.js'
 import { decodeValue } from './drivers/types.js'
+import { upstashDriver } from './drivers/upstash.js'
 import { getKVFieldDef, isSynced, refStorageName, snapshotName } from './fields.js'
 import { applyQueryState, AttachedQuery, type CountState, SORT_STATE, type SortState } from './query/attached.js'
 import { type FieldRegistry, KVService } from './service.js'
 import { CONTEXT_SYNC, PLUGIN_KEY } from './types.js'
 import { resolveCollectionAccess } from './utils/access.js'
+import { toSeconds } from './utils/duration.js'
 import { payloadMajorVersion } from './utils/version.js'
-import { ulid } from './utils/ulid.js'
+import { generateID } from './utils/ulid.js'
 
 const fail = (message: string): never => {
   throw new Error(`[payload-kv] ${message}`)
@@ -130,11 +134,12 @@ const resolveKVCollection = (collection: CollectionConfig, raw: KVPluginOptions[
     indexes.set(path, RANGE_TYPES.has(type!) ? 'range' : 'eq')
   }
   let ttl: ResolvedKVCollection['ttl']
-  if (typeof opts.ttl === 'number') {
-    if (!(opts.ttl > 0)) {
-      fail(`KV collection "${collection.slug}": ttl must be a positive number of seconds`)
+  if (typeof opts.ttl === 'number' || typeof opts.ttl === 'string') {
+    const seconds = toSeconds(opts.ttl, `KV collection "${collection.slug}": ttl`)
+    if (!(seconds > 0)) {
+      fail(`KV collection "${collection.slug}": ttl must be a positive duration`)
     }
-    ttl = { field: 'expiresAt', seconds: opts.ttl }
+    ttl = { field: 'expiresAt', seconds }
   } else if (opts.ttl && typeof opts.ttl === 'object') {
     const f = byName.get(opts.ttl.field)
     if (!f || f.type !== 'date') {
@@ -151,6 +156,45 @@ const resolveKVCollection = (collection: CollectionConfig, raw: KVPluginOptions[
     ttl,
   }
 }
+
+const env = (name: string): string | undefined => (typeof process !== 'undefined' ? process.env?.[name] : undefined)
+
+const NO_DRIVER =
+  '[payload-kv] No KV driver: pass `driver` (upstashDriver(), vercelKVDriver(), cloudflareKVDriver(...)) or set UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN (or KV_REST_API_URL + KV_REST_API_TOKEN).'
+
+/** Stands in when no driver is configured outside development: config loads, every KV operation fails. */
+const unconfiguredDriver = (): KVDriver => ({
+  capabilities: { atomic: true, consistency: 'strong', minTTLSeconds: 1 },
+  exec: () => Promise.reject(new Error(NO_DRIVER)),
+  keys: () => Promise.reject(new Error(NO_DRIVER)),
+  name: 'unconfigured',
+})
+
+/**
+ * The configured driver, or one picked from the environment: Upstash / Vercel KV when their REST
+ * credentials are set; the in-memory driver in development and tests; otherwise a driver that fails
+ * on use (so builds and type generation still work, but nothing silently keeps data in memory).
+ */
+const resolveDriver = (options: KVPluginOptions): KVDriver | undefined => {
+  if (options.driver || options.disabled) {
+    return options.driver
+  }
+  const complete = (prefix: string) => Boolean(env(`${prefix}_URL`) && env(`${prefix}_TOKEN`))
+  if (complete('UPSTASH_REDIS_REST') || complete('KV_REST_API')) {
+    return upstashDriver()
+  }
+  if (env('NODE_ENV') === 'development' || env('NODE_ENV') === 'test') {
+    if (!warnedMemory) {
+      warnedMemory = true
+      console.warn(
+        '[payload-kv] No `driver` and no UPSTASH_REDIS_REST_URL / KV_REST_API_URL set: using the in-memory driver. KV data is lost on restart and not shared between processes.',
+      )
+    }
+    return memoryDriver()
+  }
+  return unconfiguredDriver()
+}
+let warnedMemory = false
 
 const hasField = (fields: Field[], name: string) => collectTopLevel(fields).some((f) => f.name === name)
 
@@ -219,11 +263,14 @@ const forceSelect = (collection: AnyField, forced: Record<string, true>) => {
  * whole collections stored in KV — all through Payload's normal APIs.
  */
 export const kvPlugin =
-  (options: KVPluginOptions) =>
+  (pluginOptions: KVPluginOptions = {}) =>
   (incoming: Config): Config => {
-    if (!options || (!options.driver && !options.disabled)) {
-      fail('a `driver` is required (e.g. upstashDriver(), cloudflareKVDriver(), memoryDriver())')
-    }
+    const verify = pluginOptions.verifyDocuments
+    const options = {
+      ...pluginOptions,
+      driver: resolveDriver(pluginOptions),
+      ...(typeof verify === 'object' ? { verifyDocuments: { cacheTTL: toSeconds(verify.cacheTTL, 'verifyDocuments.cacheTTL') } } : {}),
+    } as ResolvedKVPluginOptions
     const config: Config = { ...incoming }
     let collections = [...(config.collections ?? [])]
 
@@ -268,7 +315,8 @@ export const kvPlugin =
           fail(`KV collection "${c.slug}" cannot contain kv* fields (its documents already live in KV)`)
         }
         const raw = requested.get(c.slug) as KVPluginOptions['collections'] extends Record<string, infer V> | undefined ? V : never
-        if (typeof (raw as { ttl?: unknown })?.ttl === 'number' && !hasField(c.fields, 'expiresAt')) {
+        const rawTTL = (raw as { ttl?: unknown })?.ttl
+        if ((typeof rawTTL === 'number' || typeof rawTTL === 'string') && !hasField(c.fields, 'expiresAt')) {
           c.fields.push({
             name: 'expiresAt',
             type: 'date',
@@ -282,7 +330,7 @@ export const kvPlugin =
             type: 'text',
             admin: { hidden: true },
             hooks: {
-              beforeValidate: [({ operation, value }) => (operation === 'create' && !value ? ulid() : value)],
+              beforeValidate: [({ operation, value }) => (operation === 'create' && !value ? generateID() : value)],
             },
           })
         }
@@ -447,8 +495,15 @@ export const kvPlugin =
           if (options.disabled) {
             return f
           }
+          // first, so the field's own afterRead hooks see the KV value
           const hook = readHook(service, slug, def)
-          return { ...f, hooks: { ...(f.hooks ?? {}), afterRead: [...(f.hooks?.afterRead ?? []), hook] } }
+          const afterRead = [hook, ...(f.hooks?.afterRead ?? [])]
+          if (def.kind === 'value') {
+            // last: what the document shows (after the field's own hooks) is what an unchanged save
+            // submits back, so that is the value to compare writes against
+            afterRead.push(rememberHook(service, slug, def.name))
+          }
+          return { ...f, hooks: { ...(f.hooks ?? {}), afterRead } }
         },
         () => undefined,
       )
@@ -525,6 +580,13 @@ export const kvPlugin =
 
     config.collections = collections
     config.custom = { ...(config.custom ?? {}), [PLUGIN_KEY]: service }
+    if (options.driver?.name === 'unconfigured') {
+      const previousOnInit = config.onInit
+      config.onInit = async (payload) => {
+        await previousOnInit?.(payload)
+        payload.logger.error(NO_DRIVER)
+      }
+    }
 
     if (options.disabled) {
       return config
@@ -644,6 +706,17 @@ const isAuthLookup = (args: AnyField): boolean => {
   )
 }
 
+/** Remembers a `kvValue` as the document shows it, so saving it back unchanged writes nothing. */
+const rememberHook =
+  (service: KVService, slug: string, name: string): FieldHook =>
+  ({ data, req, siblingData, value }) => {
+    const id = ((data ?? siblingData) as AnyField | undefined)?.id
+    if (id !== undefined && id !== null && value !== undefined) {
+      service.rememberRead(req, service.keys.field(slug, id, name), value)
+    }
+    return value
+  }
+
 /** afterRead hook for KV fields: batched read of the document's KV value. */
 const readHook =
   (service: KVService, slug: string, def: KVFieldDef): FieldHook =>
@@ -715,9 +788,16 @@ const readJoin = async (
   const { desc, path } = parseSort(def.sort ?? '-createdAt')[0] ?? { desc: true, path: 'createdAt' }
   const key = store.joinKey(def.on, path, desc, id)
   const limit = def.limit ?? 10
+  // Goes out with the first batch: does the collection hold any expired document that is still
+  // indexed? Usually not (prune / lazy cleanup), and then the join needs no expiry check. The bound is
+  // rounded up to the second so every document of a page shares the same (merged) command.
+  // (a failed probe counts as "maybe": the expiry check then runs, and reports the error)
+  const expiredProbe = store.options.ttl
+    ? service.batcher.load(['zcount', service.keys.expiry(def.collection), '-inf', Math.ceil(Date.now() / 1000) * 1000]).catch(() => 1)
+    : undefined
   /** Drops ids whose documents expired but are still indexed (until prune runs). */
   const unexpired = async (ids: string[]): Promise<string[]> => {
-    if (!store.options.ttl || !ids.length) {
+    if (!expiredProbe || !ids.length || !Number(await expiredProbe)) {
       return ids
     }
     const expiries = (await service.batcher.load(['zmscore', service.keys.expiry(def.collection), ...ids])) as unknown[]

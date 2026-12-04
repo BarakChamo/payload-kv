@@ -53,3 +53,18 @@ export const __setULIDState = (time: number, random: number[]): void => {
   lastTime = time
   lastRandom = random
 }
+
+/** Ids the plugin generated for new KV documents: unique by construction, so creates skip the "taken?" check. */
+const generated = new Set<string>()
+
+export const generateID = (): string => {
+  if (generated.size > 10_000) {
+    generated.clear() // ids of creates that failed validation and never reached the store
+  }
+  const id = ulid()
+  generated.add(id)
+  return id
+}
+
+/** True (once) when `id` came from `generateID`. */
+export const wasGenerated = (id: string): boolean => generated.delete(id)

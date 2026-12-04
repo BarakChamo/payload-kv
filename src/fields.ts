@@ -11,21 +11,41 @@ import type {
   KVValueFieldOptions,
 } from './types.js'
 
+import { validations } from 'payload'
+
 import { CUSTOM_FIELD_KEY } from './types.js'
+import { toSeconds } from './utils/duration.js'
 
 /**
  * Field factories. Each returns an ordinary Payload field with `virtual: true` (so it never gets a
  * database column) carrying its KV definition in `custom.payloadKV`. The plugin wires the hooks.
  */
 
-const base = (def: KVFieldDef, readOnly: boolean) => {
+type Passthrough = { custom?: Record<string, unknown>; hidden?: boolean; hooks?: Record<string, unknown> }
+
+/** Splits Payload-only options off the KV definition and resolves durations to seconds. */
+const define = <T extends Passthrough & { cacheTTL?: unknown; name: string; ttl?: unknown }>(kind: KVFieldDef['kind'], options: T) => {
+  const { custom, hidden, hooks, ...rest } = options
+  const def = { kind, ...rest } as Record<string, unknown>
+  if (rest.cacheTTL !== undefined) {
+    def.cacheTTL = toSeconds(rest.cacheTTL as never, `"${rest.name}".cacheTTL`)
+  }
+  if (rest.ttl !== undefined) {
+    def.ttl = toSeconds(rest.ttl as never, `"${rest.name}".ttl`)
+  }
+  return { def: def as KVFieldDef, extra: { custom, hidden, hooks } }
+}
+
+const base = ({ def, extra }: ReturnType<typeof define>, readOnly: boolean) => {
   const { access, admin, label, name } = def as KVFieldDef & { access?: unknown; admin?: Record<string, unknown> }
   return {
     name,
     ...(label !== undefined ? { label } : {}),
     ...(access ? { access } : {}),
+    ...(extra.hidden !== undefined ? { hidden: extra.hidden } : {}),
+    ...(extra.hooks ? { hooks: extra.hooks } : {}),
     admin: { readOnly, ...admin },
-    custom: { [CUSTOM_FIELD_KEY]: def },
+    custom: { ...extra.custom, [CUSTOM_FIELD_KEY]: def },
     virtual: true as const,
   }
 }
@@ -33,19 +53,32 @@ const base = (def: KVFieldDef, readOnly: boolean) => {
 /** An atomic counter (likes, views, stock...). Change it with `incr`, not document updates. */
 export const kvCounter = (options: KVCounterFieldOptions): Field =>
   ({
-    ...base({ kind: 'counter', ...options }, true),
+    ...base(define('counter', options), true),
     type: 'number',
   }) as Field
 
 /** A single value of a Payload field type, optionally with a TTL. Writable through document updates. */
 export const kvValue = (options: KVValueFieldOptions): Field => {
-  const { options: selectOptions, ...rest } = options
+  const { hasMany, options: selectOptions, required, validate, ...rest } = options
   const field: Record<string, unknown> = {
-    ...base({ kind: 'value', ...rest }, false),
+    ...base(define('value', rest), false),
     type: options.type,
+    ...(required !== undefined ? { required } : {}),
+    ...(validate ? { validate } : {}),
   }
   if (options.type === 'select') {
     field.options = selectOptions ?? []
+    if (hasMany) {
+      field.hasMany = true
+    }
+  }
+  if (!validate) {
+    // Payload skips validation of virtual fields that bring no validator; a kvValue is written through
+    // documents, so give it the field type's own (required, email format, select options, ...)
+    const builtIn = (validations as Record<string, (value: unknown, options: unknown) => unknown>)[options.type]
+    if (builtIn) {
+      field.validate = (value: unknown, validateOptions: Record<string, unknown>) => builtIn(value, { ...field, ...validateOptions })
+    }
   }
   return field as Field
 }
@@ -55,7 +88,7 @@ export const kvList = (options: KVListFieldOptions): Field => {
   const { fields, ...rest } = options
   const hasCreatedAt = fields.some((f) => 'name' in f && f.name === 'createdAt')
   return {
-    ...base({ kind: 'list', ...rest }, true),
+    ...base(define('list', rest), true),
     fields: hasCreatedAt ? fields : [...fields, { name: 'createdAt', type: 'date', admin: { readOnly: true } }],
     type: 'array',
   } as Field
@@ -65,7 +98,7 @@ export const kvList = (options: KVListFieldOptions): Field => {
 export const kvSet = (options: KVSetFieldOptions): Field => {
   const expose = options.expose ?? 'count'
   return {
-    ...base({ kind: 'set', ...options, expose }, true),
+    ...base(define('set', { ...options, expose }), true),
     ...(expose === 'members' ? { type: 'text', hasMany: true } : { type: 'number' }),
   } as Field
 }
@@ -73,7 +106,7 @@ export const kvSet = (options: KVSetFieldOptions): Field => {
 /** `true` when the current user is a member of a `kvSet` field (e.g. "liked by me"). */
 export const kvSetHas = (options: KVSetHasFieldOptions): Field =>
   ({
-    ...base({ kind: 'setHas', ...options }, true),
+    ...base(define('setHas', options), true),
     type: 'checkbox',
   }) as Field
 
@@ -83,7 +116,7 @@ export const kvSetHas = (options: KVSetHasFieldOptions): Field =>
  */
 export const kvRef = (options: KVRefFieldOptions): Field =>
   ({
-    ...base({ kind: 'ref', ...options }, false),
+    ...base(define('ref', options), false),
     hasMany: options.hasMany ?? false,
     relationTo: options.relationTo,
     type: 'relationship',
@@ -95,7 +128,7 @@ export const kvRef = (options: KVRefFieldOptions): Field =>
  */
 export const kvJoin = (options: KVJoinFieldOptions): Field =>
   ({
-    ...base({ kind: 'join', ...options }, true),
+    ...base(define('join', options), true),
     hasMany: true,
     relationTo: options.collection,
     type: 'relationship',

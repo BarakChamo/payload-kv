@@ -39,14 +39,14 @@ export default buildConfig({
         kvSet({ name: 'likes', index: true, writeAccess: ({ req }) => Boolean(req.user) }),
         kvSetHas({ name: 'likedByMe', set: 'likes' }),
         kvList({ name: 'comments', fields: [{ name: 'body', type: 'textarea' }], max: 500, readLimit: 10 }),
-        kvValue({ name: 'banner', type: 'text', ttl: 3600 }),
+        kvValue({ name: 'banner', type: 'text', ttl: '1h' }),
         kvRef({ name: 'pinnedReservation', relationTo: 'reservations' }),
         kvJoin({ name: 'reservations', collection: 'reservations', on: 'post' }),
       ],
     },
     {
       slug: 'reservations', // stored only in KV
-      custom: { kv: { ttl: 900, indexes: ['status', 'post'] } },
+      custom: { kv: { ttl: '15m', indexes: ['status', 'post'] } }, // typed: autocompletes
       fields: [
         { name: 'code', type: 'text', unique: true },
         { name: 'status', type: 'select', options: ['held', 'confirmed'] },
@@ -54,9 +54,11 @@ export default buildConfig({
       ],
     },
   ],
-  plugins: [kvPlugin({ driver: upstashDriver() })], // reads UPSTASH_REDIS_REST_URL / _TOKEN
+  plugins: [kvPlugin()], // Upstash / Vercel KV from the environment (see Drivers)
 })
 ```
+
+**Durations.** Anywhere a TTL or cache time is set, use seconds (`900`) or a string with a unit: `'30s'`, `'15m'`, `'2h'`, `'7d'`, `'1w'`.
 
 ## Drivers
 
@@ -72,6 +74,15 @@ export default buildConfig({
 - The driver therefore keeps **read-your-writes**: what this process wrote is remembered for 65s and served locally, so a single instance always sees its own writes (`readYourWrites: { seconds, maxKeys }` or `false`).
 - Writes from other instances or isolates can take up to about a minute to show up, and concurrent writers to the same key can lose updates.
 - Use Cloudflare KV for TTL values, cached blobs and documents looked up by id; use Upstash for counters, feeds, likes and anything queried through indexes across instances.
+
+**Picking a driver.** Without a `driver` option, `kvPlugin()` chooses one from the environment:
+- **Upstash** when `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are set, or Vercel's `KV_REST_API_URL` and `KV_REST_API_TOKEN`, which the Upstash for Vercel integration sets.
+- **Memory** when `NODE_ENV` is `development` or `test`, with a warning. That's enough for local development and CI.
+- **Nothing** anywhere else, including production and an unset `NODE_ENV`. The config still loads, so builds and type generation work. The missing variables are logged at startup, and every KV operation fails with an error naming them, so data is never silently kept in memory.
+
+`upstashDriver()` reads the same variables. When both pairs are set, the one with both its URL and token wins.
+
+Pass `driver` explicitly for Cloudflare, a non-default Upstash database, or anything else.
 
 A driver is a small object (`exec(commands, { atomic })`, `keys(prefix)`, `capabilities`), so adding others (ioredis, Valkey, DynamoDB…) is straightforward.
 
@@ -89,11 +100,20 @@ All KV fields are Payload `virtual` fields: no column, normal types (generated T
 | `kvRef({ name, relationTo, hasMany? })` | relationship to a KV collection (populates with `depth`) | document create/update |
 | `kvJoin({ name, collection, on, limit?, sort? })` | KV docs whose `on` field points here (populates with `depth`, read access applied) | — |
 
+**Payload field options work as usual.**
+- Every KV field takes `label`, `admin`, `access.read`, `hidden`, `custom` and `hooks`. Its own `afterRead` hooks receive the KV value.
+- `kvValue` is written through documents, so it also takes:
+  - `required` and `validate`, with the field type's built-in validation (email format, select options) applied by default. As on any Payload field, a custom `validate` replaces the built-in one, including the `required` check.
+  - `access.create` and `access.update`.
+  - `hasMany` for selects.
+
 **Reads are batched.** Every KV read issued while Payload resolves a `find` (all docs, all fields) goes out together; see [Performance](#performance). Fields left out by `select`, and fields the user may not read, aren't read.
 
 **Hot fields.** `cacheTTL: 1` (seconds) on a field keeps values in process memory. Writes made through the same process invalidate them; writes from other instances show up after the TTL.
 
-**Writes and transactions.** `kvValue` writes made through document create/update are held until the database transaction commits and dropped if it rolls back. Reads in the same request see them right away. Counters, sets and lists are never overwritten by document saves (the admin form re-submits stale values); change them through the atomic API instead.
+**Writes and transactions.**
+- `kvValue` writes made through document create/update are held until the database transaction commits, and dropped if it rolls back. Reads in the same request see them right away.
+- Payload submits the whole document on every update, and the admin form re-submits every field. Values that didn't change, as the document showed them after the field's own `afterRead` hooks, aren't written. So an update that only touches `title` sends nothing to KV, a value's TTL keeps running, and a concurrent `kv.set` isn't overwritten with the stale value. Counters, sets and lists are never overwritten by document saves (the admin form re-submits stale values); change them through the atomic API instead.
 
 **Delete** removes a document's KV keys and index entries after the commit.
 
@@ -115,6 +135,9 @@ await kv.get({ collection: 'posts', id, field: 'views' })
 - the document must be readable by the user, and
 - writes need the field's `writeAccess` (default: the collection's `update` access).
 - Users can only add or remove **themselves** in sets.
+- The check is one id-only database count that applies the read access, plus the update access for writes. Both may be Where rules. A custom `writeAccess` runs after it, so it only sees documents the user can read.
+  - It's cached for the request, so several GraphQL aliases on one document cost one count. A document write in the same request (update or delete) clears the cache.
+  - The result is a 404 when the document is missing or hidden by a read rule, and a 403 when it's readable but not writable.
 
 Every write is one atomic command:
 - `incr` runs as a server-side script: increment, `min`/`max` clamp, index update, dirty mark.
@@ -172,8 +195,8 @@ Mark a collection with `custom: { kv: true | options }`, or list it in `kvPlugin
 
 | Option | Default | |
 |---|---|---|
-| `ttl` | — | Seconds (adds an editable `expiresAt` field), or `{ field: 'someDate' }` |
-| `refreshTTLOnUpdate` | `false` | Restart a numeric TTL on every update |
+| `ttl` | — | A duration (`900`, `'15m'`, `'7d'`; adds an editable `expiresAt` field), or `{ field: 'someDate' }` to expire at a date of your own |
+| `refreshTTLOnUpdate` | `false` | Restart a duration TTL on every update (sessions, presence) |
 | `indexes` | fields with `index`/`unique` | Equality index (text/select/checkbox/relationship) or range index (number/date) |
 | `maxScan` | 10000 | Refuse queries that would scan more unindexed docs |
 
@@ -200,6 +223,8 @@ Mark a collection with `custom: { kv: true | options }`, or list it in `kvPlugin
 - Plain `relationship`/`upload`/`join` fields from database collections to KV collections are rejected, because the database would need a foreign key to a table that doesn't exist.
 - `users → reservations (KV) → post (Postgres) → views (KV)` resolves in one `depth: 2` query.
 
+`custom.kv` is typed: Payload's `CollectionCustom` is augmented, so your editor checks the options and autocompletes them. `getKV()` calls autocomplete collection slugs from your generated types.
+
 **Not supported on KV collections:** versions/drafts, auth, uploads, localized fields, `join` fields, querying through relationships (`post.title`). Payload 4 turns versions on by default; the plugin turns them off for KV collections. Hooks on KV collections run as usual. Payload still opens (empty) database transactions around KV-collection writes; pass `disableTransaction: true` in hot Local API paths.
 
 ## Performance
@@ -208,7 +233,7 @@ Measured with `npm run test:bench` (in-memory driver; command counts are what Up
 
 | Operation | Round trips | KV commands | Notes |
 |---|---|---|---|
-| `find` 100 posts, every KV field | 1 | 202 (was 800) | 1 `MGET` for all scalar fields, 1 `ZMSCORE` for indexed set counts, 1 `LRANGE` per list and 1 `ZRANGE` per `kvJoin` |
+| `find` 100 posts, every KV field (Local, REST or GraphQL) | 1 | 202 (was 800) | 1 `MGET` for all scalar fields, 1 `ZMSCORE` for indexed set counts, 1 `LRANGE` per list and 1 `ZRANGE` per `kvJoin` |
 | `find` 100 posts, `select: { views }` | 1 | 1 | |
 | `where: { views: { greater_than: 90 } }` | 1 | 2 | |
 | `sort: '-views'`, page of 10 | 2 | 3 | leaderboard path, no candidate scan |
@@ -218,11 +243,18 @@ Measured with `npm run test:bench` (in-memory driver; command counts are what Up
 | KV collection update by id | 2 + 1 write | 3 (was 15) | reuses Payload's read, writes only changed index entries |
 | `incr`, `toggle`, list `remove` | 1 | 1 | atomic script (was 2–3 round trips) |
 | Sync 100 dirty documents | 2 | 1 `MGET` + list reads | one database update per document, run in parallel |
+| Document update that doesn't change KV values | 0 | 0 (was 6) | unchanged values aren't rewritten |
+| `incr` with access enforced, Where rules on read and update | 1 | 1 | plus one database count (was a `find` and a `count`) |
+| GraphQL mutation with 10 `kv` aliases on one document | 10 | 10 | one database count in total (was 10 `find`s) |
+| KV collection create (generated id, no `unique` fields) | 1 | 1 write batch | (was 2: no "id taken?" check) |
 
 How reads stay cheap:
 - **One request per batch.** KV reads issued while Payload resolves an operation are collected until the current event-loop turn ends, then sent in one pipeline.
 - **Shared and merged.** Identical reads (also across concurrent requests) are sent once. `GET`s merge into `MGET`, `ZSCORE`s on one key into `ZMSCORE`, and `SISMEMBER`s into `SMISMEMBER`. Batches over 1,000 commands are split into parallel requests.
 - **Skipped when unneeded.** Payload loads `req.user` on every authenticated request; KV fields of auth collections are skipped during that lookup (`skipKVOnAuth`). Fields the current user isn't allowed to read aren't read.
+- **Select only what you show.** With REST (`?select[title]=true`) and the Local API (`select`), KV fields that aren't selected cost nothing. **GraphQL** only narrows reads to the fields in your query when you pass Payload's `select: true` argument (`Posts(select: true) { docs { title views } }`). Without it, every KV field of every document is read.
+- **Expiry checks for free.** A `kvJoin` to a collection with a TTL checks, in the same round trip, whether any expired document is still waiting to be pruned. Only then does it filter the page by expiry, which costs one more round trip.
+- **New KV documents** with ids the plugin generated skip the "is this id taken?" lookup.
 - **Read-your-writes on Upstash.** Upstash's `upstash-sync-token` is passed along, so global databases with read replicas never serve state older than this process's last write (same as the official SDK; `readYourWrites: false` turns it off).
 - **Scripts.** Write scripts are sent as `EVALSHA` once Redis knows them, falling back to `EVAL` if its script cache was flushed.
 - **Cloudflare KV.** Each batch reads every key it touches once, in parallel, and writes back only the keys that changed, so billed KV operations are one read and at most one write per distinct key.
@@ -242,14 +274,14 @@ Each example has its own README and end-to-end tests: `npx vitest run --project 
 
 ```ts
 kvPlugin({
-  driver,                 // required
+  driver,                 // default: Upstash / Vercel KV from env vars; in-memory in development/test
   prefix: 'pkv',          // key namespace: {prefix}:v1:…
   collections: {},        // KV collections
   allowNonAtomic: false,  // needed for Cloudflare KV counters/lists/sets/indexes
   endpoints: true,        // REST endpoints for the atomic API
   graphQL: true,          // `kv` mutation
   builtinKV: false,       // back payload.kv with the driver
-  verifyDocuments: true,  // or { cacheTTL: 30 } / false
+  verifyDocuments: true,  // or { cacheTTL: '30s' } / false
   skipKVOnAuth: true,     // don't read KV fields while Payload loads req.user
   query: { maxIndexIds: 10_000, maxSortCandidates: 10_000, inListThreshold: 1000 },
   sync: { batchSize: 500, concurrency: 10, schedule: undefined, secret: process.env.CRON_SECRET },
