@@ -48,3 +48,6 @@ next-env.d.ts
 dev/*.db
 dev/payload-types.ts
 bench-results.txt
+
+# graft's local graph cache — regenerable, not committed (run `graft build`).
+/graft/
