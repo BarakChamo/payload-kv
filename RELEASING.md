@@ -6,7 +6,7 @@
 4. Optionally run the full suites: `npm test`, `scripts/test-payload3.sh all`, and with credentials in `.env`, `npm run test:live` plus `TEST_KV=upstash|cloudflare npm run test:live`.
 5. Merge to `main`, then tag and push:
    ```bash
-   git tag v0.1.0 && git push origin v0.1.0
+   git tag vX.Y.Z && git push origin vX.Y.Z   # the version in package.json
    ```
    The **Release** workflow checks that the tag matches `package.json`, runs the checks, publishes to npm with provenance, and creates the GitHub release from the CHANGELOG section.
 
