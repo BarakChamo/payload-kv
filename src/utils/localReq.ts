@@ -12,7 +12,7 @@ type AnyFn = (...args: unknown[]) => Promise<PayloadRequest>
  */
 export const createLocalRequest = async (
   payload: Payload,
-  options: { context?: Record<string, unknown>; user?: PayloadRequest['user'] } = {},
+  options: { context?: Record<string, unknown>; req?: Partial<PayloadRequest>; user?: PayloadRequest['user'] } = {},
 ): Promise<PayloadRequest> => {
   const exportsRecord = payloadExports as unknown as Record<string, AnyFn | undefined>
   const v3 = exportsRecord.createLocalReq

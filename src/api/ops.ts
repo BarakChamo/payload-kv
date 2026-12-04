@@ -1,6 +1,6 @@
 import type { CollectionSlug, Payload, PayloadRequest, Where } from 'payload'
 
-import { APIError, Forbidden, NotFound } from 'payload'
+import { APIError, Forbidden, isolateObjectProperty, NotFound } from 'payload'
 
 import type { KVCollectionStore } from '../collections/store.js'
 import type { KVCommand } from '../drivers/types.js'
@@ -50,15 +50,26 @@ export class KVApi {
     private service: KVService,
   ) {}
 
+  /**
+   * The request an operation runs with. A full `req` is reused (same transaction and context); a
+   * `user` given alongside applies to this operation only, never to the caller's request. A
+   * partial `req` (e.g. `{ transactionID }`) is completed into a local request that keeps it.
+   */
   private async request(args: KVOpArgs): Promise<PayloadRequest> {
     if (args.req && (args.req as PayloadRequest).payload) {
       const req = args.req as PayloadRequest
-      if (args.user !== undefined) {
-        req.user = args.user
+      if (args.user === undefined) {
+        return req
       }
-      return req
+      const own = isolateObjectProperty(req, 'user')
+      own.user = args.user
+      return own
     }
-    return createLocalRequest(this.payload, { context: {}, user: args.user ?? null })
+    return createLocalRequest(this.payload, {
+      context: {},
+      ...(args.req ? { req: args.req as Partial<PayloadRequest> } : {}),
+      user: args.user ?? (args.req as Partial<PayloadRequest> | undefined)?.user ?? null,
+    })
   }
 
   private async resolve(args: KVOpArgs, mode: 'read' | KVWriteOp, value?: unknown): Promise<Resolved> {
@@ -80,8 +91,16 @@ export class KVApi {
       }
       if (mode === 'read') {
         const readAccess = (def as { access?: { read?: (a: unknown) => unknown } }).access?.read
-        if (readAccess && !(await readAccess({ id, doc: undefined, req }))) {
-          throw new Forbidden(req.t)
+        if (readAccess) {
+          // field access gets the document, as it does in Payload (only loaded when there is a rule)
+          const doc = await this.payload.db.findOne({
+            collection: args.collection as CollectionSlug,
+            req,
+            where: { id: { equals: id } },
+          })
+          if (!(await readAccess({ id, data: doc ?? undefined, doc: doc ?? undefined, req, siblingData: doc ?? undefined }))) {
+            throw new Forbidden(req.t)
+          }
         }
       }
     } else if (this.service.options.verifyDocuments !== false) {
@@ -238,6 +257,10 @@ export class KVApi {
       const n = toNumber(value)
       if (n === null) {
         throw new KVError(`"${r.def.name}" must be a number`)
+      }
+      if (!r.def.float && !Number.isInteger(n)) {
+        // INCRBY fails on a key holding a non-integer, so one bad set would break every later incr
+        throw new KVError(`"${r.def.name}" only accepts integers (set float: true)`)
       }
       value = n
       stored = String(n)

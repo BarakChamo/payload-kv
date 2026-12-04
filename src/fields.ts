@@ -51,11 +51,20 @@ const base = ({ def, extra }: ReturnType<typeof define>, readOnly: boolean) => {
 }
 
 /** An atomic counter (likes, views, stock...). Change it with `incr`, not document updates. */
-export const kvCounter = (options: KVCounterFieldOptions): Field =>
-  ({
+export const kvCounter = (options: KVCounterFieldOptions): Field => {
+  if (!options.float) {
+    for (const bound of ['min', 'max', 'defaultValue'] as const) {
+      const v = options[bound]
+      if (v !== undefined && v !== null && !Number.isInteger(v)) {
+        throw new Error(`[payload-kv] kvCounter "${options.name}": ${bound} must be an integer (or set float: true)`)
+      }
+    }
+  }
+  return {
     ...base(define('counter', options), true),
     type: 'number',
-  }) as Field
+  } as Field
+}
 
 /** A single value of a Payload field type, optionally with a TTL. Writable through document updates. */
 export const kvValue = (options: KVValueFieldOptions): Field => {

@@ -2,8 +2,23 @@
 
 ## Unreleased
 
+### Fixes
+- **KV collections stay consistent under concurrent writes.** Creates, updates and deletes are checked and applied in one atomic step (a Lua script on Redis). Two updates racing on one document could leave it in two index sets, so filtered queries returned the wrong documents; now the loser is re-applied to the latest version. Two creates can no longer both claim one id or `unique` value. Creates also drop the separate "id taken?" and uniqueness round trips.
+- **Counters keep full precision.** Counters of 1e14 or more, and float counters, were rounded to 14 significant digits by the Redis script (and stored that way when clamped).
+- **Integer counters refuse fractions.** `set(2.5)` on an integer counter made every later `incr` fail; `min`, `max` and `defaultValue` are checked when the config is built.
+- **`endpoints: false` on a collection stays off.** Adding the KV routes turned the collection's REST API back on.
+- **`sync.schedule` runs with a standard setup.** The task was scheduled on a `payload-kv` queue that `jobs.autoRun` doesn't process; it now uses `default` (`sync.queue` to change).
+- **`hidden: true` KV fields are hidden.** Payload strips hidden fields before field hooks run, so the KV value was still returned (and read).
+- **Atomic API:** `user` passed with `req` no longer changes the caller's `req.user`; a partial `req` (`{ transactionID }`, `{ user }`) is kept instead of replaced; field `access.read` gets the document.
+- **Maintenance endpoints:** a session can only trigger `/api/_kv/sync` and `/api/_kv/prune` with `POST`, and only for users allowed into the admin panel (`access.admin`). The cron secret is compared in constant time.
+- **Pruning is bounded.** Expired documents are cleaned up 500 at a time, with removals grouped into one command per index key (thousands of commands became tens), and a page load cleans up at most one chunk.
+- **Upstash:** requests time out (`timeout`, default 10s) and are retried with backoff when that's safe (`retries`, default 2; never for increments, pushes or scripts).
+- **Cloudflare KV:** writes that don't change a key are skipped (each write is billed), and TTLs under 60s are stored with Cloudflare's 60s minimum instead of no expiration, so the key is removed.
+
 ### Docs
 - [SECURITY.md](SECURITY.md): how to report a vulnerability privately, and what counts.
+- Cloudflare KV's limits stated accurately: no fixed propagation deadline, about one write per second per key, and collection-wide index keys.
+- Atomic operations write immediately, even inside a transaction.
 
 ### CI
 - E2E tests run in Playwright's container image, which already has the browser and its system packages. The apt install it replaces sometimes took 15 minutes on a slow mirror.

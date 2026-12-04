@@ -73,7 +73,11 @@ describe.skipIf(!configured)(`payload-kv on hosted ${kv}`, () => {
   }))
 
   test('a save that leaves KV values alone writes nothing (and keeps the value and its TTL)', run(async () => {
-    const post = await t.payload.create({ collection: 'posts', data: { banner: 'Kept', score: 3, title: 'No-op' } as never, ...O })
+    const post = await t.payload.create({ collection: 'posts', data: { title: 'No-op' } as never, ...O })
+    // written with the atomic API, which throws right away: a used-up Cloudflare quota then skips the
+    // test (a document save would defer the write until after the commit, where errors are only logged)
+    await getKV(t.payload).set({ collection: 'posts', field: 'banner', id: post.id, value: 'Kept', ...O })
+    await getKV(t.payload).set({ collection: 'posts', field: 'score', id: post.id, value: 3, ...O })
     const ttl = await getKV(t.payload).ttl({ collection: 'posts', field: 'banner', id: post.id, ...O })
     t.resetStats()
     await t.payload.update({ collection: 'posts', data: { title: 'Renamed' }, id: post.id, ...O })

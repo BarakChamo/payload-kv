@@ -15,8 +15,8 @@ Measured with `npm run test:bench` on the in-memory driver.
 | Users list with `kvJoin` under a Where access rule | 2 | 5 (was 8 trips) | no documents loaded |
 | KV collection `count`, 2,000 docs | 1 | 2 (was 2,000 docs loaded) | |
 | KV collection `status = held`, page of 10 | 3–4 | 8 | loads 10 documents (was ~1,500) |
-| KV collection update by id | 2 + 1 write | 3 (was 15) | reuses Payload's read, writes only changed index entries |
-| KV collection create (generated id, no `unique` fields) | 1 | 1 write batch | (was 2: no "id taken?" check) |
+| KV collection update by id | 2 + 1 write | 3 (was 15) | reuses Payload's read, writes only changed index entries, guarded against concurrent changes |
+| KV collection create | 1 | 1 guarded write | the id and `unique` checks run inside the write (was 2–3 round trips) |
 | `incr`, `toggle`, list `remove` | 1 | 1 | atomic script (was 2–3 round trips) |
 | `incr` with access enforced, Where rules on read and update | 1 | 1 | plus one database count (was a `find` and a `count`) |
 | GraphQL mutation with 10 `kv` aliases on one document | 10 | 10 | one database count in total (was 10 `find`s) |

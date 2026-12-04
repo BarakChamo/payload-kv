@@ -428,16 +428,19 @@ describe('document updates', () => {
   })
 })
 
-test('KV collection create: no "id taken?" round trip for ids the plugin generated', async () => {
+test('KV collection create: the id and unique values are checked inside the write (one round trip)', async () => {
   t.resetStats()
   await t.payload.create({ collection: 'reservations', data: { code: 'GEN-ID-1', status: 'held' } as never, ...O })
   expect(t.stats.byOp.exists ?? 0).toBe(0)
-  // a client-chosen id is still checked
-  t.resetStats()
+  expect(t.stats.byOp.smembers ?? 0).toBe(0)
+  expect(t.stats.byOp.guarded).toBe(1)
+  // a client-chosen id that is taken fails the same way a database unique constraint would
   await expect(
     t.payload.create({ collection: 'reservations', data: { code: 'GEN-ID-2', id: 'custom-1', status: 'held' } as never, ...O }),
   ).resolves.toMatchObject({ id: 'custom-1' })
-  expect(t.stats.byOp.exists).toBe(1)
+  await expect(
+    t.payload.create({ collection: 'reservations', data: { code: 'GEN-ID-3', id: 'custom-1', status: 'held' } as never, ...O }),
+  ).rejects.toThrow()
 })
 
 describe('access-checked atomic operations', () => {

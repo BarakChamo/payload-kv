@@ -92,14 +92,37 @@ export const collectionEndpoints = (slug: string): Endpoint[] => [
   },
 ]
 
-const authorizedMaintenance = (req: PayloadRequest, secret: string | undefined): boolean => {
-  const header = req.headers.get('authorization')
-  if (secret && header === `Bearer ${secret}`) {
+/** Compares two strings in time that doesn't depend on where they differ (edge-safe, no node:crypto). */
+const safeEqual = (a: string, b: string): boolean => {
+  let diff = a.length ^ b.length
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    diff |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0)
+  }
+  return diff === 0
+}
+
+/**
+ * Who may run sync/prune: a request with the cron secret, or (POST only, so a link or redirect can't
+ * trigger it with someone's session cookie) a user allowed into the admin panel — the admin user
+ * collection's `access.admin`, or any user of that collection when it has none, as in Payload.
+ */
+const authorizedMaintenance = async (req: PayloadRequest, secret: string | undefined, method: 'get' | 'post'): Promise<boolean> => {
+  const header = req.headers.get('authorization') ?? ''
+  if (secret && safeEqual(header, `Bearer ${secret}`)) {
     return true
   }
-  // logged-in users of the admin collection
+  if (method !== 'post' || !req.user) {
+    return false
+  }
   const adminSlug = req.payload.config.admin?.user
-  return Boolean(req.user && (!adminSlug || req.user.collection === adminSlug))
+  if (adminSlug && req.user.collection !== adminSlug) {
+    return false
+  }
+  const adminAccess = adminSlug
+    ? (req.payload.collections[adminSlug as never] as { config: { access?: { admin?: (a: { req: PayloadRequest }) => unknown } } } | undefined)
+        ?.config.access?.admin
+    : undefined
+  return adminAccess ? Boolean(await adminAccess({ req })) : true
 }
 
 /** Maintenance endpoints for cron (e.g. Vercel Cron): `/api/_kv/sync` and `/api/_kv/prune`. */
@@ -107,7 +130,7 @@ export const rootEndpoints = (secret: string | undefined): Endpoint[] =>
   (['sync', 'prune'] as const).flatMap((name) =>
     (['get', 'post'] as const).map((method) => ({
       handler: handle(async (req) => {
-        if (!authorizedMaintenance(req, secret)) {
+        if (!(await authorizedMaintenance(req, secret, method))) {
           return errorResponse(401, 'Unauthorized')
         }
         const kv = getKV(req.payload)

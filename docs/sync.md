@@ -24,8 +24,8 @@ A `kvValue` with a `ttl` can't be synced: the snapshot would bring expired value
 
 Pick whichever fits your hosting:
 
-- **Payload jobs:** `sync: { schedule: '*/5 * * * *' }` in the plugin options schedules the `payload-kv-sync` task. You can also queue it yourself.
-- **Serverless cron:** call `POST /api/_kv/sync` (a `GET` works too) with `Authorization: Bearer $CRON_SECRET`, or as an admin. The secret defaults to `CRON_SECRET`, as Vercel Cron sends it; set `sync.secret` to use another.
+- **Payload jobs:** `sync: { schedule: '*/5 * * * *' }` in the plugin options schedules the `payload-kv-sync` task on the `default` queue, the one `jobs.autoRun` and `/api/payload-jobs/run` process. Set `sync.queue` to use another (and run that queue). You can also queue the task yourself.
+- **Serverless cron:** call `/api/_kv/sync` with `Authorization: Bearer $CRON_SECRET`, as `GET` (what Vercel Cron sends) or `POST`. The secret defaults to `CRON_SECRET`; set `sync.secret` to use another. Logged-in users who may open the admin panel (the admin user collection's `access.admin`) can also `POST` it.
 - **Your own code:** `await getKV(payload).sync()`.
 
 ## Options
@@ -33,6 +33,7 @@ Pick whichever fits your hosting:
 | Option | Default | |
 |---|---|---|
 | `sync.schedule` | — | Cron expression for the `payload-kv-sync` job task |
+| `sync.queue` | `'default'` | Job queue the scheduled task runs on |
 | `sync.batchSize` | 500 | Documents per batch |
 | `sync.concurrency` | 10 | Parallel database updates |
 | `sync.secret` | `process.env.CRON_SECRET` | Bearer secret accepted by `/api/_kv/sync` and `/api/_kv/prune` |
