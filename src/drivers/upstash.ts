@@ -11,9 +11,9 @@ export type UpstashDriverOptions = {
    * process's last write. Default `true` (same as the official SDK).
    */
   readYourWrites?: boolean
-  /** REST token. Defaults to `UPSTASH_REDIS_REST_TOKEN`. */
+  /** REST token. Defaults to `UPSTASH_REDIS_REST_TOKEN`, then `KV_REST_API_TOKEN`. */
   token?: string
-  /** REST URL. Defaults to `UPSTASH_REDIS_REST_URL`. */
+  /** REST URL. Defaults to `UPSTASH_REDIS_REST_URL`, then `KV_REST_API_URL`. */
   url?: string
 }
 
@@ -93,10 +93,14 @@ export const normalizeReply = (cmd: KVCommand, reply: unknown): unknown => {
  * Works with any server speaking the Upstash REST protocol (e.g. serverless-redis-http).
  */
 export const upstashDriver = (options: UpstashDriverOptions = {}): KVDriver => {
-  const url = (options.url ?? env('UPSTASH_REDIS_REST_URL'))?.replace(/\/+$/, '')
-  const token = options.token ?? env('UPSTASH_REDIS_REST_TOKEN')
+  // UPSTASH_REDIS_REST_* unless only Vercel's KV_REST_API_* pair is complete; url and token always
+  // come from the same pair
+  const complete = (prefix: string) => Boolean(env(`${prefix}_URL`) && env(`${prefix}_TOKEN`))
+  const vercel = !complete('UPSTASH_REDIS_REST') && complete('KV_REST_API')
+  const url = (options.url ?? env(vercel ? 'KV_REST_API_URL' : 'UPSTASH_REDIS_REST_URL'))?.replace(/\/+$/, '')
+  const token = options.token ?? env(vercel ? 'KV_REST_API_TOKEN' : 'UPSTASH_REDIS_REST_TOKEN')
   if (!url || !token) {
-    throw new Error('[payload-kv] upstashDriver requires `url` and `token` (or UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN)')
+    throw new Error('[payload-kv] upstashDriver requires `url` and `token` (or UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN, or Vercel\'s KV_REST_API_URL / KV_REST_API_TOKEN)')
   }
   const doFetch = options.fetch ?? fetch
   const readYourWrites = options.readYourWrites !== false

@@ -396,3 +396,92 @@ describe('write-behind sync', () => {
   })
 })
 
+
+describe('document updates', () => {
+  const writes = () => t.stats.commands.filter((c) => ['del', 'set', 'zadd', 'zrem'].includes(c[0] as string))
+
+  test('an update that leaves KV values alone writes nothing to KV (and keeps their TTLs running)', async () => {
+    const post = await t.payload.create({ collection: 'posts', data: { banner: 'Sale', score: 5, title: 'upd' } as never, ...O })
+    vi.useFakeTimers({ now: Date.now() + 1_800_000, toFake: ['Date'] })
+    try {
+      const before = await getKV(t.payload).ttl({ collection: 'posts', field: 'banner', id: post.id, ...O })
+      t.resetStats()
+      await t.payload.update({ collection: 'posts', data: { title: 'renamed' }, id: post.id, ...O })
+      expect(writes()).toEqual([])
+      expect(await getKV(t.payload).ttl({ collection: 'posts', field: 'banner', id: post.id, ...O })).toBeLessThanOrEqual(before!)
+
+      // REST (the admin form submits every field) behaves the same
+      t.resetStats()
+      const doc = (await (await t.api('GET', `/posts/${post.id}`, { as: 'admin' })).json()) as Record<string, unknown>
+      t.resetStats()
+      const res = await t.api('PATCH', `/posts/${post.id}`, { as: 'admin', body: { ...doc, title: 'form save' } })
+      expect(res.status).toBe(200)
+      expect(writes()).toEqual([])
+
+      // a changed value is still written, with its index entry
+      t.resetStats()
+      await t.payload.update({ collection: 'posts', data: { score: 6 } as never, id: post.id, ...O })
+      expect(writes().map((c) => c[0])).toEqual(['set', 'zadd'])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+test('KV collection create: no "id taken?" round trip for ids the plugin generated', async () => {
+  t.resetStats()
+  await t.payload.create({ collection: 'reservations', data: { code: 'GEN-ID-1', status: 'held' } as never, ...O })
+  expect(t.stats.byOp.exists ?? 0).toBe(0)
+  // a client-chosen id is still checked
+  t.resetStats()
+  await expect(
+    t.payload.create({ collection: 'reservations', data: { code: 'GEN-ID-2', id: 'custom-1', status: 'held' } as never, ...O }),
+  ).resolves.toMatchObject({ id: 'custom-1' })
+  expect(t.stats.byOp.exists).toBe(1)
+})
+
+describe('access-checked atomic operations', () => {
+  test('one database count per document per request, shared by GraphQL aliases', async () => {
+    const post = await t.payload.create({ collection: 'posts', data: { published: true, title: 'aliases' } as never, ...O })
+    const { calls, result } = await dbCalls(() =>
+      t.graphql(
+        `mutation { a: kv(collection: "posts", id: "${post.id}", field: "views", op: "incr", by: 1)
+                    b: kv(collection: "posts", id: "${post.id}", field: "views", op: "incr", by: 2)
+                    c: kv(collection: "posts", id: "${post.id}", field: "score", op: "get") }`,
+        { as: 'editor' },
+      ),
+    )
+    expect(result.errors).toBeUndefined()
+    expect(result.data.b).toBe(3)
+    // one count for the writes (read + update access), one for the read; no `find` operations
+    expect(Object.keys(calls).filter((k) => k.endsWith(':posts')).sort()).toEqual(['count:posts'])
+    expect(calls['count:posts']).toHaveLength(2)
+  })
+
+  test('a write in the same request clears cached access (GraphQL: incr, delete, incr)', async () => {
+    const post = await t.payload.create({ collection: 'posts', data: { published: true, title: 'to delete' } as never, ...O })
+    const result = await t.graphql(
+      `mutation { a: kv(collection: "posts", id: "${post.id}", field: "views", op: "incr", by: 1)
+                  d: deletePost(id: ${JSON.stringify(post.id)}) { id }
+                  b: kv(collection: "posts", id: "${post.id}", field: "views", op: "incr", by: 1) }`,
+      { as: 'admin' },
+    )
+    expect(result.data.a).toBe(1)
+    expect(result.data.b).toBeNull()
+    expect(result.errors?.map((e: { path: string[] }) => e.path[0])).toEqual(['b'])
+  })
+
+  test('a missing document is a 404 before a custom writeAccess runs', async () => {
+    // `likes` has writeAccess: signed-in users
+    expect((await t.api('POST', '/posts/999999/kv/likes/toggle', { as: 'alice' })).status).toBe(404)
+  })
+
+  test('404 for documents hidden by a read Where, 403 when readable but not updatable', async () => {
+    const draft = await t.payload.create({ collection: 'posts', data: { published: false, title: 'draft' } as never, ...O })
+    const live = await t.payload.create({ collection: 'posts', data: { published: true, title: 'live' } as never, ...O })
+    expect((await t.api('GET', `/posts/${draft.id}/kv/views`, { as: 'alice' })).status).toBe(404)
+    expect((await t.api('GET', `/posts/${live.id}/kv/views`, { as: 'alice' })).status).toBe(200)
+    expect((await t.api('POST', `/posts/${live.id}/kv/score/set`, { as: 'alice', body: { value: 1 } })).status).toBe(403)
+    expect((await t.api('POST', `/posts/${live.id}/kv/score/set`, { as: 'editor', body: { value: 1 } })).status).toBe(200)
+  })
+})

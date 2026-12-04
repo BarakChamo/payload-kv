@@ -13,9 +13,89 @@ const apply = (collections: CollectionConfig[], options: Partial<Parameters<type
 const Res: CollectionConfig = { slug: 'res', custom: { kv: true }, fields: [{ name: 'post', type: 'relationship', relationTo: 'posts' }] }
 
 describe('plugin configuration', () => {
-  test('requires a driver', () => {
-    expect(() => kvPlugin({} as never)({ collections: [] } as never)).toThrow(/driver/)
+  describe('driver defaults', () => {
+    const ENV = ['UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'KV_REST_API_URL', 'KV_REST_API_TOKEN', 'NODE_ENV'] as const
+    const withEnv = (vars: Partial<Record<(typeof ENV)[number], string>>, fn: () => void) => {
+      const env = process.env as Record<string, string | undefined>
+      const saved = Object.fromEntries(ENV.map((k) => [k, env[k]]))
+      for (const k of ENV) {
+        delete env[k]
+      }
+      Object.assign(env, vars)
+      try {
+        fn()
+      } finally {
+        for (const k of ENV) {
+          if (saved[k] === undefined) {
+            delete env[k]
+          } else {
+            env[k] = saved[k]
+          }
+        }
+      }
+    }
+    const driverOf = (config: Config) => (config.custom!['payload-kv'] as { driver: { name: string } }).driver
+
+    test('uses Upstash when its REST credentials are set', () => {
+      withEnv({ NODE_ENV: 'production', UPSTASH_REDIS_REST_TOKEN: 't', UPSTASH_REDIS_REST_URL: 'https://example.upstash.io' }, () => {
+        expect(driverOf(kvPlugin()({ collections: [], db, secret: 'x' } as Config)).name).toBe('upstash')
+      })
+    })
+
+    test("uses Vercel's KV_REST_API_* variables", () => {
+      withEnv({ KV_REST_API_TOKEN: 't', KV_REST_API_URL: 'https://example.upstash.io', NODE_ENV: 'production' }, () => {
+        expect(driverOf(kvPlugin()({ collections: [], db, secret: 'x' } as Config)).name).toBe('upstash')
+      })
+    })
+
+    test('a complete pair wins over a partial one', () => {
+      withEnv({ KV_REST_API_TOKEN: 't', KV_REST_API_URL: 'https://example.upstash.io', UPSTASH_REDIS_REST_URL: 'https://other.upstash.io' }, () => {
+        expect(driverOf(kvPlugin()({ collections: [], db, secret: 'x' } as Config)).name).toBe('upstash')
+      })
+    })
+
+    test('memory in development and tests; elsewhere config loads but every KV operation fails', async () => {
+      for (const NODE_ENV of ['development', 'test']) {
+        withEnv({ NODE_ENV }, () => {
+          expect(driverOf(kvPlugin()({ collections: [], db, secret: 'x' } as Config)).name).toBe('memory')
+        })
+      }
+      for (const NODE_ENV of ['production', undefined]) {
+        let config!: Config
+        withEnv(NODE_ENV ? { NODE_ENV } : {}, () => {
+          config = kvPlugin()({ collections: [], db, secret: 'x' } as Config)
+        })
+        const driver = driverOf(config) as unknown as { exec: (c: unknown[]) => Promise<unknown>; name: string }
+        expect(driver.name).toBe('unconfigured')
+        await expect(driver.exec([['get', 'k']])).rejects.toThrow(/No KV driver.*UPSTASH_REDIS_REST_URL/)
+        expect(config.onInit).toBeTypeOf('function')
+      }
+    })
   })
+
+  test('durations: numbers of seconds or strings with a unit', () => {
+    const def = (field: unknown) => (field as { custom: { payloadKV: Record<string, unknown> } }).custom.payloadKV
+    expect(def(kvValue({ name: 'v', type: 'text', ttl: '15m' }))).toMatchObject({ ttl: 900 })
+    expect(def(kvValue({ name: 'v', type: 'text', ttl: 30 }))).toMatchObject({ ttl: 30 })
+    expect(def(kvCounter({ name: 'c', cacheTTL: '2s' }))).toMatchObject({ cacheTTL: 2 })
+    expect(() => kvValue({ name: 'v', type: 'text', ttl: '15 minutes' as never })).toThrow(/"v".ttl must be/)
+
+    const config = apply([{ ...Res, custom: { kv: { ttl: '1h' } } }])
+    const service = config.custom!['payload-kv'] as { collections: Map<string, { ttl?: unknown }> }
+    expect(service.collections.get('res')!.ttl).toEqual({ field: 'expiresAt', seconds: 3600 })
+    expect(() => apply([{ ...Res, custom: { kv: { ttl: '1y' as never } } }])).toThrow(/ttl must be/)
+    expect(() => apply([], { verifyDocuments: { cacheTTL: 'soon' as never } })).toThrow(/verifyDocuments.cacheTTL/)
+  })
+
+  test('KV fields take Payload field options (hooks, hidden, custom, required, validate)', () => {
+    const hook = () => undefined
+    const validate = () => true as const
+    const field = kvValue({ name: 'v', type: 'text', custom: { mine: 1 }, hidden: true, hooks: { afterRead: [hook] }, required: true, validate })
+    expect(field).toMatchObject({ custom: { mine: 1 }, hidden: true, hooks: { afterRead: [hook] }, required: true, validate })
+    expect((field as { custom: Record<string, unknown> }).custom.payloadKV).not.toHaveProperty('hooks')
+    expect(kvValue({ name: 's', type: 'select', hasMany: true, options: ['a', 'b'] })).toMatchObject({ hasMany: true })
+  })
+
 
   test('KV fields are virtual and keep their Payload type', () => {
     expect(kvCounter({ name: 'n' })).toMatchObject({ type: 'number', virtual: true, admin: { readOnly: true } })

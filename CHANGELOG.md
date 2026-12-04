@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.1.3 (2026-12-04)
+
+### Added
+- **Driver from the environment.** `kvPlugin()` needs no `driver` when `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` (or Vercel's `KV_REST_API_URL` + `KV_REST_API_TOKEN`) are set.
+  - In development and tests it falls back to the in-memory driver, with a warning.
+  - Anywhere else, the config still loads, the missing variables are logged at startup, and KV operations fail with an error naming them.
+- **Durations.** `ttl`, `cacheTTL` and `verifyDocuments.cacheTTL` accept strings such as `'15m'`, `'2h'` or `'7d'` as well as seconds. Invalid values fail when the config is built.
+- **Payload field options on KV fields:**
+  - All KV fields: `hooks`, `hidden` and `custom`.
+  - `kvValue` also gets `required`, `validate`, `access.create`/`access.update`, and `hasMany` for selects.
+  - `kvValue` now gets its field type's built-in validation. Payload skips validation of virtual fields that have no validator.
+- **Typed configuration.** `custom: { kv }` is type-checked and autocompleted through Payload's `CollectionCustom`. `getKV()` calls autocomplete collection slugs.
+- `upstashDriver()` also reads `KV_REST_API_URL` / `KV_REST_API_TOKEN`.
+
+### Fixed
+- **Document updates rewrote every `kvValue`.** Payload passes the whole document, so an update that only touched `title` used to:
+  - rewrite every `kvValue` and its index entry,
+  - restart value TTLs,
+  - overwrite concurrent `kv.set`s with the value read at the start of the request.
+
+  Unchanged values are now left alone.
+- **Hook order.** A KV field's own `afterRead` hooks ran before the KV value was loaded; they now receive it. A value they transform for display isn't written back by unrelated saves.
+
+### Performance
+- Atomic operations with access enforced make one id-only database count, applying read and update access, instead of a full `find` plus a `count`. The result is cached per request, so GraphQL aliases on the same document share it.
+- Access checks are cached for the request and cleared by any document update or delete in it. A custom `writeAccess` runs after the existence check, so a missing document is a 404.
+- `kvJoin` to a TTL collection: the expiry check costs no extra round trip unless expired documents are waiting to be pruned. `find` with KV fields is back to one round trip on the Local API, REST and GraphQL.
+- KV collection creates skip the "id taken?" lookup for ids the plugin generated.
+
+### Docs
+- GraphQL: pass `select: true` so only the KV fields in the query are read.
+
 ## 0.1.2 (2026-12-04)
 
 ### Docs

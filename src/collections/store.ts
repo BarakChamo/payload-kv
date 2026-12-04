@@ -8,7 +8,7 @@ import type { ResolvedKVCollection } from '../types.js'
 
 import { decodeValue, encodeValue, toNumber } from '../drivers/types.js'
 import { encodeIndexValue, MAX_KEY_VALUE_LENGTH } from '../keys.js'
-import { ulid } from '../utils/ulid.js'
+import { ulid, wasGenerated } from '../utils/ulid.js'
 import { coerce, KVQueryError, matchesWhere, parseSort, resolveFieldInfo, sortDocs, valuesAt } from './where.js'
 
 type Doc = Record<string, unknown> & { id: string }
@@ -804,7 +804,7 @@ export class KVCollectionStore {
     if (ttl?.seconds !== undefined && (doc[ttl.field] === undefined || doc[ttl.field] === null)) {
       doc[ttl.field] = new Date(this.now() + ttl.seconds * 1000).toISOString()
     }
-    if (data.id !== undefined || args.customID !== undefined) {
+    if ((data.id !== undefined || args.customID !== undefined) && !wasGenerated(id)) {
       const [taken] = (await this.driver.exec([['exists', this.keys.doc(this.slug, id)]])) as [number]
       if (taken) {
         throw new ValidationError({ collection: this.slug, errors: [{ message: 'Value must be unique', path: 'id' }] } as never)

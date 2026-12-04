@@ -108,6 +108,20 @@ const patchAdapter = (adapter: BaseDatabaseAdapter, payload: Payload, service: K
   capture('updateVersion', false)
   capture('findVersions', false)
 
+  // a write may change what the request's user can access (e.g. `locked: true`, or a delete)
+  for (const name of ['updateOne', 'updateMany', 'upsert', 'deleteOne', 'deleteMany']) {
+    const original = a[name] as Method | undefined
+    if (typeof original === 'function') {
+      a[name] = async function (this: BaseDatabaseAdapter, args: AnyArgs) {
+        try {
+          return await original.call(this, args)
+        } finally {
+          service.forgetAccessChecks(args?.req)
+        }
+      }
+    }
+  }
+
   const commit = adapter.commitTransaction
   if (typeof commit === 'function') {
     adapter.commitTransaction = async function (this: BaseDatabaseAdapter, id) {
@@ -187,6 +201,12 @@ const applyDocumentWrites = async (
     const id = doc.id
     for (const { def, value } of writes) {
       const key = service.keys.field(slug, id, def.name)
+      // Payload passes the whole merged document: leave values this request read and that did not
+      // change alone (no write, the TTL keeps running, concurrent `kv.set`s are not overwritten)
+      if (service.unchanged(req, key, value)) {
+        continue
+      }
+      service.rememberRead(req, key, value)
       if (value === null) {
         cmds.push(['del', key])
       } else {

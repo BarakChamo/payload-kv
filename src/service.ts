@@ -2,7 +2,7 @@ import type { Payload, PayloadRequest } from 'payload'
 
 import type { KVCommand, KVDriver } from './drivers/types.js'
 import type { Keys } from './keys.js'
-import type { KVFieldDef, KVPluginOptions, ResolvedKVCollection } from './types.js'
+import type { KVFieldDef, ResolvedKVCollection, ResolvedKVPluginOptions } from './types.js'
 
 import { decodeValue, encodeValue, toNumber } from './drivers/types.js'
 import { isSynced, snapshotName } from './fields.js'
@@ -12,6 +12,7 @@ import { PLUGIN_KEY } from './types.js'
 
 const OVERLAY = 'payloadKV:overlay'
 const SNAPSHOTS = 'payloadKV:snapshots'
+const READS = 'payloadKV:reads'
 
 export { ReadBatcher }
 export type FieldRegistry = Map<string, Map<string, KVFieldDef>>
@@ -22,13 +23,37 @@ export class KVService {
   readonly driver: KVDriver
   readonly fields: FieldRegistry
   readonly keys: Keys
-  readonly options: KVPluginOptions
+  readonly options: ResolvedKVPluginOptions
   payload?: Payload
   private pendingByTx = new Map<number | string, KVCommand[]>()
   /** Documents known to exist (atomic API with overrideAccess), id → expiry (ms). */
   readonly existing = new Map<string, number>()
+  /** Access checks of the atomic API, per request (see `KVApi.checkDocumentAccess`). */
+  private accessChecks = new WeakMap<object, Map<string, Promise<void>>>()
 
-  constructor(options: KVPluginOptions, fields: FieldRegistry, collections: Map<string, ResolvedKVCollection>) {
+  /**
+   * One cache per incoming request, keyed by its dataloader: every Local API call made with the
+   * request keeps it, while Payload hands each GraphQL mutation its own copy of `req` (and nested
+   * Local API calls replace `req.context`).
+   */
+  accessChecksFor(req: Partial<PayloadRequest>): Map<string, Promise<void>> {
+    const scope = (req.payloadDataLoader as object | undefined) ?? req
+    let checks = this.accessChecks.get(scope)
+    if (!checks) {
+      checks = new Map()
+      this.accessChecks.set(scope, checks)
+    }
+    return checks
+  }
+
+  /** A document write in this request may change what its user can access: check again. */
+  forgetAccessChecks(req: Partial<PayloadRequest> | undefined): void {
+    if (req) {
+      this.accessChecks.delete((req.payloadDataLoader as object | undefined) ?? req)
+    }
+  }
+
+  constructor(options: ResolvedKVPluginOptions, fields: FieldRegistry, collections: Map<string, ResolvedKVCollection>) {
     this.options = options
     this.driver = options.driver
     this.keys = createKeys(options.prefix ?? 'pkv')
@@ -116,6 +141,28 @@ export class KVService {
     ctx[OVERLAY] = map
   }
 
+  /**
+   * Remembers the encoded value a `kvValue` had when this request read it. Payload reads the original
+   * document before every update, so document writes can skip values that did not change.
+   */
+  rememberRead(req: Partial<PayloadRequest> | undefined, key: string, value: unknown): void {
+    if (!req) {
+      return
+    }
+    req.context ??= {}
+    const ctx = req.context as Record<string, unknown>
+    const map = (ctx[READS] as Map<string, string>) ?? new Map<string, string>()
+    map.set(key, value === null || value === undefined ? '' : encodeValue(value))
+    ctx[READS] = map
+  }
+
+  /** True when `value` is what this request last read (or wrote) for `key`. */
+  unchanged(req: Partial<PayloadRequest> | undefined, key: string, value: unknown): boolean {
+    const ctx = req?.context as Record<string, unknown> | undefined
+    const previous = (ctx?.[READS] as Map<string, string> | undefined)?.get(key)
+    return previous !== undefined && previous === (value === null || value === undefined ? '' : encodeValue(value))
+  }
+
   stashSnapshot(req: Partial<PayloadRequest> | undefined, key: string, value: unknown): void {
     if (!req) {
       return
@@ -193,6 +240,9 @@ export class KVService {
       }
     }
     const value = await this.readFieldFromKV(slug, id, def, key, req)
+    if (def.kind === 'value') {
+      this.rememberRead(req, key, value)
+    }
     if (ttl) {
       this.cache.set(key, { expires: Date.now() + ttl * 1000, value })
       if (this.cache.size > 10_000) {
