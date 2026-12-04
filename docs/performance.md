@@ -1,0 +1,54 @@
+# Performance
+
+payload-kv is built to cost one round trip per operation where it can, and never to read what it doesn't need. Command counts matter because they're what Upstash bills.
+
+## Numbers
+
+Measured with `npm run test:bench` on the in-memory driver.
+
+| Operation | Round trips | KV commands | Notes |
+|---|---|---|---|
+| `find` 100 posts, every KV field (Local, REST or GraphQL) | 1 | 202 (was 800) | 1 `MGET` for all scalar fields, 1 `ZMSCORE` for indexed set counts, 1 `LRANGE` per list and 1 `ZRANGE` per `kvJoin` |
+| `find` 100 posts, `select: { views }` | 1 | 1 | |
+| `where: { views: { greater_than: 90 } }` | 1 | 2 | |
+| `sort: '-views'`, page of 10 | 2 | 3 | leaderboard path, no candidate scan |
+| Users list with `kvJoin` under a Where access rule | 2 | 5 (was 8 trips) | no documents loaded |
+| KV collection `count`, 2,000 docs | 1 | 2 (was 2,000 docs loaded) | |
+| KV collection `status = held`, page of 10 | 3–4 | 8 | loads 10 documents (was ~1,500) |
+| KV collection update by id | 2 + 1 write | 3 (was 15) | reuses Payload's read, writes only changed index entries |
+| KV collection create (generated id, no `unique` fields) | 1 | 1 write batch | (was 2: no "id taken?" check) |
+| `incr`, `toggle`, list `remove` | 1 | 1 | atomic script (was 2–3 round trips) |
+| `incr` with access enforced, Where rules on read and update | 1 | 1 | plus one database count (was a `find` and a `count`) |
+| GraphQL mutation with 10 `kv` aliases on one document | 10 | 10 | one database count in total (was 10 `find`s) |
+| Document update that doesn't change KV values | 0 | 0 (was 6) | unchanged values aren't rewritten |
+| Sync 100 dirty documents | 2 | 1 `MGET` + list reads | one database update per document, run in parallel |
+
+## How reads stay cheap
+
+- **One request per batch.** KV reads issued while Payload resolves an operation are collected until the current event-loop turn ends, then sent in one pipeline.
+- **Shared and merged.** Identical reads, even across concurrent requests, are sent once. `GET`s merge into `MGET`, `ZSCORE`s on one key into `ZMSCORE`, and `SISMEMBER`s into `SMISMEMBER`. Batches over 1,000 commands are split into parallel requests.
+- **Skipped when not needed.** Payload loads `req.user` on every authenticated request; KV fields of auth collections are skipped during that lookup (`skipKVOnAuth`). Fields the current user isn't allowed to read aren't read.
+- **Expiry checks for free.** A `kvJoin` to a collection with a TTL checks, in the same round trip, whether any expired document is still waiting to be pruned. Only then does it filter the page by expiry, which costs one more round trip.
+- **Read-your-writes on Upstash.** Upstash's `upstash-sync-token` is passed along, so global databases with read replicas never serve state older than this process's last write.
+- **Scripts.** Write scripts are sent as `EVALSHA` once Redis knows them, falling back to `EVAL` if its script cache was flushed.
+- **Cloudflare KV.** Each batch reads every key it touches once, in parallel, and writes back only the keys that changed.
+
+## Select only what you show
+
+KV fields that aren't selected cost nothing:
+
+- **Local API:** `payload.find({ collection: 'posts', select: { title: true, views: true } })`
+- **REST:** `GET /api/posts?select[title]=true&select[views]=true`
+- **GraphQL:** pass Payload's `select: true` argument, and only the fields in your query are read:
+
+  ```graphql
+  { Posts(select: true) { docs { title views } } }
+  ```
+
+  Without it, Payload resolves every field of every document, so every KV field is read.
+
+## Hot paths
+
+- **Hot fields.** `cacheTTL: '1s'` on a field serves repeated reads from process memory; see [Fields](fields.md#reads).
+- **KV-collection writes.** Payload opens a (needless) database transaction around them. Pass `disableTransaction: true` in hot Local API paths.
+- **Atomic ops with `overrideAccess`.** The existence check is cached for 30 seconds by default (`verifyDocuments.cacheTTL`), so high-volume `incr`s don't touch your database.
