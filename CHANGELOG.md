@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+- **Cloudflare KV retries rate limits.** Calls that Cloudflare answers with 429 (about one write per second per key) or a server or network error are retried with exponential backoff and jitter, or after `Retry-After`. Before, the first 429 failed the whole batch, possibly after some of its keys were already written. The daily free-plan quota and client errors are never retried. Options: `retries` (default 3) and `retryDelayMs` (default 250). REST failures are thrown as `CloudflareKVError`, with the HTTP status.
+
 ## 0.1.5 (2026-12-04)
 
 ### Fixes
