@@ -8,10 +8,14 @@ DIR="$ROOT/.tmp/matrix-v3"
 WHAT="${1:-all}"
 
 mkdir -p "$DIR"
-rsync -a --delete \
-  --exclude node_modules --exclude .git --exclude .tmp --exclude dist --exclude 'dev/.next' \
-  --exclude 'dev/*.db*' --exclude test-results --exclude playwright-report \
-  "$ROOT/" "$DIR/"
+EXCLUDES=(node_modules .git .tmp dist 'dev/.next' 'dev/*.db*' test-results playwright-report)
+if command -v rsync >/dev/null; then
+  rsync -a --delete "${EXCLUDES[@]/#/--exclude=}" "$ROOT/" "$DIR/"
+else
+  # No rsync (e.g. the Playwright CI container): clear everything but node_modules, then copy with tar.
+  find "$DIR" -mindepth 1 -maxdepth 1 ! -name node_modules -exec rm -rf {} +
+  (cd "$ROOT" && tar -cf - "${EXCLUDES[@]/#/--exclude=./}" .) | (cd "$DIR" && tar -xf -)
+fi
 
 node -e '
 const fs = require("fs")

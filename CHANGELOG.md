@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Docs
+- [SECURITY.md](SECURITY.md): how to report a vulnerability privately, and what counts.
+
+### CI
+- E2E tests run in Playwright's container image, which already has the browser and its system packages. The apt install it replaces sometimes took 15 minutes on a slow mirror.
+
 ## 0.1.4 (2026-12-04)
 
 ### Docs
