@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.4 (2026-12-04)
+
+### Docs
+- A new README: what payload-kv is, a four-step quick start, and a short section per feature.
+- Reference docs moved to [`docs/`](docs/README.md): fields, the atomic API (Local, REST and GraphQL), querying, KV collections, write-behind sync, drivers, configuration and performance.
+- [CONTRIBUTING.md](CONTRIBUTING.md) with the development setup.
+- A live test against hosted Upstash and Cloudflare KV: a save that leaves KV values unchanged writes nothing.
+
 ## 0.1.3 (2026-12-04)
 
 ### Added
