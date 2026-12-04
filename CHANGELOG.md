@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.5 (2026-12-04)
 
 ### Fixes
 - **KV collections stay consistent under concurrent writes.** Creates, updates and deletes are checked and applied in one atomic step (a Lua script on Redis). Two updates racing on one document could leave it in two index sets, so filtered queries returned the wrong documents; now the loser is re-applied to the latest version. Two creates can no longer both claim one id or `unique` value. Creates also drop the separate "id taken?" and uniqueness round trips.
