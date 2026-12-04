@@ -71,4 +71,15 @@ describe.skipIf(!configured)(`payload-kv on hosted ${kv}`, () => {
     await t.payload.delete({ collection: 'reservations', id: a.id, ...O })
     expect((await t.payload.count({ collection: 'reservations', ...O })).totalDocs).toBe(1)
   }))
+
+  test('a save that leaves KV values alone writes nothing (and keeps the value and its TTL)', run(async () => {
+    const post = await t.payload.create({ collection: 'posts', data: { banner: 'Kept', score: 3, title: 'No-op' } as never, ...O })
+    const ttl = await getKV(t.payload).ttl({ collection: 'posts', field: 'banner', id: post.id, ...O })
+    t.resetStats()
+    await t.payload.update({ collection: 'posts', data: { title: 'Renamed' }, id: post.id, ...O })
+    expect(t.stats.commands.filter((c) => ['del', 'set', 'zadd', 'zrem'].includes(c[0] as string))).toEqual([])
+    const found = (await t.payload.findByID({ collection: 'posts', id: post.id, ...O })) as unknown as Record<string, unknown>
+    expect(found).toMatchObject({ banner: 'Kept', score: 3, title: 'Renamed' })
+    expect(await getKV(t.payload).ttl({ collection: 'posts', field: 'banner', id: post.id, ...O })).toBeLessThanOrEqual(ttl!)
+  }))
 })
