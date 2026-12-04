@@ -39,3 +39,5 @@ To run the suites against a real Upstash database, set `UPSTASH_REDIS_REST_URL` 
 - CI runs both Payload versions on every database and KV store, plus live tests against hosted Upstash and Cloudflare.
 
 Releases are tagged from `main`; see [RELEASING.md](RELEASING.md).
+
+Found a security issue? Report it privately; see [SECURITY.md](SECURITY.md).

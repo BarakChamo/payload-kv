@@ -57,6 +57,11 @@ jobs:
   e2e:
     name: E2E (Payload ${{ matrix.payload }})
     runs-on: ubuntu-latest
+    # Playwright's image ships the browsers and their system packages. Installing those with
+    # `playwright install --with-deps` goes through apt, and the runners' Ubuntu mirror sometimes
+    # crawls (15+ minutes for ~20 MB of fonts). Keep the tag in step with @playwright/test.
+    container:
+      image: mcr.microsoft.com/playwright:v1.63.0-noble
     strategy:
       fail-fast: false
       matrix:
@@ -66,9 +71,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 26
-      - uses: oven-sh/setup-bun@v2
+      # setup-bun needs unzip, which the image doesn't have
+      - run: npm install -g bun@1.4.5
       - run: bun install --frozen-lockfile
-      - run: npx playwright install --with-deps chromium
       - if: matrix.payload == '4'
         run: npm run test:e2e
       - if: matrix.payload == '3'
