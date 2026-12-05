@@ -28,9 +28,27 @@ const fnv1a64 = (text: string): string => {
 	let hash = 0xcb_f2_9c_e4_84_22_23_25n
 	for (const byte of new TextEncoder().encode(text)) {
 		hash ^= BigInt(byte)
-		hash = (hash * 0x1_00_00_00_01_b3n) & 0xff_ff_ff_ff_ff_ff_ff_ffn
+		hash = BigInt.asUintN(64, hash * 0x1_00_00_00_01_b3n)
 	}
 	return hash.toString(16).padStart(16, '0')
+}
+
+/** @description The value's string form (`String(value)`; dates as ISO strings). */
+const toText = (value: unknown): string => {
+	if (value instanceof Date) {
+		return value.toISOString()
+	}
+	if (
+		typeof value === 'string' ||
+		typeof value === 'number' ||
+		typeof value === 'boolean' ||
+		typeof value === 'bigint' ||
+		typeof value === 'symbol'
+	) {
+		return String(value)
+	}
+	// Arrays and other objects keep their own string form (`a,b`, `[object Object]`)
+	return (value as { toString: () => string }).toString()
 }
 
 /**
@@ -47,7 +65,7 @@ const enc = (value: unknown): string => {
 		const v = value as { relationTo: string; value: unknown }
 		return `${v.relationTo}|${enc(v.value)}`
 	}
-	const text = value instanceof Date ? value.toISOString() : String(value)
+	const text = toText(value)
 	if (text.length > MAX_KEY_VALUE_LENGTH) {
 		return `!h:${fnv1a64(text)}`
 	}

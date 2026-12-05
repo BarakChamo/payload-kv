@@ -33,7 +33,8 @@ export const payloadKVAdapter = (
 		},
 		async keys() {
 			const prefix = keys.builtinPrefix()
-			return (await driver.keys(prefix)).map((k) => k.slice(prefix.length))
+			const found = await driver.keys(prefix)
+			return found.map((k) => k.slice(prefix.length))
 		},
 		async set(key, value) {
 			await driver.exec([['set', keys.builtin(key), encodeValue(value)]])

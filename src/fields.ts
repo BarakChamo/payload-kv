@@ -26,9 +26,9 @@ type Passthrough = {
 }
 
 /** @description Splits Payload-only options off the KV definition and resolves durations to seconds. */
-const define = <T extends Passthrough & { cacheTTL?: unknown; name: string; ttl?: unknown }>(
+const define = (
 	kind: KVFieldDef['kind'],
-	options: T,
+	options: Passthrough & { cacheTTL?: unknown; name: string; ttl?: unknown },
 ) => {
 	const { custom, hidden, hooks, ...rest } = options
 	const def = { kind, ...rest } as Record<string, unknown>
@@ -40,6 +40,12 @@ const define = <T extends Passthrough & { cacheTTL?: unknown; name: string; ttl?
 	}
 	return { def: def as KVFieldDef, extra: { custom, hidden, hooks } }
 }
+
+/**
+ * @description A field config built from plugin options as a Payload `Field` (whose relationship
+ * targets are narrowed to `CollectionSlug` by generated types).
+ */
+const toField = (config: Record<string, unknown>): Field => config as unknown as Field
 
 const base = ({ def, extra }: ReturnType<typeof define>, readOnly: boolean) => {
 	const { access, admin, label, name } = def as KVFieldDef & {
@@ -66,8 +72,8 @@ export const kvCounter = (options: KVCounterFieldOptions): Field => {
 	if (!options.float) {
 		for (const bound of ['min', 'max', 'defaultValue'] as const) {
 			const v = options[bound]
-			if (v !== undefined && v !== null && !Number.isInteger(v)) {
-				throw new Error(
+			if (typeof v === 'number' && !Number.isInteger(v)) {
+				throw new TypeError(
 					`[payload-kv] kvCounter "${options.name}": ${bound} must be an integer (or set float: true)`,
 				)
 			}
@@ -130,8 +136,9 @@ export const kvList = (options: KVListFieldOptions): Field => {
  */
 export const kvSet = (options: KVSetFieldOptions): Field => {
 	const expose = options.expose ?? 'count'
+	const resolved: KVSetFieldOptions = { ...options, expose }
 	return {
-		...base(define('set', { ...options, expose }), true),
+		...base(define('set', resolved), true),
 		...(expose === 'members' ? { type: 'text', hasMany: true } : { type: 'number' }),
 	}
 }
@@ -159,15 +166,18 @@ export const kvRef = (options: KVRefFieldOptions): Field =>
  * Read-only; populates like a hasMany relationship.
  */
 export const kvJoin = (options: KVJoinFieldOptions): Field =>
-	({
+	toField({
 		...base(define('join', options), true),
 		hasMany: true,
 		relationTo: options.collection,
 		type: 'relationship',
-	}) as Field
+	})
 
 export const getKVFieldDef = (field: unknown): KVFieldDef | undefined => {
-	const custom = (field as { custom?: Record<string, unknown> })?.custom
+	if (typeof field !== 'object' || field === null) {
+		return undefined
+	}
+	const { custom } = field as { custom?: Record<string, unknown> }
 	return custom?.[CUSTOM_FIELD_KEY] as KVFieldDef | undefined
 }
 
@@ -177,7 +187,10 @@ export const refStorageName = (name: string): string => `${name}KvRef`
 /** @description Name of the stored snapshot column for a synced field. */
 export const snapshotName = (def: KVFieldDef): string => {
 	const sync = 'sync' in def ? def.sync : undefined
-	return (typeof sync === 'object' && sync.field) || `${def.name}Snapshot`
+	if (typeof sync === 'object' && sync.field) {
+		return sync.field
+	}
+	return `${def.name}Snapshot`
 }
 
 export const isSynced = (def: KVFieldDef): boolean => 'sync' in def && Boolean(def.sync)
