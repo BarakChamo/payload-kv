@@ -1,0 +1,186 @@
+import type { Where } from 'payload'
+import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
+
+import { getKV } from '../../src/index.js'
+import { expireOnServer, findFixture, reserver } from '../helpers/kv-collections.js'
+import { setupTestPayload } from '../helpers/payload.js'
+import type { TestContext } from '../helpers/payload.js'
+
+let t: TestContext
+const O = { overrideAccess: true } as const
+const reserve = reserver(() => t)
+
+beforeAll(async () => {
+	t = await setupTestPayload()
+	// Torn down only when setup succeeded
+	return async () => t.cleanup()
+})
+
+afterEach(() => {
+	vi.useRealTimers()
+})
+
+describe('KV collections', () => {
+	test('find: filters (indexed and scanned), sort, pagination, nested and hasMany fields', async () => {
+		const post = await t.payload.create({
+			collection: 'posts',
+			data: { title: 'Event' },
+			...O,
+		})
+		for (let i = 1; i <= 7; i += 1) {
+			await reserve(findFixture(i, post.id))
+		}
+		const base = { collection: 'reservations' as const, limit: 100, ...O }
+		const codes = async (args: Record<string, unknown>) => {
+			const res = await t.payload.find({ ...base, ...args })
+			return (res.docs as unknown as { code: string }[]).map((d) => d.code)
+		}
+		const sortedCodes = async (args: Record<string, unknown>) => {
+			const list = await codes(args)
+			return list.toSorted()
+		}
+		const scoped = (w: Where): Where => ({
+			and: [{ post: { equals: post.id } }, w],
+		})
+
+		await expect(
+			sortedCodes({ where: scoped({ status: { equals: 'confirmed' } }) }),
+		).resolves.toStrictEqual(['F-5', 'F-6', 'F-7'])
+		await expect(
+			codes({ sort: '-seats', where: scoped({ seats: { greater_than: 4 } }) }),
+		).resolves.toStrictEqual(['F-7', 'F-6', 'F-5'])
+		await expect(
+			codes({ sort: 'seats', where: scoped({ seats: { less_than_equal: 2 } }) }),
+		).resolves.toStrictEqual(['F-1', 'F-2'])
+		await expect(
+			sortedCodes({ where: scoped({ 'meta.source': { equals: 'app' } }) }),
+		).resolves.toStrictEqual(['F-2', 'F-4', 'F-6'])
+		await expect(codes({ where: scoped({ tags: { contains: 'vip' } }) })).resolves.toStrictEqual([
+			'F-3',
+		])
+		await expect(codes({ where: scoped({ code: { like: 'f-7' } }) })).resolves.toStrictEqual([
+			'F-7',
+		])
+		await expect(
+			sortedCodes({
+				where: scoped({ or: [{ seats: { equals: 1 } }, { status: { equals: 'confirmed' } }] }),
+			}),
+		).resolves.toStrictEqual(['F-1', 'F-5', 'F-6', 'F-7'])
+		await expect(sortedCodes({ where: scoped({ seats: { in: '2,3' } }) })).resolves.toStrictEqual([
+			'F-2',
+			'F-3',
+		])
+
+		const page = await t.payload.find({
+			...base,
+			limit: 3,
+			page: 2,
+			sort: 'seats',
+			where: scoped({}),
+		})
+		expect(page.docs.map((d) => (d as unknown as { code: string }).code)).toStrictEqual([
+			'F-4',
+			'F-5',
+			'F-6',
+		])
+		expect(page).toMatchObject({ hasNextPage: true, page: 2, totalDocs: 7, totalPages: 3 })
+
+		const { totalDocs } = await t.payload.count({
+			collection: 'reservations',
+			where: scoped({ status: { equals: 'held' } }),
+			...O,
+		})
+		expect(totalDocs).toBe(4)
+
+		const distinct = await t.payload.findDistinct({
+			collection: 'reservations',
+			field: 'status',
+			where: scoped({}),
+			...O,
+		} as never)
+		expect(
+			(distinct as unknown as { values: { status: string }[] }).values.map((v) => v.status),
+		).toStrictEqual(['confirmed', 'held'])
+
+		// Default sort is newest first, paged directly from the sorted set
+		const newest = await t.payload.find({ collection: 'reservations', limit: 2, ...O })
+		expect(newest.docs.map((d) => (d as unknown as { code: string }).code)).toStrictEqual([
+			'F-7',
+			'F-6',
+		])
+	})
+
+	test('bulk update and delete by where', async () => {
+		for (let i = 0; i < 3; i += 1) {
+			await reserve({ code: `BULK-${i}`, seats: 50 + i })
+		}
+		const res = await t.payload.update({
+			collection: 'reservations',
+			data: { status: 'cancelled' },
+			where: { seats: { greater_than_equal: 50 } },
+			...O,
+		})
+		expect(res.docs).toHaveLength(3)
+		expect(res.docs.every((d) => (d as unknown as { status: string }).status === 'cancelled')).toBe(
+			true,
+		)
+		const cancelled = await t.payload.find({
+			collection: 'reservations',
+			where: { status: { equals: 'cancelled' } },
+			...O,
+		})
+		expect(cancelled.totalDocs).toBe(3)
+		await t.payload.delete({
+			collection: 'reservations',
+			where: { status: { equals: 'cancelled' } },
+			...O,
+		})
+		const remaining = await t.payload.find({
+			collection: 'reservations',
+			where: { status: { equals: 'cancelled' } },
+			...O,
+		})
+		expect(remaining.totalDocs).toBe(0)
+	})
+
+	test('TTL: documents expire and disappear from queries and indexes', async () => {
+		vi.useFakeTimers({ now: Date.now(), toFake: ['Date'] })
+		const doc = await reserve({ code: 'TTL-1', status: 'held' })
+		const keep = await reserve({
+			code: 'TTL-KEEP',
+			expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+			status: 'held',
+		})
+		vi.setSystemTime(Date.now() + 901_000)
+		await expireOnServer(t, doc.id)
+		await expect(
+			t.payload.findByID({ collection: 'reservations', id: doc.id, ...O }),
+		).rejects.toThrow('Not Found')
+		const held = await t.payload.find({
+			collection: 'reservations',
+			where: { status: { equals: 'held' } },
+			...O,
+			limit: 1000,
+		})
+		const codes = held.docs.map((d) => (d as unknown as { code: string }).code)
+		expect(codes).not.toContain('TTL-1')
+		expect(codes).toContain('TTL-KEEP')
+		// The lazy cleanup removed index entries of the expired doc
+		const [member] = await t.driver.exec([
+			['sismember', `${t.prefix}:v1:c:reservations:e:status:held`, doc.id],
+		])
+		expect(member).toBe(0)
+		expect(keep.id).toBeTypeOf('string')
+	})
+
+	test('prune removes expired index entries', async () => {
+		vi.useFakeTimers({ now: Date.now(), toFake: ['Date'] })
+		const doc = await reserve({ code: 'PRUNE-1' })
+		vi.setSystemTime(Date.now() + 901_000)
+		await expireOnServer(t, doc.id)
+		const { removed } = await getKV(t.payload).prune()
+		expect(removed).toBeGreaterThanOrEqual(1)
+		const [score] = await t.driver.exec([['zscore', `${t.prefix}:v1:c:reservations:all`, doc.id]])
+		expect(score).toBeNull()
+	})
+})

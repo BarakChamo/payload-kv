@@ -88,12 +88,12 @@ export const Reservations: CollectionConfig = {
 	access: {
 		create: ({ req }) => Boolean(req.user),
 		delete: isRole('admin'),
-		read: ({ req }) =>
-			role(req) === 'admin'
-				? true
-				: req.user
-					? { user: { equals: (req.user as { id: number }).id } }
-					: false,
+		read: ({ req }) => {
+			if (role(req) === 'admin') {
+				return true
+			}
+			return req.user ? { user: { equals: (req.user as { id: number }).id } } : false
+		},
 		update: isRole('admin'),
 	},
 	admin: { defaultColumns: ['code', 'status', 'seats', 'post', 'expiresAt'], useAsTitle: 'code' },

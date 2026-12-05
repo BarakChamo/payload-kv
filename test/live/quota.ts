@@ -5,7 +5,7 @@
  * fails.
  */
 export const isQuotaExhausted = (error: unknown): boolean =>
-	/free usage limit|\b10048\b/.test(error instanceof Error ? error.message : String(error))
+	/free usage limit|\b10048\b/u.test(error instanceof Error ? error.message : String(error))
 
 export const skipOnQuota = async (
 	ctx: { skip: (note?: string) => void },

@@ -16,16 +16,24 @@ const {
 	CLOUDFLARE_API_TOKEN: apiToken,
 	CLOUDFLARE_KV_NAMESPACE_ID: namespaceId,
 } = process.env
+/** @description Empty strings only while the suite is skipped for want of credentials. */
+const account = {
+	accountId: accountId ?? '',
+	apiToken: apiToken ?? '',
+	namespaceId: namespaceId ?? '',
+}
+
+const sleep = async (ms: number): Promise<void> =>
+	new Promise((resolve) => {
+		setTimeout(resolve, ms)
+	})
 
 describe.skipIf(!accountId || !apiToken || !namespaceId)(
 	'cloudflare driver (live REST API)',
 	() => {
-		const d = cloudflareKVDriver({
-			accountId: accountId!,
-			apiToken: apiToken!,
-			namespaceId: namespaceId!,
-		})
+		const d = cloudflareKVDriver(account)
 		const p = `live${Date.now().toString(36)}`
+		const k = (s: string) => `${p}:batch:${s}`
 
 		test('commands, scripts, TTL and key listing', async (ctx) =>
 			skipOnQuota(ctx, async () => {
@@ -56,10 +64,10 @@ describe.skipIf(!accountId || !apiToken || !namespaceId)(
 					expect(pttl).toBeGreaterThan(3_500_000)
 					// Cloudflare KV lists are eventually consistent: wait for keys to show up
 					let keys: string[] = []
-					for (let i = 0; i < 20 && keys.length < 6; i++) {
+					for (let i = 0; i < 20 && keys.length < 6; i += 1) {
 						keys = await d.keys(`${p}:`)
 						if (keys.length < 6) {
-							await new Promise((r) => setTimeout(r, 1500))
+							await sleep(1500)
 						}
 					}
 					expect(keys.length).toBeGreaterThanOrEqual(6)
@@ -73,13 +81,7 @@ describe.skipIf(!accountId || !apiToken || !namespaceId)(
 
 		test('bulk reads, writes and deletes (past the 100-key read limit)', async (ctx) =>
 			skipOnQuota(ctx, async () => {
-				const ns = withKVRetries(
-					cloudflareKVRestNamespace({
-						accountId: accountId!,
-						apiToken: apiToken!,
-						namespaceId: namespaceId!,
-					}),
-				)
+				const ns = withKVRetries(cloudflareKVRestNamespace(account))
 				const keys = Array.from({ length: 120 }, (_, i) => `${p}:bulk:${i}`)
 				try {
 					await ns.putMany(
@@ -87,12 +89,12 @@ describe.skipIf(!accountId || !apiToken || !namespaceId)(
 					)
 					// A new key is usually readable within about a second; allow for edge caching
 					let values: (null | string)[] = []
-					for (let i = 0; i < 20; i++) {
+					for (let i = 0; i < 20; i += 1) {
 						values = await ns.getMany([...keys, `${p}:bulk:missing`])
 						if (values.slice(0, -1).every((v) => v !== null)) {
 							break
 						}
-						await new Promise((r) => setTimeout(r, 1500))
+						await sleep(1500)
 					}
 					expect(values).toStrictEqual([...keys.map((_, i) => `v${i}`), null])
 				} finally {
@@ -105,17 +107,11 @@ describe.skipIf(!accountId || !apiToken || !namespaceId)(
 				const requests: string[] = []
 				const counting = (async (url: string, init?: RequestInit) => {
 					requests.push(
-						`${init?.method ?? 'GET'} ${url.replace(/^.*\/namespaces\/[^/]+/, '').split('?')[0]}`,
+						`${init?.method ?? 'GET'} ${url.replace(/^.*\/namespaces\/[^/]+/u, '').split('?')[0]}`,
 					)
 					return fetch(url, init)
 				}) as typeof fetch
-				const driver = cloudflareKVDriver({
-					accountId: accountId!,
-					apiToken: apiToken!,
-					fetch: counting,
-					namespaceId: namespaceId!,
-				})
-				const k = (s: string) => `${p}:batch:${s}`
+				const driver = cloudflareKVDriver({ ...account, fetch: counting })
 				try {
 					await expect(
 						driver.exec([

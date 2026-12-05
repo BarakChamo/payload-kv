@@ -1,5 +1,6 @@
-import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
+import { afterEach, beforeAll, expect, test, vi } from 'vitest'
 
+import { defined } from '../../src/utils/invariant.js'
 import { setupTestPayload } from '../helpers/payload.js'
 import type { TestContext } from '../helpers/payload.js'
 
@@ -12,15 +13,22 @@ beforeAll(async () => {
 		collections: (collections) =>
 			collections.map((c) =>
 				c.slug === 'reservations'
-					? { ...c, custom: { kv: { ...(c.custom!.kv as object), refreshTTLOnUpdate: true } } }
+					? {
+							...c,
+							custom: {
+								kv: {
+									...(defined(c.custom, 'reservations custom config').kv as object),
+									refreshTTLOnUpdate: true,
+								},
+							},
+						}
 					: c,
 			),
 	})
+	// Torn down only when setup succeeded
+	return async () => t.cleanup()
 })
 
-afterAll(async () => {
-	await t?.cleanup()
-})
 afterEach(() => {
 	vi.useRealTimers()
 })
@@ -33,27 +41,28 @@ test('refreshTTLOnUpdate restarts the TTL on payload.update (which passes the wh
 		...O,
 	})
 
-	vi.setSystemTime(Date.now() + 600_000) // 10 of 15 minutes
+	// 10 of 15 minutes
+	vi.setSystemTime(Date.now() + 600_000)
 	const updated = await t.payload.update({
 		collection: 'reservations',
 		data: { status: 'confirmed' } as never,
 		id: doc.id,
 		...O,
 	})
-	expect(Date.parse(updated.expiresAt!) - Date.now()).toBeGreaterThan(890_000)
+	expect(
+		Date.parse(defined(updated.expiresAt, 'refreshed expiresAt')) - Date.now(),
+	).toBeGreaterThan(890_000)
 
-	vi.setSystemTime(Date.now() + 600_000) // 20 minutes after creation, 10 after the update
+	// 20 minutes after creation, 10 after the update
+	vi.setSystemTime(Date.now() + 600_000)
 	const found = await t.payload.findByID({ collection: 'reservations', id: doc.id, ...O })
 	expect(found).toMatchObject({ code: 'REFRESH-1', status: 'confirmed' })
-	expect(
-		(
-			await t.payload.count({
-				collection: 'reservations',
-				where: { status: { equals: 'confirmed' } },
-				...O,
-			})
-		).totalDocs,
-	).toBe(1)
+	const confirmed = await t.payload.count({
+		collection: 'reservations',
+		where: { status: { equals: 'confirmed' } },
+		...O,
+	})
+	expect(confirmed.totalDocs).toBe(1)
 
 	// An explicit new expiry still wins over the refresh
 	const explicit = new Date(Date.now() + 60_000).toISOString()

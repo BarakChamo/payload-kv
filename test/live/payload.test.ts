@@ -1,6 +1,7 @@
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { beforeAll, describe, expect, test } from 'vitest'
 
 import { getKV } from '../../src/index.js'
+import { defined } from '../../src/utils/invariant.js'
 import { setupTestPayload } from '../helpers/payload.js'
 import type { TestContext } from '../helpers/payload.js'
 import { skipOnQuota } from './quota.js'
@@ -25,15 +26,14 @@ const configured =
 const O = { overrideAccess: true } as const
 let t: TestContext
 
+const run = (fn: () => Promise<void>) => async (ctx: { skip: (note?: string) => void }) =>
+	skipOnQuota(ctx, fn)
+
 describe.skipIf(!configured)(`payload-kv on hosted ${kv}`, () => {
 	beforeAll(async () => {
 		t = await setupTestPayload()
-	})
-	const run = (fn: () => Promise<void>) => async (ctx: { skip: (note?: string) => void }) =>
-		skipOnQuota(ctx, fn)
-
-	afterAll(async () => {
-		await t?.cleanup()
+		// Torn down only when setup succeeded
+		return async () => t.cleanup()
 	})
 
 	test(
@@ -113,15 +113,15 @@ describe.skipIf(!configured)(`payload-kv on hosted ${kv}`, () => {
 			})
 			const a = await t.payload.create({
 				collection: 'reservations',
-				data: { code: 'LIVE-A', post: post.id, seats: 2, status: 'held' } as never,
+				data: { code: 'LIVE-A', post: post.id, seats: 2, status: 'held' },
 				...O,
 			})
 			await t.payload.create({
 				collection: 'reservations',
-				data: { code: 'LIVE-B', post: post.id, seats: 5, status: 'confirmed' } as never,
+				data: { code: 'LIVE-B', post: post.id, seats: 5, status: 'confirmed' },
 				...O,
 			})
-			expect(Date.parse(a.expiresAt!)).toBeGreaterThan(Date.now())
+			expect(Date.parse(defined(a.expiresAt, 'reservation expiresAt'))).toBeGreaterThan(Date.now())
 
 			const held = await t.payload.find({
 				collection: 'reservations',
@@ -137,7 +137,8 @@ describe.skipIf(!configured)(`payload-kv on hosted ${kv}`, () => {
 				...O,
 			})
 			expect(big.docs.map((d) => (d as unknown as { code: string }).code)).toStrictEqual(['LIVE-B'])
-			expect((await t.payload.count({ collection: 'reservations', ...O })).totalDocs).toBe(2)
+			const all = await t.payload.count({ collection: 'reservations', ...O })
+			expect(all.totalDocs).toBe(2)
 
 			const updated = await t.payload.update({
 				collection: 'reservations',
@@ -146,15 +147,12 @@ describe.skipIf(!configured)(`payload-kv on hosted ${kv}`, () => {
 				...O,
 			})
 			expect(updated).toMatchObject({ code: 'LIVE-A', status: 'confirmed' })
-			expect(
-				(
-					await t.payload.count({
-						collection: 'reservations',
-						where: { status: { equals: 'confirmed' } },
-						...O,
-					})
-				).totalDocs,
-			).toBe(2)
+			const confirmed = await t.payload.count({
+				collection: 'reservations',
+				where: { status: { equals: 'confirmed' } },
+				...O,
+			})
+			expect(confirmed.totalDocs).toBe(2)
 
 			const withJoin = await t.payload.findByID({
 				collection: 'posts',
@@ -168,7 +166,8 @@ describe.skipIf(!configured)(`payload-kv on hosted ${kv}`, () => {
 			])
 
 			await t.payload.delete({ collection: 'reservations', id: a.id, ...O })
-			expect((await t.payload.count({ collection: 'reservations', ...O })).totalDocs).toBe(1)
+			const remaining = await t.payload.count({ collection: 'reservations', ...O })
+			expect(remaining.totalDocs).toBe(1)
 		}),
 	)
 
@@ -215,7 +214,7 @@ describe.skipIf(!configured)(`payload-kv on hosted ${kv}`, () => {
 			expect(found).toMatchObject({ banner: 'Kept', score: 3, title: 'Renamed' })
 			await expect(
 				getKV(t.payload).ttl({ collection: 'posts', field: 'banner', id: post.id, ...O }),
-			).resolves.toBeLessThanOrEqual(ttl!)
+			).resolves.toBeLessThanOrEqual(defined(ttl, 'banner TTL'))
 		}),
 	)
 })

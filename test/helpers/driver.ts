@@ -2,18 +2,20 @@ import { cloudflareKVDriver } from '../../src/drivers/cloudflare.js'
 import { memoryDriver } from '../../src/drivers/memory.js'
 import type { KVDriver } from '../../src/drivers/types.js'
 import { upstashDriver } from '../../src/drivers/upstash.js'
-import { LOCAL_REDIS_TOKEN, localRedisURL } from './localRedis.js'
-import { workersKVNamespace } from './workersKV.js'
+import { LOCAL_REDIS_TOKEN, localRedisURL } from './local-redis.js'
+import { workersKVNamespace } from './workers-kv.js'
 
 export type TestKV = 'cloudflare' | 'memory' | 'upstash'
 
 export const testKV = (): TestKV => {
 	const value = (process.env.TEST_KV ?? 'memory').toLowerCase()
-	return value === 'upstash' || value === 'redis'
-		? 'upstash'
-		: value === 'cloudflare' || value === 'cf'
-			? 'cloudflare'
-			: 'memory'
+	if (value === 'upstash' || value === 'redis') {
+		return 'upstash'
+	}
+	if (value === 'cloudflare' || value === 'cf') {
+		return 'cloudflare'
+	}
+	return 'memory'
 }
 
 /**
@@ -31,10 +33,10 @@ export const createTestDriver = async (
 	// Hosted services (credentials in .env) are only used when asked for explicitly
 	const live = process.env.KV_LIVE === '1'
 	if (kind === 'upstash') {
-		const hosted =
-			live && Boolean(process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN)
-		const url = hosted ? process.env.UPSTASH_REDIS_REST_URL! : localRedisURL()
-		const token = hosted ? process.env.UPSTASH_REDIS_REST_TOKEN! : LOCAL_REDIS_TOKEN
+		const { UPSTASH_REDIS_REST_TOKEN: hostedToken, UPSTASH_REDIS_REST_URL: hostedURL } = process.env
+		const hosted = live && Boolean(hostedURL && hostedToken)
+		const url = hosted && hostedURL ? hostedURL : localRedisURL()
+		const token = hosted && hostedToken ? hostedToken : LOCAL_REDIS_TOKEN
 		// Serverless-redis-http runs every request on one shared Redis connection: concurrent MULTI/EXEC
 		// Blocks collide ("MULTI calls can not be nested") and a pipeline arriving mid-transaction is queued
 		// Into it. Upstash itself isolates requests, so only the local proxy is serialized.

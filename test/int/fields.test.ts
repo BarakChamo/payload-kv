@@ -1,7 +1,9 @@
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { beforeAll, describe, expect, test } from 'vitest'
 
 import type { MemoryDriver } from '../../src/drivers/memory.js'
 import { getKV } from '../../src/index.js'
+import { defined } from '../../src/utils/invariant.js'
+import { testKV } from '../helpers/driver.js'
 import { setupTestPayload } from '../helpers/payload.js'
 import type { TestContext } from '../helpers/payload.js'
 
@@ -10,10 +12,8 @@ const O = { overrideAccess: true } as const
 
 beforeAll(async () => {
 	t = await setupTestPayload()
-})
-
-afterAll(async () => {
-	await t?.cleanup()
+	// Torn down only when setup succeeded
+	return async () => t.cleanup()
 })
 
 const createPost = async (data: Record<string, unknown>) =>
@@ -97,26 +97,27 @@ describe('attached KV fields', () => {
 		expect(updated.likes).toBe(0)
 	})
 
-	test('a page of documents is read from KV in a single round trip', async () => {
-		if (t.kv !== 'memory') {
-			return
-		}
-		for (let i = 0; i < 12; i++) {
-			await createPost({ category: 'tech', title: `Batch ${i}` })
-		}
-		const driver = t.driver as MemoryDriver
-		const before = driver.roundTrips
-		const result = await t.payload.find({
-			collection: 'posts',
-			limit: 12,
-			where: { category: { equals: 'tech' } },
-			...O,
-		})
-		expect(result.docs).toHaveLength(12)
-		// 12 docs × (views, likes, likedByMe, comments, score, featuredUntil, banner, secretNote, reservations) → 1 pipeline,
-		// Plus one more for kvJoin's second stage (scores)
-		expect(driver.roundTrips - before).toBeLessThanOrEqual(2)
-	})
+	// Round trips are counted by the memory driver
+	test.runIf(testKV() === 'memory')(
+		'a page of documents is read from KV in a single round trip',
+		async () => {
+			for (let i = 0; i < 12; i += 1) {
+				await createPost({ category: 'tech', title: `Batch ${i}` })
+			}
+			const driver = t.driver as MemoryDriver
+			const before = driver.roundTrips
+			const result = await t.payload.find({
+				collection: 'posts',
+				limit: 12,
+				where: { category: { equals: 'tech' } },
+				...O,
+			})
+			expect(result.docs).toHaveLength(12)
+			// 12 docs × (views, likes, likedByMe, comments, score, featuredUntil, banner, secretNote, reservations) → 1 pipeline,
+			// Plus one more for kvJoin's second stage (scores)
+			expect(driver.roundTrips - before).toBeLessThanOrEqual(2)
+		},
+	)
 
 	test('select skips KV reads for unselected fields', async () => {
 		const post = await createPost({ score: 7, title: 'Select' })
@@ -134,9 +135,11 @@ describe('attached KV fields', () => {
 
 	test('field-level read access applies to KV fields', async () => {
 		const post = await createPost({ secretNote: 'admins only', title: 'Secret' })
-		const asAdmin = await (await t.api('GET', `/posts/${post.id}`, { as: 'admin' })).json()
+		const adminRes = await t.api('GET', `/posts/${post.id}`, { as: 'admin' })
+		const asAdmin = (await adminRes.json()) as Record<string, unknown>
 		expect(asAdmin.secretNote).toBe('admins only')
-		const asEditor = await (await t.api('GET', `/posts/${post.id}`, { as: 'editor' })).json()
+		const editorRes = await t.api('GET', `/posts/${post.id}`, { as: 'editor' })
+		const asEditor = (await editorRes.json()) as Record<string, unknown>
 		expect(asEditor).not.toHaveProperty('secretNote')
 	})
 
@@ -162,13 +165,14 @@ describe('attached KV fields', () => {
 			where: { id: { equals: t.users.alice.id } },
 			...O,
 		})
-		expect(users.docs[0]!.favoritePost).toMatchObject({ views: 2 })
+		expect(defined(users.docs[0], "alice's user document").favoritePost).toMatchObject({ views: 2 })
 	})
 
 	test('KV fields show up over REST and GraphQL', async () => {
 		const post = await createPost({ score: 11, title: 'GraphQL' })
 		await getKV(t.payload).incr({ by: 4, collection: 'posts', field: 'views', id: post.id, ...O })
-		const rest = await (await t.api('GET', `/posts/${post.id}`, { as: 'admin' })).json()
+		const res = await t.api('GET', `/posts/${post.id}`, { as: 'admin' })
+		const rest = (await res.json()) as Record<string, unknown>
 		expect(rest).toMatchObject({ score: 11, views: 4 })
 		const { data, errors } = await t.graphql(
 			`{ Post(id: ${JSON.stringify(post.id)}) { title views likes score comments { body } } }`,
@@ -177,7 +181,7 @@ describe('attached KV fields', () => {
 			},
 		)
 		expect(errors).toBeUndefined()
-		expect(data.Post).toMatchObject({
+		expect(data?.Post).toMatchObject({
 			comments: [],
 			likes: 0,
 			score: 11,
@@ -215,7 +219,7 @@ describe('attached KV fields', () => {
 			id: post.id,
 			...O,
 		})
-		await expect(failing).rejects.toThrow()
+		await expect(failing).rejects.toThrow('failing after the database write (test)')
 		const found = await t.payload.findByID({ collection: 'posts', id: post.id, ...O })
 		expect(found.score).toBe(1)
 	})

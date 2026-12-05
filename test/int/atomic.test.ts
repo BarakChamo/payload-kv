@@ -1,6 +1,7 @@
-import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+import { beforeAll, describe, expect, test } from 'vitest'
 
 import { getKV } from '../../src/index.js'
+import { defined } from '../../src/utils/invariant.js'
 import { setupTestPayload } from '../helpers/payload.js'
 import type { TestContext } from '../helpers/payload.js'
 
@@ -9,10 +10,8 @@ const O = { overrideAccess: true } as const
 
 beforeAll(async () => {
 	t = await setupTestPayload()
-})
-
-afterAll(async () => {
-	await t?.cleanup()
+	// Torn down only when setup succeeded
+	return async () => t.cleanup()
 })
 
 const createPost = async (data: Record<string, unknown> = {}) =>
@@ -35,7 +34,7 @@ describe('Local API', () => {
 		).resolves.toBe(40)
 		await expect(
 			kv.incr({ by: 1.5, collection: 'posts', field: 'views', id: post.id, ...O }),
-		).rejects.toThrow(/integer/)
+		).rejects.toThrow(/integer/u)
 	})
 
 	test('set / clear on counters and values', async () => {
@@ -56,7 +55,7 @@ describe('Local API', () => {
 		const post = await createPost()
 		const kv = getKV(t.payload)
 		const items = []
-		for (let i = 0; i < 55; i++) {
+		for (let i = 0; i < 55; i += 1) {
 			items.push(
 				await kv.push({
 					collection: 'posts',
@@ -67,11 +66,10 @@ describe('Local API', () => {
 				}),
 			)
 		}
-		expect(items[0]).toMatchObject({
-			body: 'c0',
-			id: expect.any(String),
-			createdAt: expect.any(String),
-		})
+		const first = defined(items[0], 'the first pushed comment')
+		expect(first).toMatchObject({ body: 'c0' })
+		expect(first.id).toBeTypeOf('string')
+		expect(first.createdAt).toBeTypeOf('string')
 		// Max: 50 → oldest trimmed; readLimit: 3 → document shows the newest 3
 		const found = await t.payload.findByID({ collection: 'posts', id: post.id, ...O })
 		expect((found.comments as { body: string }[]).map((c) => c.body)).toStrictEqual([
@@ -96,7 +94,7 @@ describe('Local API', () => {
 				collection: 'posts',
 				field: 'comments',
 				id: post.id,
-				member: items[54]!.id,
+				member: defined(items[54], 'the newest pushed comment').id,
 				...O,
 			}),
 		).resolves.toBe(true)
@@ -121,9 +119,11 @@ describe('Local API', () => {
 			[String(t.users.alice.id), 'x'].toSorted(),
 		)
 		await expect(kv.has({ ...base, member: 'x' })).resolves.toBe(true)
-		const asAlice = await (await t.api('GET', `/posts/${post.id}`, { as: 'alice' })).json()
+		const aliceRes = await t.api('GET', `/posts/${post.id}`, { as: 'alice' })
+		const asAlice: unknown = await aliceRes.json()
 		expect(asAlice).toMatchObject({ likedByMe: true, likes: 2 })
-		const asBob = await (await t.api('GET', `/posts/${post.id}`, { as: 'bob' })).json()
+		const bobRes = await t.api('GET', `/posts/${post.id}`, { as: 'bob' })
+		const asBob: unknown = await bobRes.json()
 		expect(asBob).toMatchObject({ likedByMe: false, likes: 2 })
 		await expect(kv.toggle({ ...base, member: 'x' })).resolves.toBe(false)
 		await expect(kv.get(base)).resolves.toBe(1)
@@ -132,15 +132,15 @@ describe('Local API', () => {
 	test('operations on unknown fields or missing documents fail', async () => {
 		const kv = getKV(t.payload)
 		await expect(kv.incr({ collection: 'posts', field: 'title', id: 1, ...O })).rejects.toThrow(
-			/not a KV field/,
+			/not a KV field/u,
 		)
 		await expect(
 			kv.incr({ collection: 'posts', field: 'views', id: 999_999, ...O }),
-		).rejects.toThrow()
+		).rejects.toThrow('Not Found')
 		const post = await createPost()
 		await expect(
 			kv.incr({ collection: 'posts', field: 'comments', id: post.id, ...O }),
-		).rejects.toThrow(/not supported/)
+		).rejects.toThrow(/not supported/u)
 	})
 
 	test('access: with overrideAccess false the user and writeAccess are enforced', async () => {
@@ -156,7 +156,7 @@ describe('Local API', () => {
 				overrideAccess: false,
 				user: alice,
 			}),
-		).rejects.toThrow()
+		).rejects.toThrow('You are not allowed to perform this action.')
 		// Likes allows any logged-in user, but alice cannot read unpublished posts
 		await expect(
 			kv.toggle({
@@ -166,7 +166,7 @@ describe('Local API', () => {
 				overrideAccess: false,
 				user: alice,
 			}),
-		).rejects.toThrow()
+		).rejects.toThrow('Not Found')
 		await t.payload.update({ collection: 'posts', data: { published: true }, id: post.id, ...O })
 		await expect(
 			kv.toggle({
@@ -187,7 +187,7 @@ describe('Local API', () => {
 				overrideAccess: false,
 				user: alice,
 			}),
-		).rejects.toThrow()
+		).rejects.toThrow('You are not allowed to perform this action.')
 	})
 })
 
@@ -214,7 +214,8 @@ describe('REST', () => {
 			body: { item: { author: 'alice', body: 'nice' } },
 		})
 		expect(res.status).toBe(201)
-		expect((await res.json()).item).toMatchObject({ body: 'nice' })
+		const pushed = (await res.json()) as { item: unknown }
+		expect(pushed.item).toMatchObject({ body: 'nice' })
 		res = await t.api('GET', `/posts/${post.id}/kv/comments?offset=0&limit=5`, { as: 'alice' })
 		await expect(res.json()).resolves.toMatchObject({ hasMore: false, total: 1 })
 
@@ -248,19 +249,19 @@ describe('GraphQL', () => {
 	test('kv mutation', async () => {
 		const post = await createPost()
 		const id = JSON.stringify(String(post.id))
-		let r = await t.graphql(
+		let r = await t.graphql<{ kv: unknown }>(
 			`mutation { kv(collection: "posts", id: ${id}, field: "views", op: "incr", by: 5) }`,
 			{ as: 'editor' },
 		)
 		expect(r.errors).toBeUndefined()
-		expect(r.data.kv).toBe(5)
-		r = await t.graphql(
+		expect(r.data?.kv).toBe(5)
+		r = await t.graphql<{ kv: unknown }>(
 			`mutation { kv(collection: "posts", id: ${id}, field: "comments", op: "push", item: { body: "from gql" }) }`,
 			{
 				as: 'alice',
 			},
 		)
-		expect(r.data.kv).toMatchObject({ body: 'from gql' })
+		expect(r.data?.kv).toMatchObject({ body: 'from gql' })
 		r = await t.graphql(
 			`mutation { kv(collection: "posts", id: ${id}, field: "views", op: "incr") }`,
 			{ as: 'alice' },

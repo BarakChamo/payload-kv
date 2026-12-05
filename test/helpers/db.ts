@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -40,10 +40,8 @@ const freePort = async (): Promise<number> =>
 export const createTestDatabase = async (
 	kind: TestDB = testDB(),
 ): Promise<{ adapter: DatabaseAdapterObj; cleanup: () => Promise<void>; kind: TestDB }> => {
-	const dir = mkdtempSync(path.join(tmpdir(), `payloadkv-${kind}-`))
-	const removeDir = () => {
-		rmSync(dir, { force: true, recursive: true })
-	}
+	const dir = await mkdtemp(path.join(tmpdir(), `payloadkv-${kind}-`))
+	const removeDir = async () => rm(dir, { force: true, recursive: true })
 
 	if (kind === 'mongodb') {
 		const { MongoMemoryReplSet } = await import('mongodb-memory-server')
@@ -53,7 +51,7 @@ export const createTestDatabase = async (
 			adapter: mongooseAdapter({ ensureIndexes: true, url: replSet.getUri('payloadkv') }),
 			cleanup: async () => {
 				await replSet.stop()
-				removeDir()
+				await removeDir()
 			},
 			kind,
 		}
@@ -82,7 +80,7 @@ export const createTestDatabase = async (
 			}),
 			cleanup: async () => {
 				await pg.stop()
-				removeDir()
+				await removeDir()
 			},
 			kind,
 		}
@@ -96,7 +94,7 @@ export const createTestDatabase = async (
 			transactionOptions: {},
 		}),
 		cleanup: async () => {
-			removeDir()
+			await removeDir()
 		},
 		kind,
 	}

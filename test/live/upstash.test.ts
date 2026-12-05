@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 
 import { upstashDriver } from '../../src/drivers/upstash.js'
+import { defined } from '../../src/utils/invariant.js'
 
 /** @description The Upstash driver against a real database. Needs UPSTASH_REDIS_REST_URL / _TOKEN. */
 const { UPSTASH_REDIS_REST_TOKEN: token, UPSTASH_REDIS_REST_URL: url } = process.env
@@ -10,7 +11,9 @@ describe.skipIf(!url || !token)('upstash driver (live)', () => {
 		const seen: (null | string)[] = []
 		const d = upstashDriver({
 			fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
-				seen.push((init?.headers as Record<string, string>)?.['upstash-sync-token'] ?? null)
+				seen.push(
+					(init?.headers as Record<string, string> | undefined)?.['upstash-sync-token'] ?? null,
+				)
 				return fetch(input, init)
 			},
 			token,
@@ -26,7 +29,7 @@ describe.skipIf(!url || !token)('upstash driver (live)', () => {
 				]),
 			).resolves.toStrictEqual(['OK', 'x', 4])
 			// Scripts: first EVAL, then EVALSHA (same results)
-			for (let i = 0; i < 2; i++) {
+			for (let i = 0; i < 2; i += 1) {
 				await d.exec([
 					['script', 'incr', [`${p}:c`, `${p}:idx`, `${p}:dirty`], ['doc', 7, 0, 0, 10]],
 				])
@@ -42,9 +45,10 @@ describe.skipIf(!url || !token)('upstash driver (live)', () => {
 				d.exec([['script', 'set_member', [`${p}:s`, `${p}:si`, ''], ['doc', 'u1', 'toggle']]]),
 			).resolves.toStrictEqual([[1, 1]])
 			await d.exec([['rpush', `${p}:l`, JSON.stringify({ id: 'a' }), JSON.stringify({ id: 'b' })]])
+			// Cjson in Lua
 			await expect(
 				d.exec([['script', 'list_remove', [`${p}:l`, ''], ['doc', 'a']]]),
-			).resolves.toStrictEqual([1]) // Cjson in Lua
+			).resolves.toStrictEqual([1])
 			// Atomic MULTI with a script
 			await expect(
 				d.exec(
@@ -65,9 +69,11 @@ describe.skipIf(!url || !token)('upstash driver (live)', () => {
 				['sunion', `${p}:x`, `${p}:y`],
 			])) as string[][]
 			expect(inter).toStrictEqual(['2'])
-			expect([...union!].toSorted()).toStrictEqual(['1', '2', '3'])
-			expect((await d.keys(`${p}:`)).length).toBeGreaterThanOrEqual(10)
-			expect(seen.some((s) => s)).toBe(true) // Sync token round-trips
+			expect([...defined(union, 'SUNION result')].toSorted()).toStrictEqual(['1', '2', '3'])
+			const written = await d.keys(`${p}:`)
+			expect(written.length).toBeGreaterThanOrEqual(10)
+			// Sync token round-trips
+			expect(seen.some(Boolean)).toBe(true)
 		} finally {
 			const keys = await d.keys(`${p}:`)
 			if (keys.length > 0) {
