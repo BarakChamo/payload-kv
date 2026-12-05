@@ -26,31 +26,34 @@ type Doc = Record<string, unknown>
 type RefDef = Extract<KVFieldDef, { kind: 'ref' }>
 type Hooks = NonNullable<CollectionConfig['hooks']>
 
+/** @description A collection's `select` function (Payload 4). */
+type SelectFunction = (args: { select?: Record<string, unknown> | undefined }) => unknown
+
 /**
- * @description Payload 3 takes `forceSelect` (not in Payload 4's types); Payload 4 a `select`
- * function.
+ * @description The collection options this module sets, in either major: Payload 3 takes
+ * `forceSelect` (not in Payload 4's types), Payload 4 a `select` function (not in Payload 3's).
  */
-type SelectableCollection = CollectionConfig & { forceSelect?: Record<string, unknown> }
+type SelectableCollection = { forceSelect?: Record<string, unknown>; select?: SelectFunction }
 
-/** @description What a collection's `select` function returns (narrower with generated types). */
-type SelectResult = ReturnType<NonNullable<CollectionConfig['select']>>
-
-const forceSelect = (collection: SelectableCollection, forced: Record<string, true>) => {
+const forceSelect = (config: CollectionConfig, forced: Record<string, true>) => {
 	if (Object.keys(forced).length === 0) {
 		return
 	}
+	// The two majors type these options differently (Payload 4's select function also takes `req` and
+	// `operation`), so the config is viewed through the subset both accept
+	const collection = config as unknown as SelectableCollection
 	if (payloadMajorVersion() === 3) {
 		collection.forceSelect = { ...collection.forceSelect, ...forced }
-	} else {
-		const previous = collection.select
-		collection.select = (args) => {
-			const base = (previous ? previous(args) : args.select) as Doc | undefined
-			if (!base || Object.values(base).some((v) => v === false)) {
-				return (base ?? undefined) as SelectResult
-			}
-			// No exclusions: `base` lists fields to include, and the forced ones join them
-			return { ...base, ...forced } as SelectResult
+		return
+	}
+	const previous = collection.select
+	collection.select = (args) => {
+		const base = (previous ? previous(args) : args.select) as Doc | null | undefined
+		if (!base || Object.values(base).some((v) => v === false)) {
+			return base ?? undefined
 		}
+		// No exclusions: `base` lists fields to include, and the forced ones join them
+		return { ...base, ...forced }
 	}
 }
 
@@ -242,7 +245,7 @@ export const wireCollection = (
 	const slug = original.slug
 	const disabled = Boolean(options.disabled)
 	const hooks: Hooks = { ...original.hooks }
-	const c: SelectableCollection = { ...original, hooks }
+	const c: CollectionConfig = { ...original, hooks }
 	const { extraFields, fields, forced } = wireFields(original, service, disabled)
 	c.fields = [...fields, ...extraFields]
 	forceSelect(c, forced)
