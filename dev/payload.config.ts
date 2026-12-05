@@ -10,10 +10,12 @@ import { devUser } from './helpers/credentials.js'
 import { devDriver } from './helpers/driver.js'
 import { loadDevEnv } from './helpers/env.js'
 
-const dirname = import.meta.dirname
+// Not import.meta.dirname: Next.js (Turbopack) leaves it undefined when it bundles this config.
+// Nor `new URL('.', import.meta.url)`, which Turbopack tries to resolve as a module.
+const dirname = path.dirname(fileURLToPath(import.meta.url))
 
-loadDevEnv()
-process.env.ROOT_DIR ||= dirname
+const env = loadDevEnv(path.resolve(dirname, '../.env'))
+env.ROOT_DIR ??= dirname
 
 /**
  * @description Local development / e2e config — no containers needed:
@@ -25,9 +27,7 @@ process.env.ROOT_DIR ||= dirname
 export default buildConfig({
 	admin: {
 		autoLogin:
-			process.env.DEV_AUTOLOGIN === '0'
-				? false
-				: { email: devUser.email, password: devUser.password },
+			env.DEV_AUTOLOGIN === '0' ? false : { email: devUser.email, password: devUser.password },
 		importMap: { baseDir: path.resolve(dirname) },
 		user: 'users',
 	},
@@ -42,9 +42,7 @@ export default buildConfig({
 	],
 	db: sqliteAdapter({
 		client: {
-			url:
-				process.env.DATABASE_URL ||
-				`file:${path.resolve(dirname, process.env.DEV_DB_FILE || 'dev.db')}`,
+			url: env.DATABASE_URL ?? `file:${path.resolve(dirname, env.DEV_DB_FILE ?? 'dev.db')}`,
 		},
 	}),
 	onInit: async (payload) => {
@@ -87,8 +85,8 @@ export default buildConfig({
 			})
 		}
 	},
-	plugins: [kvPlugin({ driver: devDriver(), prefix: process.env.KV_PREFIX || 'pkvdev' })],
-	secret: process.env.PAYLOAD_SECRET || 'dev-secret-change-me',
+	plugins: [kvPlugin({ driver: devDriver(), prefix: env.KV_PREFIX ?? 'pkvdev' })],
+	secret: env.PAYLOAD_SECRET ?? 'dev-secret-change-me',
 	telemetry: false,
 	typescript: { outputFile: path.resolve(dirname, 'payload-types.ts') },
 })

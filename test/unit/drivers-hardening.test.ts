@@ -1,10 +1,11 @@
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 
 import type { KVNamespaceLike } from '../../src/drivers/cloudflare.js'
 import { cloudflareKVDriver } from '../../src/drivers/cloudflare.js'
 import { memoryDriver } from '../../src/drivers/memory.js'
 import { upstashDriver } from '../../src/drivers/upstash.js'
 import { kvCounter } from '../../src/index.js'
+import { hangingFetch, requestBody, upstashOK } from './drivers-fakes.js'
 
 /** @description A Workers KV binding over a Map that records every billed write. */
 const recordingBinding = () => {
@@ -28,6 +29,14 @@ const recordingBinding = () => {
 	}
 	return { binding, deletes, puts }
 }
+
+/** @description A unique guard on `e:code:A` for document `id`. */
+const uniqueCode = (id: string) => ({
+	docPrefix: 'doc:',
+	id,
+	key: 'e:code:A',
+	type: 'unique' as const,
+})
 
 describe('guarded writes (engine)', () => {
 	test('writes run only when every guard holds, and report the failed guards', async () => {
@@ -66,14 +75,10 @@ describe('guarded writes (engine)', () => {
 			['sadd', 'e:code:A', '1', 'ghost'],
 			['set', 'doc:1', '{}'],
 		])
-		const unique = (id: string) => ({
-			docPrefix: 'doc:',
-			id,
-			key: 'e:code:A',
-			type: 'unique' as const,
-		})
-		await expect(d.exec([['guarded', [unique('1')], []]])).resolves.toStrictEqual([[]]) // Itself + a stale entry
-		await expect(d.exec([['guarded', [unique('2')], []]])).resolves.toStrictEqual([[0]]) // Taken by doc 1
+		// Itself + a stale entry
+		await expect(d.exec([['guarded', [uniqueCode('1')], []]])).resolves.toStrictEqual([[]])
+		// Taken by doc 1
+		await expect(d.exec([['guarded', [uniqueCode('2')], []]])).resolves.toStrictEqual([[0]])
 		await d.exec([['zadd', 'z:seq', 7, '1']])
 		await expect(
 			d.exec([
@@ -126,30 +131,15 @@ describe('cloudflare driver', () => {
 })
 
 describe('upstash driver', () => {
-	const ok = (results: unknown[]) =>
-		Response.json(
-			results.map((result) => ({ result })),
-			{ status: 200 },
-		)
-
 	test('retries a failed request when the batch is safe to repeat', async () => {
-		let calls = 0
-		const d = upstashDriver({
-			fetch: async () => {
-				calls++
-				if (calls === 1) {
-					throw new TypeError('fetch failed')
-				}
-				if (calls === 2) {
-					return new Response('busy', { status: 503 })
-				}
-				return ok(['v'])
-			},
-			token: 't',
-			url: 'http://upstash.test',
-		})
+		const fetch = vi
+			.fn<typeof globalThis.fetch>()
+			.mockRejectedValueOnce(new TypeError('fetch failed'))
+			.mockResolvedValueOnce(new Response('busy', { status: 503 }))
+			.mockResolvedValueOnce(upstashOK(['v']))
+		const d = upstashDriver({ fetch, token: 't', url: 'http://upstash.test' })
 		await expect(d.exec([['get', 'k']])).resolves.toStrictEqual(['v'])
-		expect(calls).toBe(3)
+		expect(fetch).toHaveBeenCalledTimes(3)
 	})
 
 	test('never retries increments, pushes or scripts (the first attempt may have been applied)', async () => {
@@ -158,42 +148,32 @@ describe('upstash driver', () => {
 			['lpush', 'l', 'x'],
 			['script', 'incr', ['n', '', ''], ['1', 1, 0, '', '']],
 		] as const) {
-			let calls = 0
-			const d = upstashDriver({
-				fetch: async () => {
-					calls++
-					throw new TypeError('fetch failed')
-				},
-				token: 't',
-				url: 'http://upstash.test',
-			})
-			await expect(d.exec([cmd as never])).rejects.toThrow(/request failed/)
-			expect(calls).toBe(1)
+			const fetch = vi
+				.fn<typeof globalThis.fetch>()
+				.mockRejectedValue(new TypeError('fetch failed'))
+			const d = upstashDriver({ fetch, token: 't', url: 'http://upstash.test' })
+			await expect(d.exec([cmd as never])).rejects.toThrow(/request failed/u)
+			expect(fetch).toHaveBeenCalledTimes(1)
 		}
 	})
 
 	test('aborts a request that takes longer than `timeout`', async () => {
 		const d = upstashDriver({
-			fetch: (async (_url: string, init?: RequestInit) =>
-				new Promise((_resolve, reject) => {
-					init?.signal?.addEventListener('abort', () => {
-						reject(init.signal!.reason)
-					})
-				})) as typeof fetch,
+			fetch: hangingFetch,
 			retries: 0,
 			timeout: 50,
 			token: 't',
 			url: 'http://upstash.test',
 		})
-		await expect(d.exec([['get', 'k']])).rejects.toThrow(/request failed/)
+		await expect(d.exec([['get', 'k']])).rejects.toThrow(/request failed/u)
 	})
 
 	test('guarded writes are sent as one script with every argument as a string', async () => {
 		let body: unknown
 		const d = upstashDriver({
 			fetch: (async (_url: string, init?: RequestInit) => {
-				body = JSON.parse(String(init?.body))
-				return ok([[]])
+				body = requestBody(init)
+				return upstashOK([[]])
 			}) as typeof fetch,
 			token: 't',
 			url: 'http://upstash.test',
@@ -219,8 +199,8 @@ describe('upstash driver', () => {
 
 describe('counters', () => {
 	test('integer counters reject non-integer bounds when the config is built', () => {
-		expect(() => kvCounter({ name: 'n', min: 0.5 })).toThrow(/min must be an integer/)
-		expect(() => kvCounter({ name: 'n', max: 1.5 })).toThrow(/max must be an integer/)
+		expect(() => kvCounter({ name: 'n', min: 0.5 })).toThrow(/min must be an integer/u)
+		expect(() => kvCounter({ name: 'n', max: 1.5 })).toThrow(/max must be an integer/u)
 		expect(() => kvCounter({ float: true, max: 1.5, name: 'n' })).not.toThrow()
 	})
 })

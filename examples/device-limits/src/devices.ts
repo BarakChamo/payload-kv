@@ -1,6 +1,8 @@
 import type { Endpoint, PayloadHandler, PayloadRequest } from 'payload'
 import { APIError } from 'payload'
 
+import { DeviceNotConnectedError } from './not-connected-error.js'
+
 /** @description How many devices one account may have connected at the same time. */
 export const DEVICE_LIMIT = 3
 /** @description A device stays connected for this long after its last activity (a rolling window). */
@@ -34,16 +36,6 @@ type UserLike = {
 }
 
 /**
- * @description 401: this device is not (or no longer) connected; the client should send the user to
- * sign in.
- */
-export class DeviceNotConnectedError extends APIError {
-	public constructor() {
-		super('This device is not signed in. Please sign in again.', 401, undefined, true)
-	}
-}
-
-/**
  * @description 403: the account already has `DEVICE_LIMIT` connected devices. `data.devices` lists
  * them.
  */
@@ -62,18 +54,18 @@ export class DeviceLimitError extends APIError {
 			},
 			true,
 		)
+		this.name = 'DeviceLimitError'
 	}
 }
 
 export const deviceIdFrom = (req: PayloadRequest): null | string => {
-	const value = req.headers?.get(DEVICE_HEADER)?.trim()
+	const value = req.headers.get(DEVICE_HEADER)?.trim()
 	// Opaque, client-generated id: keep it short and printable
-	return value && /^[\w-]{8,128}$/.test(value) ? value : null
+	return value && /^[\w-]{8,128}$/u.test(value) ? value : null
 }
 
 const deviceNameFrom = (req: PayloadRequest): null | string =>
-	(req.headers?.get(DEVICE_NAME_HEADER) ?? req.headers?.get('user-agent') ?? '').slice(0, 200) ||
-	null
+	(req.headers.get(DEVICE_NAME_HEADER) ?? req.headers.get('user-agent') ?? '').slice(0, 200) || null
 
 /**
  * @description The account's connected devices, most recently active first. Expired sessions (idle for longer
@@ -164,17 +156,26 @@ export const claimDevice = async (
 	})
 }
 
+/** @description The signed-in user; throws `DeviceNotConnectedError` for anonymous requests. */
+const signedInUser = (req: PayloadRequest): UserLike => {
+	if (!req.user) {
+		throw new DeviceNotConnectedError()
+	}
+	return req.user
+}
+
 /**
  * @description Checks that the request comes from a connected device and keeps it connected.
  * A device that went idle for longer than the window, or was signed out, must sign in again,
  * which is where the limit is enforced.
  */
 export const requireDevice = async (req: PayloadRequest): Promise<DeviceSession> => {
+	const user = signedInUser(req)
 	const deviceId = deviceIdFrom(req)
-	if (!req.user || !deviceId) {
+	if (!deviceId) {
 		throw new DeviceNotConnectedError()
 	}
-	const session = await findSession(req, req.user, deviceId)
+	const session = await findSession(req, user, deviceId)
 	if (!session) {
 		throw new DeviceNotConnectedError()
 	}
@@ -205,30 +206,36 @@ export const releaseDevice = async (
 
 const errorResponse = (error: unknown): Response => {
 	if (error instanceof APIError) {
-		return Response.json({ data: error.data, message: error.message }, { status: error.status })
+		const data: unknown = error.data
+		return Response.json({ data, message: error.message }, { status: error.status })
 	}
 	throw error
 }
 
+/** @description An endpoint handler that runs for a signed-in user on a connected device. */
+export type DeviceHandler = (req: PayloadRequest, user: UserLike) => Promise<Response>
+
 /** @description Wraps an endpoint handler so it only runs for signed-in users on a connected device. */
 export const withDevice =
-	(handler: PayloadHandler): PayloadHandler =>
+	(handler: DeviceHandler): PayloadHandler =>
 	async (req) => {
+		let user: UserLike
 		try {
+			user = signedInUser(req)
 			await requireDevice(req)
 		} catch (error) {
 			return errorResponse(error)
 		}
-		return handler(req)
+		return handler(req, user)
 	}
 
 /** @description Account endpoints, mounted on the users collection (`/api/users/devices...`). */
 export const deviceEndpoints: Endpoint[] = [
 	{
 		// The account's connected devices; `current` marks the calling device
-		handler: withDevice(async (req) => {
+		handler: withDevice(async (req, user) => {
 			const current = deviceIdFrom(req)
-			const devices = await connectedDevices(req, req.user!)
+			const devices = await connectedDevices(req, user)
 			return Response.json({
 				devices: devices.map((d) => ({
 					current: d.deviceId === current,
@@ -251,9 +258,9 @@ export const deviceEndpoints: Endpoint[] = [
 	},
 	{
 		// "sign out of this device" from another device's account page
-		handler: withDevice(async (req) => {
-			const deviceId = String(req.routeParams?.deviceId ?? '')
-			const removed = await releaseDevice(req, req.user!, deviceId)
+		handler: withDevice(async (req, user) => {
+			const deviceId = req.routeParams?.deviceId
+			const removed = typeof deviceId === 'string' && (await releaseDevice(req, user, deviceId))
 			return Response.json({ removed }, { status: removed ? 200 : 404 })
 		}),
 		method: 'delete',

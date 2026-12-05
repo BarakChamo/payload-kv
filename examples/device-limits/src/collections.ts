@@ -1,4 +1,4 @@
-import type { Access, CollectionConfig } from 'payload'
+import type { Access, CollectionConfig, PayloadRequest } from 'payload'
 import { APIError } from 'payload'
 import { getKV, kvCounter, kvJoin, kvValue } from 'payload-kv'
 
@@ -40,7 +40,7 @@ export const Users: CollectionConfig = {
 	hooks: {
 		// Runs after the password check: refuse a new device when the account is at its limit.
 		beforeLogin: [
-			async ({ req, user }) => {
+			async ({ req, user }: { req: PayloadRequest; user: User }) => {
 				const deviceId = deviceIdFrom(req)
 				if (!deviceId) {
 					throw new APIError('Missing or invalid x-device-id header.', 400, undefined, true)
@@ -51,7 +51,7 @@ export const Users: CollectionConfig = {
 		],
 		// Record the login in KV: no database write on the users table, even for very active accounts.
 		afterLogin: [
-			async ({ req, user }) => {
+			async ({ req, user }: { req: PayloadRequest; user: User }) => {
 				const kv = getKV(req.payload)
 				await Promise.all([
 					kv.set({

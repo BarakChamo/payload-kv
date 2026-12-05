@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from 'node:timers/promises'
+
 import type { Miniflare } from 'miniflare'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
@@ -6,17 +8,19 @@ import type { KVDriver } from '../../src/drivers/types.js'
 import { workersKVNamespace } from '../helpers/workersKV.js'
 
 /** @description The Cloudflare driver against the real Workers KV runtime (Miniflare / workerd). */
-let mf: Miniflare
+let mf: Miniflare | undefined
 let d: KVDriver
 
 beforeAll(async () => {
 	const { Miniflare: MF } = await import('miniflare')
-	mf = new MF({
+	const instance = new MF({
 		kvNamespaces: ['KV'],
 		modules: true,
 		script: 'export default { fetch: () => new Response("ok") }',
 	})
-	d = cloudflareKVDriver({ binding: (await mf.getKVNamespace('KV')) as never })
+	mf = instance
+	const binding = await instance.getKVNamespace('KV')
+	d = cloudflareKVDriver({ binding: binding as never })
 }, 60_000)
 
 afterAll(async () => {
@@ -36,8 +40,9 @@ describe('cloudflare driver on Miniflare', () => {
 		await d.exec([['set', 't', 'v', { ex: 3600 }]])
 		const [pttl] = (await d.exec([['pttl', 't']])) as [number]
 		expect(pttl).toBeGreaterThan(3_590_000)
-		await d.exec([['set', 'short', 'v', { ex: 1 }]]) // Below Cloudflare's 60s minimum: enforced on read
-		await new Promise((r) => setTimeout(r, 1100))
+		// Below Cloudflare's 60s minimum: enforced on read
+		await d.exec([['set', 'short', 'v', { ex: 1 }]])
+		await sleep(1100)
 		await expect(d.exec([['get', 'short']])).resolves.toStrictEqual([null])
 	})
 
@@ -68,7 +73,8 @@ describe('cloudflare driver on Miniflare', () => {
 		await expect(
 			d.exec([['script', 'incr', ['c', '', ''], ['doc', 7, 0, '', 5]]]),
 		).resolves.toStrictEqual(['5'])
-		expect((await d.keys('s')).toSorted()).toStrictEqual(['s', 's2'])
+		const keys = await d.keys('s')
+		expect(keys.toSorted()).toStrictEqual(['s', 's2'])
 	})
 
 	test('a batch reads each key once and writes each changed key once', async () => {
@@ -83,6 +89,7 @@ describe('cloudflare driver on Miniflare', () => {
 			['get', 'doc'],
 		])
 		expect(ns.operations).toStrictEqual({ reads: 3, writes: 3 })
-		expect(ns.requests).toBe(4) // The three reads go out as one multi-key get
+		// The three reads go out as one multi-key get
+		expect(ns.requests).toBe(4)
 	})
 })

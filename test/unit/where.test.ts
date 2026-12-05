@@ -87,9 +87,9 @@ describe('where evaluator', () => {
 	})
 
 	test('unknown paths, relationship traversal and unsupported operators are refused', () => {
-		expect(() => m({ nope: { equals: 1 } })).toThrow(/unknown field/)
-		expect(() => m({ 'post.title': { equals: 'x' } })).toThrow(/through relationship/)
-		expect(() => m({ seats: { near: '1,2' } })).toThrow(/not supported/)
+		expect(() => m({ nope: { equals: 1 } })).toThrow(/unknown field/u)
+		expect(() => m({ 'post.title': { equals: 'x' } })).toThrow(/through relationship/u)
+		expect(() => m({ seats: { near: '1,2' } })).toThrow(/not supported/u)
 		expect(resolveFieldInfo(fields, 'createdAt')).toStrictEqual({ hasMany: false, type: 'date' })
 	})
 })
@@ -100,6 +100,7 @@ describe('sorting and pagination', () => {
 		{ createdAt: '2026-01-03', id: 'b', seats: null, title: 'a' },
 		{ createdAt: '2026-01-01', id: 'c', seats: 2, title: 'c' },
 	]
+	const ids = (s: unknown) => sortDocs(docs, s, fields).map((d) => d.id)
 
 	test('parseSort', () => {
 		expect(parseSort('-a,b')).toStrictEqual([
@@ -111,7 +112,6 @@ describe('sorting and pagination', () => {
 	})
 
 	test('multi-key sort with nulls last and createdAt desc default', () => {
-		const ids = (s: unknown) => sortDocs(docs, s, fields).map((d) => d.id)
 		expect(ids(['seats', '-title'])).toStrictEqual(['c', 'a', 'b'])
 		expect(ids('-seats')).toStrictEqual(['c', 'a', 'b'])
 		expect(ids(undefined)).toStrictEqual(['b', 'a', 'c'])
@@ -146,10 +146,11 @@ describe('key schema', () => {
 		// Values can't collide with the null marker, and long values are hashed (Cloudflare 512-byte keys)
 		expect(k.eq('res', 'code', '!null')).toBe('app:v1:c:res:e:code:!!null')
 		const long = k.eq('res', 'code', 'x'.repeat(5000))
-		expect(long).toMatch(/:e:code:!h:[0-9a-f]{16}$/)
+		expect(long).toMatch(/:e:code:!h:[0-9a-f]{16}$/u)
 		expect(k.eq('res', 'code', 'x'.repeat(5000))).toBe(long)
 		expect(k.eq('res', 'code', 'y'.repeat(5000))).not.toBe(long)
-		expect([...long].every((c) => c.charCodeAt(0) >= 32)).toBe(true)
+		// No control characters (C0, DEL or C1) anywhere in the key
+		expect(long).not.toMatch(/\p{Cc}/u)
 		expect(k.builtin('a')).toBe('app:v1:kv:a')
 	})
 })

@@ -22,7 +22,7 @@ export const deviceLimitsConfig = async ({
 		endpoints: [
 			// An app endpoint that only connected devices may call, e.g. starting playback.
 			{
-				handler: withDevice(async (req) => Response.json({ playing: true, user: req.user!.id })),
+				handler: withDevice(async (_req, user) => Response.json({ playing: true, user: user.id })),
 				method: 'post',
 				path: '/play',
 			},
