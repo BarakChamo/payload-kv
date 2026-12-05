@@ -5,8 +5,10 @@ import type { KVCommand, KVDriver } from '../../src/drivers/types.js'
 import { kvPlugin } from '../../src/index.js'
 import type { KVPluginOptions } from '../../src/types.js'
 import { Posts, Presence, Reservations, Users } from './collections.js'
-import { createTestDatabase, type TestDB } from './db.js'
-import { createTestDriver, type TestKV } from './driver.js'
+import { createTestDatabase } from './db.js'
+import type { TestDB } from './db.js'
+import { createTestDriver } from './driver.js'
+import type { TestKV } from './driver.js'
 
 export const SERVER_URL = 'http://localhost:3000'
 
@@ -54,7 +56,9 @@ export type TestContext = {
  * server stops; without error listeners that surfaces as an unhandled error and fails the run.
  */
 export const destroyPayload = async (payload: Payload): Promise<void> => {
-	type PgClient = { on?: (e: string, fn: () => void) => void }
+	type PgClient = {
+		on?: (e: string, fn: () => void) => void
+	}
 	type Pool = {
 		_clients?: PgClient[]
 		end?: () => Promise<void>
@@ -62,12 +66,12 @@ export const destroyPayload = async (payload: Payload): Promise<void> => {
 		totalCount?: number
 	}
 	const pool = (payload.db as { pool?: Pool }).pool
-	pool?.on?.('error', () => undefined)
+	pool?.on?.('error', () => {})
 	for (const client of pool?._clients ?? []) {
-		client.on?.('error', () => undefined)
+		client.on?.('error', () => {})
 	}
-	await payload.destroy().catch(() => undefined)
-	await pool?.end?.().catch(() => undefined)
+	await payload.destroy().catch(() => {})
+	await pool?.end?.().catch(() => {})
 	for (let i = 0; i < 100 && (pool?.totalCount ?? 0) > 0; i++) {
 		await new Promise((r) => setTimeout(r, 20))
 	}
@@ -91,15 +95,15 @@ export const setupTestPayload = async ({
 	const testDriver = await createTestDriver(kv)
 	const stats: TestContext['stats'] = { byOp: {}, commands: [], trips: 0 }
 	const rawExec = testDriver.driver.exec.bind(testDriver.driver)
-	;(testDriver.driver as { exec: KVDriver['exec'] }).exec = (commands, options) => {
+	;(testDriver.driver as { exec: KVDriver['exec'] }).exec = async (commands, options) => {
 		stats.trips++
 		const record = (cmd: KVCommand) => {
 			stats.byOp[cmd[0]] = (stats.byOp[cmd[0]] ?? 0) + 1
 			if (cmd[0] === 'guarded') {
-				// count the writes inside a guarded batch like any others
+				// Count the writes inside a guarded batch like any others
 				cmd[2].forEach(record)
 			} else {
-				stats.commands.push(cmd as KVCommandLike)
+				stats.commands.push(cmd)
 			}
 		}
 		commands.forEach(record)
@@ -133,7 +137,7 @@ export const setupTestPayload = async ({
 	for (const [role, user] of Object.entries(USERS) as [Role, (typeof USERS)[Role]][]) {
 		users[role] = await payload.create({
 			collection: 'users',
-			data: user as never,
+			data: user,
 			overrideAccess: true,
 		})
 		const result = await payload.login({
@@ -177,7 +181,7 @@ export const setupTestPayload = async ({
 			headers,
 			method: 'POST',
 		})
-		const res = await GRAPHQL_POST(Promise.resolve(payload.config))(request as never)
+		const res = await GRAPHQL_POST(Promise.resolve(payload.config))(request)
 		return (await res.json()) as { data?: any; errors?: any[] }
 	}
 

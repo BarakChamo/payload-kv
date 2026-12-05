@@ -292,6 +292,7 @@ export type ResolvedKVCollection = {
 }
 
 declare module 'payload' {
+	// oxlint-disable-next-line typescript/consistent-type-definitions -- merges into Payload's own interface; a type alias can't
 	interface CollectionCustom {
 		/** @description Store this collection in KV instead of the database (payload-kv). */
 		kv?: KVCollectionOptions | true

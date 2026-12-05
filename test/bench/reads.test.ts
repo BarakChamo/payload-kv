@@ -2,7 +2,8 @@ import { afterAll, beforeAll, expect, test } from 'vitest'
 
 import type { KVDriver } from '../../src/drivers/types.js'
 import { getKV } from '../../src/index.js'
-import { setupTestPayload, type TestContext } from '../helpers/payload.js'
+import { setupTestPayload } from '../helpers/payload.js'
+import type { TestContext } from '../helpers/payload.js'
 
 let t: TestContext
 const O = { overrideAccess: true } as const
@@ -34,18 +35,21 @@ beforeAll(async () => {
 	t = await setupTestPayload()
 	const d = t.driver as KVDriver & { exec: KVDriver['exec'] }
 	const exec = d.exec.bind(d)
-	;(d as any).exec = (cmds: any[], o: any) => {
+	;(d as any).exec = async (cmds: any[], o: any) => {
 		stats.trips++
 		stats.cmds += cmds.length
-		for (const c of cmds) stats.byOp[c[0]] = (stats.byOp[c[0]] ?? 0) + 1
+		for (const c of cmds) {
+			stats.byOp[c[0]] = (stats.byOp[c[0]] ?? 0) + 1
+		}
 		return exec(cmds, o)
 	}
 	const db = t.payload.db as any
 	for (const m of ['find', 'findOne', 'count', 'updateOne', 'create']) {
 		const orig = db[m]
 		db[m] = function (a: any) {
-			if (!a?.collection?.startsWith?.('payload-'))
+			if (!a?.collection?.startsWith?.('payload-')) {
 				stats.db[`${m}:${a.collection}`] = (stats.db[`${m}:${a.collection}`] ?? 0) + 1
+			}
 			return orig.call(this, a)
 		}
 	}
@@ -53,14 +57,15 @@ beforeAll(async () => {
 	for (let i = 0; i < 100; i++) {
 		const p = await t.payload.create({
 			collection: 'posts',
-			data: { title: `P${i}`, score: i } as never,
+			data: { title: `P${i}`, score: i },
 			...O,
 		})
 		await kv.incr({ by: i, collection: 'posts', field: 'views', id: p.id, ...O })
-		if (i % 3 === 0)
+		if (i % 3 === 0) {
 			await kv.add({ collection: 'posts', field: 'likes', id: p.id, member: 'u1', ...O })
+		}
 	}
-	for (let i = 0; i < 2000; i++)
+	for (let i = 0; i < 2000; i++) {
 		await t.payload.create({
 			collection: 'reservations',
 			data: {
@@ -71,21 +76,23 @@ beforeAll(async () => {
 			} as never,
 			...O,
 		})
+	}
 }, 600_000)
+
 afterAll(async () => {
 	;(await import('node:fs')).writeFileSync(
 		process.env.BENCH_OUT ?? 'bench-results.txt',
-		out.join('\n') + '\n',
+		`${out.join('\n')}\n`,
 	)
 	await t?.cleanup()
 })
 
 test('bench', async () => {
 	const kv = getKV(t.payload)
-	await measure('find posts limit 100 (all KV fields)', () =>
+	await measure('find posts limit 100 (all KV fields)', async () =>
 		t.payload.find({ collection: 'posts', limit: 100, ...O }),
 	)
-	await measure('find posts limit 100 select {title,views}', () =>
+	await measure('find posts limit 100 select {title,views}', async () =>
 		t.payload.find({
 			collection: 'posts',
 			limit: 100,
@@ -93,7 +100,7 @@ test('bench', async () => {
 			...O,
 		}),
 	)
-	await measure('find posts sort -views limit 10', () =>
+	await measure('find posts sort -views limit 10', async () =>
 		t.payload.find({
 			collection: 'posts',
 			limit: 10,
@@ -102,7 +109,7 @@ test('bench', async () => {
 			...O,
 		}),
 	)
-	await measure('find posts where views>90 limit 10', () =>
+	await measure('find posts where views>90 limit 10', async () =>
 		t.payload.find({
 			collection: 'posts',
 			limit: 10,
@@ -111,7 +118,7 @@ test('bench', async () => {
 			...O,
 		}),
 	)
-	await measure('find posts where views<5 (not_in path) limit 10', () =>
+	await measure('find posts where views<5 (not_in path) limit 10', async () =>
 		t.payload.find({
 			collection: 'posts',
 			limit: 10,
@@ -120,19 +127,19 @@ test('bench', async () => {
 			...O,
 		}),
 	)
-	await measure('users find depth 1 (kvJoin, overrideAccess)', () =>
+	await measure('users find depth 1 (kvJoin, overrideAccess)', async () =>
 		t.payload.find({ collection: 'users', depth: 1, limit: 10, ...O }),
 	)
 	await measure('users find depth 0 as alice (kvJoin + Where access)', async () =>
 		(await t.api('GET', '/users?depth=0&limit=10', { as: 'alice' })).json(),
 	)
-	await measure('reservations list default (2000 docs)', () =>
+	await measure('reservations list default (2000 docs)', async () =>
 		t.payload.find({ collection: 'reservations', limit: 10, ...O }),
 	)
-	await measure('reservations count (no where)', () =>
+	await measure('reservations count (no where)', async () =>
 		t.payload.count({ collection: 'reservations', ...O }),
 	)
-	await measure('reservations status=held limit 10 (eq index)', () =>
+	await measure('reservations status=held limit 10 (eq index)', async () =>
 		t.payload.find({
 			collection: 'reservations',
 			limit: 10,
@@ -140,7 +147,7 @@ test('bench', async () => {
 			...O,
 		}),
 	)
-	await measure('reservations status=held & seats=3 limit 10', () =>
+	await measure('reservations status=held & seats=3 limit 10', async () =>
 		t.payload.find({
 			collection: 'reservations',
 			limit: 10,
@@ -152,22 +159,22 @@ test('bench', async () => {
 		(await t.api('GET', '/reservations?limit=10', { as: 'alice' })).json(),
 	)
 	const r = (await t.payload.find({ collection: 'reservations', limit: 1, ...O })).docs[0]!
-	await measure('reservations findByID', () =>
+	await measure('reservations findByID', async () =>
 		t.payload.findByID({ collection: 'reservations', id: r.id, ...O }),
 	)
-	await measure('reservations update by id', () =>
+	await measure('reservations update by id', async () =>
 		t.payload.update({ collection: 'reservations', id: r.id, data: { seats: 9 }, ...O }),
 	)
 	const p = (await t.payload.find({ collection: 'posts', limit: 1, ...O })).docs[0]!
-	await measure('kv.incr local (overrideAccess)', () =>
+	await measure('kv.incr local (overrideAccess)', async () =>
 		kv.incr({ collection: 'posts', field: 'views', id: p.id, ...O }),
 	)
-	await measure('REST incr as editor', () =>
+	await measure('REST incr as editor', async () =>
 		t.api('POST', `/posts/${p.id}/kv/views/incr`, { as: 'editor', body: { by: 1 } }),
 	)
-	await measure('REST toggle like as alice', () =>
+	await measure('REST toggle like as alice', async () =>
 		t.api('POST', `/posts/${p.id}/kv/likes/toggle`, { as: 'alice' }),
 	)
-	await measure('sync (100 dirty views)', () => kv.sync())
+	await measure('sync (100 dirty views)', async () => kv.sync())
 	expect(1).toBe(1)
 }, 600_000)

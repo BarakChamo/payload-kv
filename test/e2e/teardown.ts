@@ -9,6 +9,6 @@ export default function teardown() {
 	try {
 		execFileSync('portless', ['alias', '--remove', alias], { stdio: 'ignore', timeout: 10_000 })
 	} catch {
-		// proxy already gone
+		// Proxy already gone
 	}
 }

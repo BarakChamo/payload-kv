@@ -29,7 +29,7 @@ export const Posts: CollectionConfig = {
 	access: {
 		create: isRole('admin', 'editor'),
 		delete: isRole('admin'),
-		// viewers only see published posts
+		// Viewers only see published posts
 		read: ({ req }) =>
 			role(req) === 'admin' || role(req) === 'editor' ? true : { published: { equals: true } },
 		update: isRole('admin', 'editor'),
@@ -54,7 +54,7 @@ export const Posts: CollectionConfig = {
 				kvSet({
 					name: 'likes',
 					index: true,
-					// any logged-in user may like (but only as themselves, enforced by the API)
+					// Any logged-in user may like (but only as themselves, enforced by the API)
 					writeAccess: ({ req }) => Boolean(req.user),
 				}),
 			],

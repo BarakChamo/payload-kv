@@ -45,7 +45,7 @@ export const syncAll = async (
 
 	for (const [slug, defs] of service.fields) {
 		const syncedDefs = [...defs.values()].filter(isSynced)
-		if (!syncedDefs.length) {
+		if (syncedDefs.length === 0) {
 			continue
 		}
 		fields += syncedDefs.length
@@ -61,14 +61,16 @@ export const syncAll = async (
 					dirtyBy.set(id, [...(dirtyBy.get(id) ?? []), syncedDefs[i]!])
 				}
 			})
-			if (!dirtyBy.size) {
+			if (dirtyBy.size === 0) {
 				break
 			}
 			const ids = [...dirtyBy.keys()]
-			// through the read batcher: GETs of all documents merge into one MGET
+			// Through the read batcher: GETs of all documents merge into one MGET
 			const values = await Promise.all(
 				ids.flatMap((id) =>
-					syncedDefs.map((def) => service.batcher.load(service.snapshotCommand(slug, id, def)!)),
+					syncedDefs.map(async (def) =>
+						service.batcher.load(service.snapshotCommand(slug, id, def)!),
+					),
 				),
 			)
 
@@ -90,7 +92,7 @@ export const syncAll = async (
 			const failed: [string, KVFieldDef[]][] = []
 			await pool(ids, concurrency, async (id) => {
 				if (!updatedAt.has(id)) {
-					return // the document was deleted
+					return // The document was deleted
 				}
 				const index = ids.indexOf(id)
 				const data: Record<string, unknown> = { updatedAt: updatedAt.get(id) }
@@ -107,20 +109,20 @@ export const syncAll = async (
 						data,
 						req,
 						returning: false,
-					} as never)
+					})
 					synced += dirtyBy.get(id)!.length
 				} catch (error) {
 					failed.push([id, dirtyBy.get(id)!])
 					payload.logger.warn({ err: error, msg: `[payload-kv] could not sync ${slug}/${id}` })
 				}
 			})
-			if (failed.length) {
+			if (failed.length > 0) {
 				await service.driver.exec(
 					failed.flatMap(([id, ds]) =>
 						ds.map((def) => ['sadd', service.keys.dirty(slug, def.name), id] as KVCommand),
 					),
 				)
-				break // retry those on the next run instead of spinning
+				break // Retry those on the next run instead of spinning
 			}
 			if (popped.every((p) => (p?.length ?? 0) < batchSize)) {
 				break

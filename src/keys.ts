@@ -25,10 +25,10 @@ export const MAX_KEY_VALUE_LENGTH = 200
 
 /** @description 64-bit FNV-1a (sync, dependency-free) as 16 hex characters. */
 const fnv1a64 = (text: string): string => {
-	let hash = 0xcbf29ce484222325n
+	let hash = 0xcb_f2_9c_e4_84_22_23_25n
 	for (const byte of new TextEncoder().encode(text)) {
 		hash ^= BigInt(byte)
-		hash = (hash * 0x100000001b3n) & 0xffffffffffffffffn
+		hash = (hash * 0x1_00_00_00_01_b3n) & 0xff_ff_ff_ff_ff_ff_ff_ffn
 	}
 	return hash.toString(16).padStart(16, '0')
 }
@@ -43,11 +43,7 @@ const enc = (value: unknown): string => {
 	if (value === null || value === undefined) {
 		return '!null'
 	}
-	if (
-		typeof value === 'object' &&
-		'value' in (value as object) &&
-		'relationTo' in (value as object)
-	) {
+	if (typeof value === 'object' && 'value' in value && 'relationTo' in value) {
 		const v = value as { relationTo: string; value: unknown }
 		return `${v.relationTo}|${enc(v.value)}`
 	}

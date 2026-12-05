@@ -17,11 +17,17 @@ export type SortState = {
 	pagination: boolean
 	total: number
 }
-export type CountState = { count: number }
+export type CountState = {
+	count: number
+}
 
 type Range = [ScoreBound, ScoreBound]
 type AnyArgs = Record<string, any>
-type Condition = { def: KVFieldDef; op: string; operand: unknown }
+type Condition = {
+	def: KVFieldDef
+	op: string
+	operand: unknown
+}
 
 const ID_NONE: Where = { id: { exists: false } }
 const ALL: Range = ['-inf', '+inf']
@@ -63,24 +69,33 @@ export const testScore = (
 	const value = stored ?? dflt
 	const target = op === 'in' || op === 'not_in' ? null : score(operand)
 	switch (op) {
-		case 'equals':
+		case 'equals': {
 			return operand === null ? value === null : value !== null && value === target
-		case 'not_equals':
+		}
+		case 'not_equals': {
 			return operand === null ? value !== null : value !== target
-		case 'greater_than':
+		}
+		case 'greater_than': {
 			return value !== null && target !== null && value > target
-		case 'greater_than_equal':
+		}
+		case 'greater_than_equal': {
 			return value !== null && target !== null && value >= target
-		case 'less_than':
+		}
+		case 'less_than': {
 			return value !== null && target !== null && value < target
-		case 'less_than_equal':
+		}
+		case 'less_than_equal': {
 			return value !== null && target !== null && value <= target
-		case 'in':
+		}
+		case 'in': {
 			return list(operand).map(score).includes(value)
-		case 'not_in':
+		}
+		case 'not_in': {
 			return !list(operand).map(score).includes(value)
-		default:
+		}
+		default: {
 			throw unsupported(op)
+		}
 	}
 }
 
@@ -122,7 +137,7 @@ export const ranges = (
 		throw new KVQueryError(`invalid value for "${op}"`)
 	}
 	switch (op) {
-		case 'equals':
+		case 'equals': {
 			return {
 				fail: [
 					['-inf', `(${v}`],
@@ -130,7 +145,8 @@ export const ranges = (
 				],
 				pass: [[v, v]],
 			}
-		case 'not_equals':
+		}
+		case 'not_equals': {
 			return {
 				fail: [[v, v]],
 				pass: [
@@ -138,21 +154,27 @@ export const ranges = (
 					[`(${v}`, '+inf'],
 				],
 			}
-		case 'greater_than':
+		}
+		case 'greater_than': {
 			return { fail: [['-inf', v]], pass: [[`(${v}`, '+inf']] }
-		case 'greater_than_equal':
+		}
+		case 'greater_than_equal': {
 			return { fail: [['-inf', `(${v}`]], pass: [[v, '+inf']] }
-		case 'less_than':
+		}
+		case 'less_than': {
 			return { fail: [[v, '+inf']], pass: [['-inf', `(${v}`]] }
-		case 'less_than_equal':
+		}
+		case 'less_than_equal': {
 			return { fail: [[`(${v}`, '+inf']], pass: [['-inf', v]] }
-		default:
+		}
+		default: {
 			throw unsupported(op)
+		}
 	}
 }
 
 const and = (...parts: (undefined | Where)[]): Where => {
-	const kept = parts.filter((w): w is Where => Boolean(w && Object.keys(w).length))
+	const kept = parts.filter((w): w is Where => Boolean(w && Object.keys(w).length > 0))
 	return kept.length === 0 ? {} : kept.length === 1 ? kept[0]! : { and: kept }
 }
 
@@ -168,8 +190,8 @@ const and = (...parts: (undefined | Where)[]): Where => {
  */
 export class AttachedQuery {
 	constructor(
-		private service: KVService,
-		private slug: string,
+		private readonly service: KVService,
+		private readonly slug: string,
 	) {}
 
 	private get defs() {
@@ -204,7 +226,7 @@ export class AttachedQuery {
 	touches(where: undefined | Where, sort: unknown): boolean {
 		const names = new Set(this.defs.keys())
 		const walk = (w: unknown): boolean =>
-			!!w &&
+			Boolean(w) &&
 			typeof w === 'object' &&
 			Object.entries(w as Record<string, unknown>).some(([k, v]) =>
 				k === 'and' || k === 'or' ? (v as unknown[]).some(walk) : names.has(k.split('.')[0]!),
@@ -221,7 +243,7 @@ export class AttachedQuery {
 		if (def.kind === 'join' || def.kind === 'setHas' || def.kind === 'list') {
 			throw new KVQueryError(`KV field "${def.name}" (${def.kind}) cannot be queried`)
 		}
-		if (rest.length) {
+		if (rest.length > 0) {
 			throw new KVQueryError(`cannot query nested path "${key}"`)
 		}
 		if (def.kind === 'set' && def.expose === 'members') {
@@ -241,14 +263,14 @@ export class AttachedQuery {
 		value: unknown,
 	): Where {
 		const [, ...rest] = key.split('.')
-		if (rest.length && rest[0] !== 'id') {
+		if (rest.length > 0 && rest[0] !== 'id') {
 			throw new KVQueryError(`cannot query through kvRef "${key}" (only its id)`)
 		}
 		const conditions: Record<string, unknown> = {}
 		for (const [op, operand] of Object.entries(value as Record<string, unknown>)) {
 			conditions[op] = normalizeRefOperand(operand)
 		}
-		return { [refStorageName(def.name)]: conditions } as Where
+		return { [refStorageName(def.name)]: conditions }
 	}
 
 	/**
@@ -301,8 +323,8 @@ export class AttachedQuery {
 				conditions.push({ def, op, operand })
 			}
 		}
-		if (!top && conditions.length) {
-			// inside `or`: there is no database-first alternative, the conditions become id constraints
+		if (!top && conditions.length > 0) {
+			// Inside `or`: there is no database-first alternative, the conditions become id constraints
 			const resolved = (await this.resolveConditions(conditions, Infinity)) as Where[]
 			return { conditions: [], where: and(out, ...rest, ...resolved) }
 		}
@@ -317,7 +339,7 @@ export class AttachedQuery {
 		conditions: Condition[],
 		limit: number,
 	): Promise<('large' | Where)[]> {
-		if (!conditions.length) {
+		if (conditions.length === 0) {
 			return []
 		}
 		const specs = conditions.map((c) => {
@@ -325,7 +347,7 @@ export class AttachedQuery {
 			const score = this.scorer(c.def)
 			const missingMatches = testScore(c.op, c.operand, null, dflt, score)
 			const { fail, pass } = ranges(c.op, c.operand, score)
-			// the ids that have to be listed: failing stored ids (NOT IN) or passing stored ids (IN)
+			// The ids that have to be listed: failing stored ids (NOT IN) or passing stored ids (IN)
 			const wanted = missingMatches ? fail : pass
 			const exclude =
 				!missingMatches && c.op === 'not_in'
@@ -335,7 +357,7 @@ export class AttachedQuery {
 						: []
 			return { ...c, exclude, include: wanted === 'all' ? [ALL] : wanted, missingMatches }
 		})
-		// one pipeline: the size of every range (ZCOUNT) and its ids, capped just above the limit
+		// One pipeline: the size of every range (ZCOUNT) and its ids, capped just above the limit
 		// (ZRANGEBYSCORE … LIMIT) so a large condition never transfers its whole id list
 		const cap = Number.isFinite(limit) ? limit + 1 : Math.max(this.maxIds + 1, 1)
 		const cmds: KVCommand[] = specs.flatMap((s) =>
@@ -368,7 +390,7 @@ export class AttachedQuery {
 				}
 			})
 		}
-		// rare: a small result whose ranges were truncated (e.g. "all minus a few") → fetch those fully
+		// Rare: a small result whose ranges were truncated (e.g. "all minus a few") → fetch those fully
 		const refetch: [{ ids: string[] }, KVCommand][] = []
 		specs.forEach((s, i) => {
 			const f = fetched[i]!
@@ -382,7 +404,7 @@ export class AttachedQuery {
 				}
 			})
 		})
-		if (refetch.length) {
+		if (refetch.length > 0) {
 			const more = (await this.service.driver.exec(refetch.map(([, c]) => c))) as string[][]
 			refetch.forEach(([r], i) => (r.ids = more[i] ?? []))
 		}
@@ -397,9 +419,9 @@ export class AttachedQuery {
 			}
 			const ids = [...included]
 			if (s.missingMatches) {
-				return ids.length ? { id: { not_in: this.castIDs(ids) } } : {}
+				return ids.length > 0 ? { id: { not_in: this.castIDs(ids) } } : {}
 			}
-			return ids.length ? { id: { in: this.castIDs(ids) } } : ID_NONE
+			return ids.length > 0 ? { id: { in: this.castIDs(ids) } } : ID_NONE
 		})
 	}
 
@@ -458,7 +480,7 @@ export class AttachedQuery {
 	}
 
 	private dbSort(req: PayloadRequest, sqlSort: string[]): string | string[] {
-		if (sqlSort.length) {
+		if (sqlSort.length > 0) {
 			return sqlSort
 		}
 		const collection = req.payload.collections[this.slug as never] as {
@@ -495,10 +517,10 @@ export class AttachedQuery {
 				`the query matched more than ${this.maxCandidates} documents before KV filtering/sorting (maxSortCandidates); add filters`,
 			)
 		}
-		if (!ids.length) {
+		if (ids.length === 0) {
 			return ids
 		}
-		// scores of every needed field for every candidate, in one pipeline
+		// Scores of every needed field for every candidate, in one pipeline
 		const defs = [
 			...new Set([...args.conditions.map((c) => c.def), ...(args.sort ? [args.sort.def] : [])]),
 		]
@@ -561,18 +583,18 @@ export class AttachedQuery {
 	}): Promise<SortState | undefined> {
 		const { def, desc } = args.sort
 		const dflt = defaultOf(def)
-		// the stored scores that sort before documents without a stored value
+		// The stored scores that sort before documents without a stored value
 		const min: ScoreBound = desc ? (dflt === null ? '-inf' : `(${dflt}`) : '-inf'
 		const max: ScoreBound = desc ? '+inf' : dflt === null ? '+inf' : `(${dflt}`
 		const offset = (args.page - 1) * args.limit
 		const need = offset + args.limit
 		const key = this.indexKey(def)
-		const from = Math.max(0, offset - 1) // one item before the page, to detect boundary ties
+		const from = Math.max(0, offset - 1) // One item before the page, to detect boundary ties
 		const [regionSize, ids] = (await this.service.driver.exec([
 			['zcount', key, min, max],
 			['zrangebyscore', key, min, max, { count: need + 1 - from, offset: from, rev: desc }],
 		])) as [number, string[]]
-		if (regionSize < need || !ids.length) {
+		if (regionSize < need || ids.length === 0) {
 			return undefined
 		}
 		const [raw] = (await this.service.driver.exec([['zmscore', key, ...ids]])) as [unknown[]]
@@ -601,13 +623,13 @@ export class AttachedQuery {
 				collection: this.slug as never,
 				req: args.req,
 				where: {},
-			} as never),
+			}),
 		])
 		const dbOrder = (found.docs as { id: number | string }[]).map((d) => String(d.id))
 		if (dbOrder.length !== pageIds.length) {
 			return undefined
 		}
-		// equal scores inside the page keep the database tie-break order (same as the general path)
+		// Equal scores inside the page keep the database tie-break order (same as the general path)
 		const ordered = dbOrder
 			.map((id, i) => ({ i, id, score: pageScores.get(id)! }))
 			.sort((a, b) =>
@@ -619,7 +641,7 @@ export class AttachedQuery {
 			limit: args.limit,
 			page: args.page,
 			pagination: true,
-			total: (count as { totalDocs: number }).totalDocs,
+			total: count.totalDocs,
 		}
 	}
 
@@ -636,7 +658,7 @@ export class AttachedQuery {
 			throw new KVQueryError('KV fields cannot be used with findDistinct')
 		}
 		const { conditions, where } = await this.split(a.where, true)
-		const sortParts = sort !== undefined ? this.sortSplit(sort) : { rest: [] as string[] }
+		const sortParts = sort === undefined ? { rest: [] as string[] } : this.sortSplit(sort)
 		if (sortParts.kv && operation !== 'read') {
 			throw new KVQueryError('sorting by KV fields is only supported for find')
 		}
@@ -646,13 +668,13 @@ export class AttachedQuery {
 		const small = resolved.filter((r): r is Where => r !== 'large')
 		const next: AnyArgs = { ...a, where: and(where, ...small) }
 		if (sort !== undefined && !sortParts.kv) {
-			next.sort = sortParts.rest.length ? sortParts.rest : undefined
+			next.sort = sortParts.rest.length > 0 ? sortParts.rest : undefined
 		}
-		if (!sortParts.kv && !large.length) {
+		if (!sortParts.kv && large.length === 0) {
 			return next
 		}
 
-		// database-first
+		// Database-first
 		const usePagination = a.pagination !== false && a.limit !== 0
 		const limit = usePagination ? (a.limit ?? 10) : 0
 		const page = usePagination ? Math.max(1, a.page ?? 1) : 1
@@ -670,10 +692,10 @@ export class AttachedQuery {
 		if (
 			operation === 'read' &&
 			sortParts.kv &&
-			!large.length &&
+			large.length === 0 &&
 			usePagination &&
-			!Object.keys(next.where).length &&
-			!Object.keys(base).length
+			Object.keys(next.where).length === 0 &&
+			Object.keys(base).length === 0
 		) {
 			const fast = await this.leaderboard({
 				limit,
@@ -708,12 +730,12 @@ export class AttachedQuery {
 
 	private finish(next: AnyArgs, operation: string, state: SortState): AnyArgs {
 		if (operation === 'count') {
-			// answered without sending the id list: afterOperation patches totalDocs
+			// Answered without sending the id list: afterOperation patches totalDocs
 			next.where = ID_NONE
 			next[SORT_STATE] = { count: state.total } satisfies CountState
 			return next
 		}
-		next.where = state.ids.length ? { id: { in: this.castIDs(state.ids) } } : ID_NONE
+		next.where = state.ids.length > 0 ? { id: { in: this.castIDs(state.ids) } } : ID_NONE
 		if (operation === 'read') {
 			next.sort = undefined
 			next.page = 1
@@ -729,8 +751,8 @@ const normalizeRefOperand = (operand: unknown): unknown => {
 	if (Array.isArray(operand)) {
 		return operand.map(normalizeRefOperand)
 	}
-	if (operand && typeof operand === 'object' && 'id' in (operand as object)) {
-		return String((operand as { id: unknown }).id)
+	if (operand && typeof operand === 'object' && 'id' in operand) {
+		return String(operand.id)
 	}
 	if (typeof operand === 'number') {
 		return String(operand)

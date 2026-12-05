@@ -16,7 +16,7 @@ export const payloadKVAdapter = (
 	const adapter: KVAdapter = {
 		async clear() {
 			const all = await driver.keys(keys.builtinPrefix())
-			if (all.length) {
+			if (all.length > 0) {
 				await driver.exec([['del', ...all]])
 			}
 		},
@@ -39,5 +39,5 @@ export const payloadKVAdapter = (
 			await driver.exec([['set', keys.builtin(key), encodeValue(value)]])
 		},
 	}
-	return { init: () => adapter } as KVAdapterResult
+	return { init: () => adapter }
 }

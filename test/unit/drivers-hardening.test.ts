@@ -32,9 +32,9 @@ const recordingBinding = () => {
 describe('guarded writes (engine)', () => {
 	test('writes run only when every guard holds, and report the failed guards', async () => {
 		const d = memoryDriver()
-		// key must not exist: passes, writes
-		expect(
-			await d.exec([
+		// Key must not exist: passes, writes
+		await expect(
+			d.exec([
 				[
 					'guarded',
 					[{ key: 'doc:1', type: 'equals', value: null }],
@@ -44,20 +44,20 @@ describe('guarded writes (engine)', () => {
 					],
 				],
 			]),
-		).toEqual([[]])
-		// stale expectation: nothing is written
-		expect(
-			await d.exec([
+		).resolves.toEqual([[]])
+		// Stale expectation: nothing is written
+		await expect(
+			d.exec([
 				['guarded', [{ key: 'doc:1', type: 'equals', value: 'v0' }], [['set', 'doc:1', 'v2']]],
 			]),
-		).toEqual([[0]])
-		expect(await d.exec([['get', 'doc:1']])).toEqual(['v1'])
-		// current value: passes
-		expect(
-			await d.exec([
+		).resolves.toEqual([[0]])
+		await expect(d.exec([['get', 'doc:1']])).resolves.toEqual(['v1'])
+		// Current value: passes
+		await expect(
+			d.exec([
 				['guarded', [{ key: 'doc:1', type: 'equals', value: 'v1' }], [['set', 'doc:1', 'v2']]],
 			]),
-		).toEqual([[]])
+		).resolves.toEqual([[]])
 	})
 
 	test('unique guards ignore the document itself and members whose document is gone', async () => {
@@ -72,19 +72,19 @@ describe('guarded writes (engine)', () => {
 			key: 'e:code:A',
 			type: 'unique' as const,
 		})
-		expect(await d.exec([['guarded', [unique('1')], []]])).toEqual([[]]) // itself + a stale entry
-		expect(await d.exec([['guarded', [unique('2')], []]])).toEqual([[0]]) // taken by doc 1
+		await expect(d.exec([['guarded', [unique('1')], []]])).resolves.toEqual([[]]) // Itself + a stale entry
+		await expect(d.exec([['guarded', [unique('2')], []]])).resolves.toEqual([[0]]) // Taken by doc 1
 		await d.exec([['zadd', 'z:seq', 7, '1']])
-		expect(
-			await d.exec([
+		await expect(
+			d.exec([
 				['guarded', [{ docPrefix: 'doc:', id: '2', key: 'z:seq', score: 7, type: 'unique' }], []],
 			]),
-		).toEqual([[0]])
-		expect(
-			await d.exec([
+		).resolves.toEqual([[0]])
+		await expect(
+			d.exec([
 				['guarded', [{ docPrefix: 'doc:', id: '2', key: 'z:seq', score: 8, type: 'unique' }], []],
 			]),
-		).toEqual([[]])
+		).resolves.toEqual([[]])
 	})
 })
 
@@ -132,7 +132,7 @@ describe('upstash driver', () => {
 	test('retries a failed request when the batch is safe to repeat', async () => {
 		let calls = 0
 		const d = upstashDriver({
-			fetch: (async () => {
+			fetch: async () => {
 				calls++
 				if (calls === 1) {
 					throw new TypeError('fetch failed')
@@ -141,11 +141,11 @@ describe('upstash driver', () => {
 					return new Response('busy', { status: 503 })
 				}
 				return ok(['v'])
-			}) as typeof fetch,
+			},
 			token: 't',
 			url: 'http://upstash.test',
 		})
-		expect(await d.exec([['get', 'k']])).toEqual(['v'])
+		await expect(d.exec([['get', 'k']])).resolves.toEqual(['v'])
 		expect(calls).toBe(3)
 	})
 
@@ -157,10 +157,10 @@ describe('upstash driver', () => {
 		] as const) {
 			let calls = 0
 			const d = upstashDriver({
-				fetch: (async () => {
+				fetch: async () => {
 					calls++
 					throw new TypeError('fetch failed')
-				}) as typeof fetch,
+				},
 				token: 't',
 				url: 'http://upstash.test',
 			})
@@ -171,9 +171,11 @@ describe('upstash driver', () => {
 
 	test('aborts a request that takes longer than `timeout`', async () => {
 		const d = upstashDriver({
-			fetch: ((_url: string, init?: RequestInit) =>
+			fetch: (async (_url: string, init?: RequestInit) =>
 				new Promise((_resolve, reject) => {
-					init?.signal?.addEventListener('abort', () => reject(init.signal!.reason))
+					init?.signal?.addEventListener('abort', () => {
+						reject(init.signal!.reason)
+					})
 				})) as typeof fetch,
 			retries: 0,
 			timeout: 50,
@@ -193,15 +195,15 @@ describe('upstash driver', () => {
 			token: 't',
 			url: 'http://upstash.test',
 		})
-		expect(
-			await d.exec([
+		await expect(
+			d.exec([
 				[
 					'guarded',
 					[{ docPrefix: 'd:', id: '1', key: 'z', score: 0.1, type: 'unique' }],
 					[['zadd', 'z', 0.30000000000000004, '1']],
 				],
 			]),
-		).toEqual([[]])
+		).resolves.toEqual([[]])
 		const [[op, , numKeys, guards, commands]] = body as [[string, string, number, string, string]]
 		expect(op).toBe('EVAL')
 		expect(numKeys).toBe(0)

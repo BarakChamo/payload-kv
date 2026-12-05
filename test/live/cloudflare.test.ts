@@ -27,30 +27,30 @@ describe.skipIf(!accountId || !apiToken || !namespaceId)(
 		})
 		const p = `live${Date.now().toString(36)}`
 
-		test('commands, scripts, TTL and key listing', (ctx) =>
+		test('commands, scripts, TTL and key listing', async (ctx) =>
 			skipOnQuota(ctx, async () => {
 				try {
-					expect(
-						await d.exec([
+					await expect(
+						d.exec([
 							['set', `${p}:a`, 'x'],
 							['incrby', `${p}:n`, 4],
 							['sadd', `${p}:s`, 'u1', 'u2'],
 							['zadd', `${p}:z`, 3, 'm'],
 						]),
-					).toEqual(['OK', 4, 2, 1])
-					expect(
-						await d.exec([
+					).resolves.toEqual(['OK', 4, 2, 1])
+					await expect(
+						d.exec([
 							['get', `${p}:a`],
 							['scard', `${p}:s`],
 							['zscore', `${p}:z`, 'm'],
 						]),
-					).toEqual(['x', 2, 3])
-					expect(
-						await d.exec([['script', 'incr', [`${p}:c`, `${p}:idx`, ''], ['doc', 7, 0, 0, 5]]]),
-					).toEqual(['5'])
-					expect(
-						await d.exec([['script', 'set_member', [`${p}:s`, '', ''], ['doc', 'u1', 'toggle']]]),
-					).toEqual([[1, 0]])
+					).resolves.toEqual(['x', 2, 3])
+					await expect(
+						d.exec([['script', 'incr', [`${p}:c`, `${p}:idx`, ''], ['doc', 7, 0, 0, 5]]]),
+					).resolves.toEqual(['5'])
+					await expect(
+						d.exec([['script', 'set_member', [`${p}:s`, '', ''], ['doc', 'u1', 'toggle']]]),
+					).resolves.toEqual([[1, 0]])
 					await d.exec([['set', `${p}:ttl`, 'v', { ex: 3600 }]])
 					const [pttl] = (await d.exec([['pttl', `${p}:ttl`]])) as [number]
 					expect(pttl).toBeGreaterThan(3_500_000)
@@ -65,13 +65,13 @@ describe.skipIf(!accountId || !apiToken || !namespaceId)(
 					expect(keys.length).toBeGreaterThanOrEqual(6)
 				} finally {
 					const keys = await d.keys(`${p}:`).catch(() => [])
-					if (keys.length) {
-						await d.exec([['del', ...keys]]).catch(() => undefined)
+					if (keys.length > 0) {
+						await d.exec([['del', ...keys]]).catch(() => {})
 					}
 				}
 			}))
 
-		test('bulk reads, writes and deletes (past the 100-key read limit)', (ctx) =>
+		test('bulk reads, writes and deletes (past the 100-key read limit)', async (ctx) =>
 			skipOnQuota(ctx, async () => {
 				const ns = withKVRetries(
 					cloudflareKVRestNamespace({
@@ -85,7 +85,7 @@ describe.skipIf(!accountId || !apiToken || !namespaceId)(
 					await ns.putMany(
 						keys.map((key, i) => ({ expirationTtl: i % 2 ? 300 : undefined, key, value: `v${i}` })),
 					)
-					// a new key is usually readable within about a second; allow for edge caching
+					// A new key is usually readable within about a second; allow for edge caching
 					let values: (null | string)[] = []
 					for (let i = 0; i < 20; i++) {
 						values = await ns.getMany([...keys, `${p}:bulk:missing`])
@@ -100,7 +100,7 @@ describe.skipIf(!accountId || !apiToken || !namespaceId)(
 				}
 			}))
 
-		test('a batch through the driver: one bulk read, one bulk write', (ctx) =>
+		test('a batch through the driver: one bulk read, one bulk write', async (ctx) =>
 			skipOnQuota(ctx, async () => {
 				const requests: string[] = []
 				const counting = (async (url: string, init?: RequestInit) => {
@@ -121,30 +121,30 @@ describe.skipIf(!accountId || !apiToken || !namespaceId)(
 				})
 				const k = (s: string) => `${p}:batch:${s}`
 				try {
-					expect(
-						await driver.exec([
+					await expect(
+						driver.exec([
 							['sadd', k('s'), 'a', 'b'],
 							['zadd', k('z'), 2, 'm'],
 							['incrby', k('n'), 3],
 							['set', k('t'), 'v', { ex: 120 }],
 							['get', k('none')],
 						]),
-					).toEqual([2, 1, 3, 'OK', null])
+					).resolves.toEqual([2, 1, 3, 'OK', null])
 					expect(requests).toEqual(['POST /bulk/get', 'PUT /bulk'])
-					// read-your-writes serves these locally; the result proves the bulk write's values round-trip
-					expect(
-						await driver.exec([
+					// Read-your-writes serves these locally; the result proves the bulk write's values round-trip
+					await expect(
+						driver.exec([
 							['smembers', k('s')],
 							['zscore', k('z'), 'm'],
 							['get', k('n')],
 							['get', k('t')],
 						]),
-					).toEqual([['a', 'b'], 2, '3', 'v'])
+					).resolves.toEqual([['a', 'b'], 2, '3', 'v'])
 					requests.length = 0
 					await driver.exec([['del', k('s'), k('z'), k('n'), k('t')]])
 					expect(requests).toEqual(['POST /bulk/delete'])
 				} finally {
-					await driver.exec([['del', k('s'), k('z'), k('n'), k('t')]]).catch(() => undefined)
+					await driver.exec([['del', k('s'), k('z'), k('n'), k('t')]]).catch(() => {})
 				}
 			}))
 	},

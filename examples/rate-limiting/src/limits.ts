@@ -79,7 +79,7 @@ export const createLimits = (limiter: RateLimiter) => {
 		}
 
 		// Rejected. Writes below run without `req`, outside the operation's transaction, which the
-		// error is about to roll back.
+		// Error is about to roll back.
 		const violations = await limiter.hit(RULES.violations, client)
 		if (!violations.allowed && !violations.blockedUntil) {
 			await req.payload.create({
@@ -93,7 +93,7 @@ export const createLimits = (limiter: RateLimiter) => {
 			})
 		}
 		if (req.user && req.user.collection === 'users') {
-			// per-account tally for admins: sortable "who hits the limits most"
+			// Per-account tally for admins: sortable "who hits the limits most"
 			await getKV(req.payload).incr({
 				collection: 'users',
 				field: 'rateLimited',

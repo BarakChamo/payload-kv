@@ -16,7 +16,7 @@ const PASSWORD = 'correct horse battery staple'
 
 let payload: Payload
 let cleanupDB: () => Promise<void>
-// aligned to the start of a minute and of a 15-minute window, so window maths is easy to follow
+// Aligned to the start of a minute and of a 15-minute window, so window maths is easy to follow
 let clock = Date.parse('2026-01-01T12:00:00Z')
 
 const advance = (ms: number) => {
@@ -24,7 +24,11 @@ const advance = (ms: number) => {
 	vi.setSystemTime(clock)
 }
 
-type Call = { body?: object; ip?: string; token?: string }
+type Call = {
+	body?: object
+	ip?: string
+	token?: string
+}
 
 const api = async (
 	method: string,
@@ -82,11 +86,14 @@ describe('the sliding-window limiter', () => {
 			const limiter = createRateLimiter(memoryDriver())
 			const rule = { limit: 10, name: 'unit', windowSeconds: 60 }
 			for (let i = 0; i < 10; i++) {
-				expect(await limiter.hit(rule, 'c')).toMatchObject({ allowed: true, remaining: 9 - i })
+				await expect(limiter.hit(rule, 'c')).resolves.toMatchObject({
+					allowed: true,
+					remaining: 9 - i,
+				})
 			}
 			// 11th: over the limit. In the next window this window's 11 count at a shrinking weight:
 			// 11 × (1 − e/60) + 1 ≤ 10 once e ≥ 10.9 s, so retry after 60 + 10.9 s
-			expect(await limiter.hit(rule, 'c')).toMatchObject({
+			await expect(limiter.hit(rule, 'c')).resolves.toMatchObject({
 				allowed: false,
 				remaining: 0,
 				retryAfter: 71,
@@ -95,16 +102,16 @@ describe('the sliding-window limiter', () => {
 			vi.setSystemTime(Date.parse('2026-01-01T12:01:05Z')) // 11 × 55/60 + 1 = 11.08
 			expect((await limiter.hit(rule, 'c')).allowed).toBe(false)
 			vi.setSystemTime(Date.parse('2026-01-01T12:01:20Z')) // 11 × 40/60 + 2 = 9.33
-			expect(await limiter.hit(rule, 'c')).toMatchObject({ allowed: true, remaining: 0 })
+			await expect(limiter.hit(rule, 'c')).resolves.toMatchObject({ allowed: true, remaining: 0 })
 
-			// other clients and rules have their own counters
+			// Other clients and rules have their own counters
 			expect((await limiter.hit(rule, 'other')).remaining).toBe(9)
 			expect((await limiter.hit({ ...rule, name: 'unit-2' }, 'c')).remaining).toBe(9)
 
-			// blocks apply to every rule until they end
+			// Blocks apply to every rule until they end
 			const until = Date.now() + 5 * MINUTE
 			await limiter.block('c', until)
-			expect(await limiter.hit({ ...rule, name: 'unit-3' }, 'c')).toMatchObject({
+			await expect(limiter.hit({ ...rule, name: 'unit-3' }, 'c')).resolves.toMatchObject({
 				allowed: false,
 				blockedUntil: until,
 				retryAfter: 300,
@@ -118,10 +125,10 @@ describe('the sliding-window limiter', () => {
 
 	test('refuses drivers that cannot count atomically', () => {
 		const namespace = {
-			delete: async () => undefined,
+			delete: async () => {},
 			get: async () => null,
 			list: async () => ({ keys: [], list_complete: true }),
-			put: async () => undefined,
+			put: async () => {},
 		}
 		expect(() => createRateLimiter(cloudflareKVDriver({ binding: namespace }))).toThrow(/atomic/)
 	})
@@ -150,8 +157,10 @@ describe('example: rate limiting a Payload app', () => {
 		})
 	})
 
-	// every test starts with fresh windows and no blocks
-	afterEach(() => advance(2 * BLOCK_SECONDS * SECOND))
+	// Every test starts with fresh windows and no blocks
+	afterEach(() => {
+		advance(2 * BLOCK_SECONDS * SECOND)
+	})
 
 	afterAll(async () => {
 		vi.useRealTimers()
@@ -163,7 +172,7 @@ describe('example: rate limiting a Payload app', () => {
 
 	test('sign-in attempts are limited per IP across accounts, even with the right password', async () => {
 		const user = await newUser()
-		// credential stuffing: one IP tries many accounts (Payload's own lockout is per account)
+		// Credential stuffing: one IP tries many accounts (Payload's own lockout is per account)
 		for (let i = 0; i < RULES.login.limit; i++) {
 			const res = await api('POST', '/users/login', {
 				body: { email: `victim${i}@example.com`, password: 'guess' },
@@ -179,7 +188,7 @@ describe('example: rate limiting a Payload app', () => {
 		expect(limitData(limited.body)).toMatchObject({ rule: 'login' })
 		expect(limitData(limited.body).retryAfter).toBeGreaterThan(0)
 
-		// another IP is unaffected
+		// Another IP is unaffected
 		expect(
 			(
 				await api('POST', '/users/login', {
@@ -188,7 +197,7 @@ describe('example: rate limiting a Payload app', () => {
 				})
 			).status,
 		).toBe(200)
-		// and the window slides: two windows later the IP can sign in again
+		// And the window slides: two windows later the IP can sign in again
 		advance(2 * RULES.login.windowSeconds * SECOND)
 		expect(
 			(
@@ -216,7 +225,7 @@ describe('example: rate limiting a Payload app', () => {
 		expect(limited.status).toBe(429)
 		expect(limitData(limited.body)).toMatchObject({ rule: 'comment' })
 
-		// per user, not per IP: the same user from another network is still limited
+		// Per user, not per IP: the same user from another network is still limited
 		expect(
 			(
 				await api('POST', '/comments', {
@@ -226,7 +235,7 @@ describe('example: rate limiting a Payload app', () => {
 				})
 			).status,
 		).toBe(429)
-		// nothing was written
+		// Nothing was written
 		expect(
 			(
 				await payload.count({
@@ -236,7 +245,7 @@ describe('example: rate limiting a Payload app', () => {
 			).totalDocs,
 		).toBe(RULES.comment.limit)
 
-		// the per-user tally lives in KV and sorts like a normal field
+		// The per-user tally lives in KV and sorts like a normal field
 		const top = await payload.find({
 			collection: 'users',
 			overrideAccess: true,
@@ -245,7 +254,7 @@ describe('example: rate limiting a Payload app', () => {
 		})
 		expect(top.docs[0]).toMatchObject({ email: user.email, rateLimited: 2 })
 
-		// your own server code (Local API) is not limited
+		// Your own server code (Local API) is not limited
 		for (let i = 0; i < 10; i++) {
 			await payload.create({
 				collection: 'comments' as never,
@@ -271,7 +280,7 @@ describe('example: rate limiting a Payload app', () => {
 				},
 				method: 'POST',
 			})
-			const res = await GRAPHQL_POST(Promise.resolve(payload.config))(request as never)
+			const res = await GRAPHQL_POST(Promise.resolve(payload.config))(request)
 			return (await res.json()) as { data?: any; errors?: { message: string }[] }
 		}
 		for (let i = 0; i < RULES.comment.limit; i++) {
@@ -299,7 +308,7 @@ describe('example: rate limiting a Payload app', () => {
 		const admin = await newUser('admin')
 		const adminToken = await signIn(admin.email, '192.0.2.200')
 		const ip = '192.0.2.30'
-		// use up the search limit, then keep going: every rejection counts as a violation
+		// Use up the search limit, then keep going: every rejection counts as a violation
 		for (let i = 0; i < RULES.search.limit + RULES.violations.limit + 1; i++) {
 			await api('GET', '/search?q=x', { ip })
 		}
@@ -308,22 +317,22 @@ describe('example: rate limiting a Payload app', () => {
 		expect(blocked.body.data.blockedUntil).toBeTruthy()
 		expect(Number(blocked.headers.get('retry-after'))).toBeGreaterThan(BLOCK_SECONDS - 60)
 
-		// blocked from every rule, including sign-in
+		// Blocked from every rule, including sign-in
 		const user = await newUser()
 		expect(
 			(await api('POST', '/users/login', { body: { email: user.email, password: PASSWORD }, ip }))
 				.status,
 		).toBe(429)
 
-		// admins see the block in the admin panel / REST
+		// Admins see the block in the admin panel / REST
 		const blocks = await api('GET', '/rate-limit-blocks', { token: adminToken })
 		expect(blocks.body.docs).toEqual([expect.objectContaining({ client: `ip:${ip}` })])
-		// members don't
+		// Members don't
 		expect(
 			(await api('GET', '/rate-limit-blocks', { token: await signIn(user.email) })).status,
 		).toBe(403)
 
-		// deleting the block lifts it right away (the search window itself has slid past by then)
+		// Deleting the block lifts it right away (the search window itself has slid past by then)
 		advance(3 * MINUTE)
 		expect(
 			(await api('DELETE', `/rate-limit-blocks/${blocks.body.docs[0].id}`, { token: adminToken }))
@@ -340,7 +349,7 @@ describe('example: rate limiting a Payload app', () => {
 		expect((await api('GET', '/search?q=x', { ip })).body.data.blockedUntil).toBeTruthy()
 		advance(BLOCK_SECONDS * SECOND + MINUTE)
 		expect((await api('GET', '/search?q=x', { ip })).status).toBe(200)
-		// the block document expired with it
+		// The block document expired with it
 		expect(
 			(await payload.count({ collection: 'rate-limit-blocks' as never, overrideAccess: true }))
 				.totalDocs,

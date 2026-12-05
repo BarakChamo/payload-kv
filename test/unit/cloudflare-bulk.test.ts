@@ -10,8 +10,14 @@ import {
 } from '../../src/drivers/cloudflare.js'
 import { workersKVNamespace } from '../helpers/workersKV.js'
 
-type Stored = { expirationTtl?: number; value: string }
-type Call = { body?: unknown; route: string }
+type Stored = {
+	expirationTtl?: number
+	value: string
+}
+type Call = {
+	body?: unknown
+	route: string
+}
 
 /**
  * @description A fake Cloudflare KV REST API over a Map, with the documented bulk endpoints and limits
@@ -38,7 +44,7 @@ const restAPI = (options: { reject?: (key: string, attempt: number) => boolean }
 			if (keys.length > 100) {
 				return json(
 					{
-						errors: [{ code: 10029, message: 'You can request a maximum of 100 keys' }],
+						errors: [{ code: 10_029, message: 'You can request a maximum of 100 keys' }],
 						result: null,
 						success: false,
 					},
@@ -58,7 +64,7 @@ const restAPI = (options: { reject?: (key: string, attempt: number) => boolean }
 				entries.some((e) => e.expiration_ttl !== undefined && e.expiration_ttl < 60)
 			) {
 				return json(
-					{ errors: [{ code: 10034, message: 'invalid bulk write' }], success: false },
+					{ errors: [{ code: 10_034, message: 'invalid bulk write' }], success: false },
 					400,
 				)
 			}
@@ -172,7 +178,7 @@ describe('REST bulk calls', () => {
 		const ns = withKVRetries(cloudflareKVRestNamespace({ ...opts, fetch: api.fetch }), opts)
 		const keys = Array.from({ length: 250 }, (_, i) => `k${i}`)
 		await ns.putMany(keys.map((key) => ({ key, value: key })))
-		expect(await ns.getMany(keys)).toEqual(keys)
+		await expect(ns.getMany(keys)).resolves.toEqual(keys)
 		expect(
 			api.calls
 				.filter((c) => c.route === 'bulk get')
@@ -196,7 +202,9 @@ describe('REST bulk calls', () => {
 		await ns.putMany(Array.from({ length: 6 }, (_, i) => ({ key: `big${i}`, value: big })))
 		const sizes = api.calls.map((c) => JSON.stringify(c.body).length)
 		expect(sizes.length).toBeGreaterThan(1)
-		sizes.forEach((size) => expect(size).toBeLessThan(100 * 1024 * 1024))
+		sizes.forEach((size) => {
+			expect(size).toBeLessThan(100 * 1024 * 1024)
+		})
 		expect(api.data.size).toBe(6)
 	})
 
@@ -222,10 +230,10 @@ describe('REST bulk calls', () => {
 			retries: 2,
 			retryDelayMs: 1,
 		})
-		const error = await ns.deleteMany(['fine', 'stuck']).catch((e: unknown) => e)
+		const error = await ns.deleteMany(['fine', 'stuck']).catch((error_: unknown) => error_)
 		expect(error).toBeInstanceOf(CloudflareKVError)
 		expect((error as CloudflareKVError).message).toMatch(/bulk delete failed for 1 key\(s\): stuck/)
-		expect(api.calls).toHaveLength(3) // first try + 2 retries
+		expect(api.calls).toHaveLength(3) // First try + 2 retries
 	})
 
 	test('a rate-limited bulk request is retried as a whole', async () => {
@@ -233,16 +241,16 @@ describe('REST bulk calls', () => {
 		const ns = withKVRetries(
 			cloudflareKVRestNamespace({
 				...opts,
-				fetch: (async () =>
+				fetch: async () =>
 					++calls === 1
 						? new Response('slow down', { status: 429 })
 						: new Response(
 								JSON.stringify({ result: { values: { a: '1', b: null } }, success: true }),
-							)) as typeof fetch,
+							),
 			}),
 			opts,
 		)
-		expect(await ns.getMany(['a', 'b'])).toEqual(['1', null])
+		await expect(ns.getMany(['a', 'b'])).resolves.toEqual(['1', null])
 		expect(calls).toBe(2)
 	})
 
@@ -251,13 +259,13 @@ describe('REST bulk calls', () => {
 		const ns = withKVRetries(
 			cloudflareKVRestNamespace({
 				...opts,
-				fetch: (async () => {
+				fetch: async () => {
 					calls++
 					return new Response(
 						'{"errors":[{"code":10034,"message":"Expiration TTL must be at least 60."}]}',
 						{ status: 400 },
 					)
-				}) as typeof fetch,
+				},
 			}),
 			opts,
 		)
@@ -277,13 +285,13 @@ describe('REST bulk calls', () => {
 		await d.exec([['del', 'gone']])
 		api.data.set('a', { value: JSON.stringify({ t: 'str', v: 'stale edge copy' }) })
 		api.calls.length = 0
-		expect(
-			await d.exec([
+		await expect(
+			d.exec([
 				['get', 'a'],
 				['get', 'gone'],
 				['get', 'other'],
 			]),
-		).toEqual(['1', null, null])
+		).resolves.toEqual(['1', null, null])
 		expect(api.calls).toEqual([{ body: { keys: ['other'], type: 'text' }, route: 'bulk get' }])
 	})
 
@@ -298,7 +306,7 @@ describe('REST bulk calls', () => {
 			]),
 		).rejects.toThrow(/bulk delete failed/)
 		api.data.set('new', { value: JSON.stringify({ t: 'str', v: 'stale edge copy' }) })
-		expect(await d.exec([['get', 'new']])).toEqual(['v'])
+		await expect(d.exec([['get', 'new']])).resolves.toEqual(['v'])
 	})
 
 	test('key listing reads the listed keys in bulk and drops expired ones', async () => {
@@ -313,7 +321,7 @@ describe('REST bulk calls', () => {
 		t += 10_000
 		const before = ns.requests
 		expect((await d.keys('p:')).sort()).toEqual(['p:live', 'p:other'])
-		expect(ns.requests - before).toBe(3) // list, one multi-key get, delete of the expired key
+		expect(ns.requests - before).toBe(3) // List, one multi-key get, delete of the expired key
 	})
 })
 
@@ -331,24 +339,24 @@ describe('Workers binding', () => {
 		const data = new Map([['a', '1']])
 		const seen: unknown[] = []
 		const old: KVNamespaceLike = {
-			delete: async () => undefined,
-			// an older runtime: the array is taken as one (missing) key
+			delete: async () => {},
+			// An older runtime: the array is taken as one (missing) key
 			get: async (key) => {
 				seen.push(key)
 				return typeof key === 'string' ? (data.get(key) ?? null) : null
 			},
 			list: async () => ({ keys: [], list_complete: true }),
-			put: async () => undefined,
+			put: async () => {},
 		}
 		const ns = bindingWithBulkGet(old)
-		expect(await ns.getMany(['a', 'b'])).toEqual(['1', null])
-		expect(await ns.getMany(['a'])).toEqual(['1'])
+		await expect(ns.getMany(['a', 'b'])).resolves.toEqual(['1', null])
+		await expect(ns.getMany(['a'])).resolves.toEqual(['1'])
 		expect(seen).toEqual([['a', 'b'], 'a', 'b', 'a'])
 	})
 
 	test('a binding that throws a TypeError for arrays falls back too', async () => {
 		const ns = bindingWithBulkGet({
-			delete: async () => undefined,
+			delete: async () => {},
 			get: async (key) => {
 				if (typeof key !== 'string') {
 					throw new TypeError('key must be a string')
@@ -356,16 +364,16 @@ describe('Workers binding', () => {
 				return 'v'
 			},
 			list: async () => ({ keys: [], list_complete: true }),
-			put: async () => undefined,
+			put: async () => {},
 		})
-		expect(await ns.getMany(['a', 'b'])).toEqual(['v', 'v'])
+		await expect(ns.getMany(['a', 'b'])).resolves.toEqual(['v', 'v'])
 	})
 
 	test('a rate-limited multi-key get is retried', async () => {
 		let calls = 0
 		const ns = withKVRetries(
 			bindingWithBulkGet({
-				delete: async () => undefined,
+				delete: async () => {},
 				get: (async (key: string | string[]) => {
 					if (++calls === 1) {
 						throw new Error('KV GET_BULK failed: 429 Too Many Requests')
@@ -373,11 +381,11 @@ describe('Workers binding', () => {
 					return new Map((key as string[]).map((k) => [k, 'v']))
 				}) as never,
 				list: async () => ({ keys: [], list_complete: true }),
-				put: async () => undefined,
+				put: async () => {},
 			}),
 			{ retryDelayMs: 1 },
 		)
-		expect(await ns.getMany(['a', 'b'])).toEqual(['v', 'v'])
+		await expect(ns.getMany(['a', 'b'])).resolves.toEqual(['v', 'v'])
 		expect(calls).toBe(2)
 	})
 })

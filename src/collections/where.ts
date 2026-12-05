@@ -30,7 +30,10 @@ const OPERATORS = new Set([
 	'not_like',
 ])
 
-export type FieldInfo = { hasMany: boolean; type: string }
+export type FieldInfo = {
+	hasMany: boolean
+	type: string
+}
 
 const BUILTIN: Record<string, FieldInfo> = {
 	createdAt: { type: 'date', hasMany: false },
@@ -104,7 +107,7 @@ export const valuesAt = (doc: unknown, path: string): unknown[] => {
 		}
 		current = next
 	}
-	return current.flatMap((v) => (Array.isArray(v) ? (v.length ? v : [undefined]) : [v]))
+	return current.flatMap((v) => (Array.isArray(v) ? (v.length > 0 ? v : [undefined]) : [v]))
 }
 
 /** @description Normalizes stored relationship values to a comparable scalar. */
@@ -130,12 +133,13 @@ export const coerce = (value: unknown, type: string): unknown => {
 		return normalized && typeof normalized === 'object' ? normalized : coerce(normalized, type)
 	}
 	switch (type) {
-		case 'checkbox':
+		case 'checkbox': {
 			return value === true || value === 'true'
 				? true
 				: value === false || value === 'false'
 					? false
 					: Boolean(value)
+		}
 		case 'date': {
 			const ms =
 				value instanceof Date
@@ -150,10 +154,12 @@ export const coerce = (value: unknown, type: string): unknown => {
 			return Number.isNaN(n) ? null : n
 		}
 		case 'relationship':
-		case 'upload':
+		case 'upload': {
 			return String(value)
-		default:
+		}
+		default: {
 			return typeof value === 'string' ? value : String(value)
+		}
 	}
 }
 
@@ -255,8 +261,9 @@ const matchOperator = (raw: unknown[], op: string, operand: unknown, info: Field
 			})
 			return op === 'like' ? hit : !hit
 		}
-		default:
+		default: {
 			throw new KVQueryError(`operator "${op}" is not supported on KV collections`)
+		}
 	}
 }
 
@@ -280,7 +287,7 @@ export const matchesWhere = (
 		}
 		if (key === 'or') {
 			const list = condition as Where[]
-			if (list.length && !list.some((w) => matchesWhere(doc, w, fields))) {
+			if (list.length > 0 && !list.some((w) => matchesWhere(doc, w, fields))) {
 				return false
 			}
 			continue
@@ -310,7 +317,7 @@ export const parseSort = (sort: unknown): { desc: boolean; path: string }[] => {
 
 export const sortDocs = (docs: Doc[], sort: unknown, fields: FlattenedField[]): Doc[] => {
 	const keys = parseSort(sort)
-	if (!keys.length) {
+	if (keys.length === 0) {
 		keys.push({ desc: true, path: 'createdAt' })
 	}
 	const infos = keys.map((k) => resolveFieldInfo(fields, k.path))

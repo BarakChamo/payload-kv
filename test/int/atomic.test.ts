@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 import { getKV } from '../../src/index.js'
-import { setupTestPayload, type TestContext } from '../helpers/payload.js'
+import { setupTestPayload } from '../helpers/payload.js'
+import type { TestContext } from '../helpers/payload.js'
 
 let t: TestContext
 const O = { overrideAccess: true } as const
@@ -9,26 +10,29 @@ const O = { overrideAccess: true } as const
 beforeAll(async () => {
 	t = await setupTestPayload()
 })
+
 afterAll(async () => {
 	await t?.cleanup()
 })
 
-const createPost = (data: Record<string, unknown> = {}) =>
-	t.payload.create({ collection: 'posts', data: { title: 'Post', ...data } as never, ...O })
+const createPost = async (data: Record<string, unknown> = {}) =>
+	t.payload.create({ collection: 'posts', data: { title: 'Post', ...data }, ...O })
 
 describe('Local API', () => {
 	test('incr is atomic under concurrency', async () => {
 		const post = await createPost()
 		const kv = getKV(t.payload)
 		await Promise.all(
-			Array.from({ length: 50 }, () =>
+			Array.from({ length: 50 }, async () =>
 				kv.incr({ collection: 'posts', field: 'views', id: post.id, ...O }),
 			),
 		)
-		expect(await kv.get({ collection: 'posts', field: 'views', id: post.id, ...O })).toBe(50)
-		expect(await kv.incr({ by: -10, collection: 'posts', field: 'views', id: post.id, ...O })).toBe(
-			40,
+		await expect(kv.get({ collection: 'posts', field: 'views', id: post.id, ...O })).resolves.toBe(
+			50,
 		)
+		await expect(
+			kv.incr({ by: -10, collection: 'posts', field: 'views', id: post.id, ...O }),
+		).resolves.toBe(40)
 		await expect(
 			kv.incr({ by: 1.5, collection: 'posts', field: 'views', id: post.id, ...O }),
 		).rejects.toThrow(/integer/)
@@ -37,12 +41,12 @@ describe('Local API', () => {
 	test('set / clear on counters and values', async () => {
 		const post = await createPost()
 		const kv = getKV(t.payload)
-		expect(
-			await kv.set({ collection: 'posts', field: 'views', id: post.id, value: 100, ...O }),
-		).toBe(100)
-		expect(
-			await kv.set({ collection: 'posts', field: 'score', id: post.id, value: 3.5, ...O }),
-		).toBe(3.5)
+		await expect(
+			kv.set({ collection: 'posts', field: 'views', id: post.id, value: 100, ...O }),
+		).resolves.toBe(100)
+		await expect(
+			kv.set({ collection: 'posts', field: 'score', id: post.id, value: 3.5, ...O }),
+		).resolves.toBe(3.5)
 		await kv.clear({ collection: 'posts', field: 'views', id: post.id, ...O })
 		const found = await t.payload.findByID({ collection: 'posts', id: post.id, ...O })
 		expect(found).toMatchObject({ score: 3.5, views: 0 })
@@ -68,7 +72,7 @@ describe('Local API', () => {
 			id: expect.any(String),
 			createdAt: expect.any(String),
 		})
-		// max: 50 → oldest trimmed; readLimit: 3 → document shows the newest 3
+		// Max: 50 → oldest trimmed; readLimit: 3 → document shows the newest 3
 		const found = await t.payload.findByID({ collection: 'posts', id: post.id, ...O })
 		expect((found.comments as { body: string }[]).map((c) => c.body)).toEqual(['c54', 'c53', 'c52'])
 		const page = await kv.list({
@@ -83,15 +87,15 @@ describe('Local API', () => {
 		expect(page.items).toHaveLength(5)
 		expect(page.hasMore).toBe(false)
 		expect((page.items.at(-1) as { body: string }).body).toBe('c5')
-		expect(
-			await kv.remove({
+		await expect(
+			kv.remove({
 				collection: 'posts',
 				field: 'comments',
 				id: post.id,
 				member: items[54]!.id,
 				...O,
 			}),
-		).toBe(true)
+		).resolves.toBe(true)
 		const after = await kv.list({
 			collection: 'posts',
 			field: 'comments',
@@ -106,17 +110,17 @@ describe('Local API', () => {
 		const post = await createPost()
 		const kv = getKV(t.payload)
 		const base = { collection: 'posts', field: 'likes', id: post.id, ...O }
-		expect(await kv.add({ ...base, member: 'x' })).toBe(true)
-		expect(await kv.add({ ...base, member: 'x' })).toBe(false)
-		expect(await kv.toggle({ ...base, member: String(t.users.alice.id) })).toBe(true)
-		expect(await kv.members(base)).toEqual([String(t.users.alice.id), 'x'].sort())
-		expect(await kv.has({ ...base, member: 'x' })).toBe(true)
+		await expect(kv.add({ ...base, member: 'x' })).resolves.toBe(true)
+		await expect(kv.add({ ...base, member: 'x' })).resolves.toBe(false)
+		await expect(kv.toggle({ ...base, member: String(t.users.alice.id) })).resolves.toBe(true)
+		await expect(kv.members(base)).resolves.toEqual([String(t.users.alice.id), 'x'].sort())
+		await expect(kv.has({ ...base, member: 'x' })).resolves.toBe(true)
 		const asAlice = await (await t.api('GET', `/posts/${post.id}`, { as: 'alice' })).json()
 		expect(asAlice).toMatchObject({ likedByMe: true, likes: 2 })
 		const asBob = await (await t.api('GET', `/posts/${post.id}`, { as: 'bob' })).json()
 		expect(asBob).toMatchObject({ likedByMe: false, likes: 2 })
-		expect(await kv.toggle({ ...base, member: 'x' })).toBe(false)
-		expect(await kv.get(base)).toBe(1)
+		await expect(kv.toggle({ ...base, member: 'x' })).resolves.toBe(false)
+		await expect(kv.get(base)).resolves.toBe(1)
 	})
 
 	test('operations on unknown fields or missing documents fail', async () => {
@@ -125,7 +129,7 @@ describe('Local API', () => {
 			/not a KV field/,
 		)
 		await expect(
-			kv.incr({ collection: 'posts', field: 'views', id: 999999, ...O }),
+			kv.incr({ collection: 'posts', field: 'views', id: 999_999, ...O }),
 		).rejects.toThrow()
 		const post = await createPost()
 		await expect(
@@ -137,37 +141,37 @@ describe('Local API', () => {
 		const post = await createPost({ published: false })
 		const kv = getKV(t.payload)
 		const alice = await t.payload.findByID({ collection: 'users', id: t.users.alice.id, ...O })
-		// views uses the collection's update access → viewers are denied
+		// Views uses the collection's update access → viewers are denied
 		await expect(
 			kv.incr({
 				collection: 'posts',
 				field: 'views',
 				id: post.id,
 				overrideAccess: false,
-				user: alice as never,
+				user: alice,
 			}),
 		).rejects.toThrow()
-		// likes allows any logged-in user, but alice cannot read unpublished posts
+		// Likes allows any logged-in user, but alice cannot read unpublished posts
 		await expect(
 			kv.toggle({
 				collection: 'posts',
 				field: 'likes',
 				id: post.id,
 				overrideAccess: false,
-				user: alice as never,
+				user: alice,
 			}),
 		).rejects.toThrow()
 		await t.payload.update({ collection: 'posts', data: { published: true }, id: post.id, ...O })
-		expect(
-			await kv.toggle({
+		await expect(
+			kv.toggle({
 				collection: 'posts',
 				field: 'likes',
 				id: post.id,
 				overrideAccess: false,
-				user: alice as never,
+				user: alice,
 			}),
-		).toBe(true)
-		// users may only toggle themselves
+		).resolves.toBe(true)
+		// Users may only toggle themselves
 		await expect(
 			kv.toggle({
 				collection: 'posts',
@@ -175,7 +179,7 @@ describe('Local API', () => {
 				id: post.id,
 				member: 'someone-else',
 				overrideAccess: false,
-				user: alice as never,
+				user: alice,
 			}),
 		).rejects.toThrow()
 	})
@@ -189,7 +193,7 @@ describe('REST', () => {
 			body: { by: 2 },
 		})
 		expect(res.status).toBe(200)
-		expect(await res.json()).toEqual({ value: 2 })
+		await expect(res.json()).resolves.toEqual({ value: 2 })
 
 		res = await t.api('POST', `/posts/${post.id}/kv/views/incr`, { as: 'alice', body: { by: 2 } })
 		expect(res.status).toBe(403)
@@ -197,7 +201,7 @@ describe('REST', () => {
 		expect([401, 403]).toContain(res.status)
 
 		res = await t.api('GET', `/posts/${post.id}/kv/views`, { as: 'alice' })
-		expect(await res.json()).toEqual({ value: 2 })
+		await expect(res.json()).resolves.toEqual({ value: 2 })
 
 		res = await t.api('POST', `/posts/${post.id}/kv/comments/push`, {
 			as: 'alice',
@@ -206,14 +210,14 @@ describe('REST', () => {
 		expect(res.status).toBe(201)
 		expect((await res.json()).item).toMatchObject({ body: 'nice' })
 		res = await t.api('GET', `/posts/${post.id}/kv/comments?offset=0&limit=5`, { as: 'alice' })
-		expect(await res.json()).toMatchObject({ hasMore: false, total: 1 })
+		await expect(res.json()).resolves.toMatchObject({ hasMore: false, total: 1 })
 
 		res = await t.api('POST', `/posts/${post.id}/kv/likes/toggle`, { as: 'alice' })
-		expect(await res.json()).toEqual({ value: true })
+		await expect(res.json()).resolves.toEqual({ value: true })
 		res = await t.api('GET', `/posts/${post.id}/kv/likes?member=${t.users.alice.id}`, {
 			as: 'alice',
 		})
-		expect(await res.json()).toMatchObject({ value: true })
+		await expect(res.json()).resolves.toMatchObject({ value: true })
 
 		res = await t.api('POST', `/posts/${post.id}/kv/views/explode`, { as: 'editor' })
 		expect(res.status).toBe(404)

@@ -1,13 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 import { getKV } from '../../src/index.js'
-import { setupTestPayload, type TestContext } from '../helpers/payload.js'
+import { setupTestPayload } from '../helpers/payload.js'
+import type { TestContext } from '../helpers/payload.js'
 
 let t: TestContext
 const O = { overrideAccess: true } as const
 const ids: Record<string, number | string> = {}
 
-// views: a=10 b=5 c=0(missing) d=20 e=5  · categories: a,b news · c,d tech · e life · d unpublished
+// Views: a=10 b=5 c=0(missing) d=20 e=5  · categories: a,b news · c,d tech · e life · d unpublished
 const SEED: [string, number, string, boolean, number | null][] = [
 	['a', 10, 'news', true, 1.5],
 	['b', 5, 'news', true, null],
@@ -22,7 +23,7 @@ beforeAll(async () => {
 	for (const [title, views, category, published, score] of SEED) {
 		const post = await t.payload.create({
 			collection: 'posts',
-			data: { category, published, title, ...(score !== null ? { score } : {}) } as never,
+			data: { category, published, title, ...(score === null ? {} : { score }) } as never,
 			...O,
 		})
 		ids[title] = post.id
@@ -30,11 +31,12 @@ beforeAll(async () => {
 			await kv.incr({ by: views, collection: 'posts', field: 'views', id: post.id, ...O })
 		}
 	}
-	// likes on a (2), e (1)
+	// Likes on a (2), e (1)
 	await kv.add({ collection: 'posts', field: 'likes', id: ids.a!, member: 'u1', ...O })
 	await kv.add({ collection: 'posts', field: 'likes', id: ids.a!, member: 'u2', ...O })
 	await kv.add({ collection: 'posts', field: 'likes', id: ids.e!, member: 'u1', ...O })
 })
+
 afterAll(async () => {
 	await t?.cleanup()
 })
@@ -109,7 +111,7 @@ describe('where on KV fields', () => {
 				})
 			).sort(),
 		).toEqual(['a', 'e'])
-		// viewers can't read unpublished d
+		// Viewers can't read unpublished d
 		const res = await t.api('GET', '/posts?where[views][greater_than]=5', { as: 'alice' })
 		expect((await res.json()).docs.map((d: { title: string }) => d.title)).toEqual(['a'])
 	})
@@ -134,10 +136,10 @@ describe('where on KV fields', () => {
 
 describe('sort by KV fields', () => {
 	test('desc / asc with pagination', async () => {
-		expect(
-			await titles({ sort: '-views', where: { title: { in: ['a', 'b', 'c', 'd', 'e'] } } }),
-		).toEqual(['d', 'a', 'b', 'e', 'c'])
-		expect(await titles({ sort: ['views', 'title'] })).toEqual(['c', 'b', 'e', 'a', 'd'])
+		await expect(
+			titles({ sort: '-views', where: { title: { in: ['a', 'b', 'c', 'd', 'e'] } } }),
+		).resolves.toEqual(['d', 'a', 'b', 'e', 'c'])
+		await expect(titles({ sort: ['views', 'title'] })).resolves.toEqual(['c', 'b', 'e', 'a', 'd'])
 		const page2 = await t.payload.find({
 			collection: 'posts',
 			limit: 2,
@@ -158,19 +160,17 @@ describe('sort by KV fields', () => {
 	})
 
 	test('tie-break by the following sort keys', async () => {
-		expect(await titles({ sort: ['-views', '-title'], where: { views: { equals: 5 } } })).toEqual([
-			'e',
-			'b',
-		])
-		expect(await titles({ sort: ['-views', 'title'], where: { views: { equals: 5 } } })).toEqual([
-			'b',
-			'e',
-		])
+		await expect(
+			titles({ sort: ['-views', '-title'], where: { views: { equals: 5 } } }),
+		).resolves.toEqual(['e', 'b'])
+		await expect(
+			titles({ sort: ['-views', 'title'], where: { views: { equals: 5 } } }),
+		).resolves.toEqual(['b', 'e'])
 	})
 
 	test('sort by likes (set count) and by values without default (nulls last)', async () => {
 		expect((await titles({ sort: '-likes' })).slice(0, 2)).toEqual(['a', 'e'])
-		expect(await titles({ sort: 'score' })).toEqual(['d', 'a', 'e', 'c', 'b'])
+		await expect(titles({ sort: 'score' })).resolves.toEqual(['d', 'a', 'e', 'c', 'b'])
 	})
 
 	test('sort with filters and access control over REST', async () => {
@@ -195,9 +195,9 @@ describe('sort by KV fields', () => {
 
 	test('reindex rebuilds an index from KV values', async () => {
 		await t.driver.exec([['del', `${t.prefix}:v1:i:posts:views`]])
-		expect(await titles({ where: { views: { greater_than: 15 } } })).toEqual([])
+		await expect(titles({ where: { views: { greater_than: 15 } } })).resolves.toEqual([])
 		const { indexed } = await getKV(t.payload).reindex({ collection: 'posts', field: 'views' })
-		expect(indexed).toBe(5) // c now has a stored 0
-		expect(await titles({ where: { views: { greater_than: 15 } } })).toEqual(['d'])
+		expect(indexed).toBe(5) // C now has a stored 0
+		await expect(titles({ where: { views: { greater_than: 15 } } })).resolves.toEqual(['d'])
 	})
 })

@@ -65,17 +65,21 @@ const normRange = (len: number, start: number, stop: number): [number, number] =
 /** @description Keys a command touches (for prefetching a batch's working set). */
 const keysOf = (cmd: KVCommand): string[] => {
 	switch (cmd[0]) {
-		case 'script':
+		case 'script': {
 			return cmd[2].filter(Boolean)
-		case 'guarded':
+		}
+		case 'guarded': {
 			return [...cmd[1].map((g) => g.key), ...cmd[2].flatMap(keysOf)]
+		}
 		case 'del':
 		case 'mget':
 		case 'sinter':
-		case 'sunion':
-			return cmd.slice(1) as string[]
-		default:
+		case 'sunion': {
+			return cmd.slice(1)
+		}
+		default: {
 			return typeof cmd[1] === 'string' ? [cmd[1]] : []
+		}
 	}
 }
 
@@ -124,7 +128,7 @@ export const createEngine = (store: ValueStore, now: () => number) => {
 		const entry = await typed(key, 'str')
 		const current = entry ? Number(entry.v) : 0
 		if (Number.isNaN(current)) {
-			throw new Error('ERR value is not a number')
+			throw new TypeError('ERR value is not a number')
 		}
 		const next = current + by
 		await write(key, { e: entry?.e, t: 'str', v: String(next) })
@@ -146,11 +150,11 @@ export const createEngine = (store: ValueStore, now: () => number) => {
 				return out
 			}
 			case 'set': {
-				const [, key, value, options = {} as SetOptions] = cmd
+				const [, key, value, options = {}] = cmd
 				if (options.nx && (await read(key))) {
 					return null
 				}
-				const e = options.pxat ?? (options.ex !== undefined ? now() + options.ex * 1000 : undefined)
+				const e = options.pxat ?? (options.ex === undefined ? undefined : now() + options.ex * 1000)
 				await write(key, { e, t: 'str', v: value })
 				return 'OK'
 			}
@@ -194,10 +198,12 @@ export const createEngine = (store: ValueStore, now: () => number) => {
 				}
 				return entry.e === undefined ? -1 : Math.max(0, entry.e - now())
 			}
-			case 'incrby':
+			case 'incrby': {
 				return incr(cmd[1], cmd[2])
-			case 'incrbyfloat':
+			}
+			case 'incrbyfloat': {
 				return incr(cmd[1], cmd[2])
+			}
 			case 'lpush':
 			case 'rpush': {
 				const [op, key, ...values] = cmd
@@ -329,8 +335,9 @@ export const createEngine = (store: ValueStore, now: () => number) => {
 				await write(key, entry)
 				return popped
 			}
-			case 'script':
+			case 'script': {
 				return runScript(cmd[1], cmd[2], cmd[3].map(String))
+			}
 			case 'guarded': {
 				const failed: number[] = []
 				for (const [i, guard] of cmd[1].entries()) {
@@ -338,7 +345,7 @@ export const createEngine = (store: ValueStore, now: () => number) => {
 						failed.push(i)
 					}
 				}
-				if (!failed.length) {
+				if (failed.length === 0) {
 					for (const inner of cmd[2]) {
 						await run(inner)
 					}
@@ -409,7 +416,7 @@ export const createEngine = (store: ValueStore, now: () => number) => {
 				return s > e ? [] : items.slice(s, e + 1).map(([m]) => m)
 			}
 			case 'zrangebyscore': {
-				const [, key, minB, maxB, options = {} as ZRangeByScoreOptions] = cmd
+				const [, key, minB, maxB, options = {}] = cmd
 				const min = parseBound(minB, true)
 				const max = parseBound(maxB, false)
 				let items = sortedZ((await typed(key, 'zset'))?.v ?? {}).filter(
@@ -422,9 +429,9 @@ export const createEngine = (store: ValueStore, now: () => number) => {
 				}
 				const offset = options.offset ?? 0
 				const sliced =
-					options.count !== undefined
-						? items.slice(offset, offset + options.count)
-						: items.slice(offset)
+					options.count === undefined
+						? items.slice(offset)
+						: items.slice(offset, offset + options.count)
 				return sliced.map(([m]) => m)
 			}
 			default: {
@@ -441,9 +448,9 @@ export const createEngine = (store: ValueStore, now: () => number) => {
 			return value === guard.value
 		}
 		const members = (
-			guard.score !== undefined
-				? await run(['zrangebyscore', guard.key, guard.score, guard.score])
-				: await run(['smembers', guard.key])
+			guard.score === undefined
+				? await run(['smembers', guard.key])
+				: await run(['zrangebyscore', guard.key, guard.score, guard.score])
 		) as string[]
 		for (const member of members) {
 			if (member !== guard.id && (await read(`${guard.docPrefix}${member}`))) {
@@ -514,13 +521,14 @@ export const createEngine = (store: ValueStore, now: () => number) => {
 							return 1
 						}
 					} catch {
-						// not JSON: skip
+						// Not JSON: skip
 					}
 				}
 				return 0
 			}
-			default:
+			default: {
 				throw new Error(`[payload-kv] unknown script ${name}`)
+			}
 		}
 	}
 
@@ -542,7 +550,7 @@ export const createEngine = (store: ValueStore, now: () => number) => {
 			const keys = [...new Set(commands.flatMap(keysOf))]
 			const fetched = store.getMany
 				? await store.getMany(keys)
-				: await Promise.all(keys.map((k) => store.get(k)))
+				: await Promise.all(keys.map(async (k) => store.get(k)))
 			keys.forEach((k, i) => {
 				cache.set(k, fetched[i])
 				original.set(k, JSON.stringify(fetched[i]))
@@ -561,7 +569,7 @@ export const createEngine = (store: ValueStore, now: () => number) => {
 					const entry = cache.get(k)
 					return entry ? structuredClone(entry) : undefined
 				},
-				list: (prefix) => store.list(prefix),
+				list: async (prefix) => store.list(prefix),
 				put: async (k, entry) => {
 					cache.set(k, structuredClone(entry))
 					dirty.add(k)
@@ -588,12 +596,12 @@ export const createEngine = (store: ValueStore, now: () => number) => {
 							deletes.push(k)
 						}
 					}
-					if (puts.length || deletes.length) {
+					if (puts.length > 0 || deletes.length > 0) {
 						await store.writeMany(puts, deletes)
 					}
 				} else {
 					await Promise.all(
-						changed.map((k) => {
+						changed.map(async (k) => {
 							const entry = cache.get(k)
 							return entry ? store.put(k, entry) : store.delete(k)
 						}),
@@ -613,16 +621,16 @@ export const createEngine = (store: ValueStore, now: () => number) => {
 				}
 				return live
 			}
-			// listed keys can be expired (or already gone): read them in bulk and drop the dead ones
-			const entries = keys.length ? await store.getMany(keys) : []
+			// Listed keys can be expired (or already gone): read them in bulk and drop the dead ones
+			const entries = keys.length > 0 ? await store.getMany(keys) : []
 			const t = now()
 			const expired = keys.filter(
 				(_, i) => entries[i] && entries[i].e !== undefined && entries[i].e <= t,
 			)
-			if (expired.length) {
+			if (expired.length > 0) {
 				await (store.writeMany
 					? store.writeMany([], expired)
-					: Promise.all(expired.map((k) => store.delete(k))))
+					: Promise.all(expired.map(async (k) => store.delete(k))))
 			}
 			return keys.filter((_, i) => entries[i] && !(entries[i].e !== undefined && entries[i].e <= t))
 		},

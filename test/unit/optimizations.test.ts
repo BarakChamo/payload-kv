@@ -42,53 +42,53 @@ describe.each([
 		expect(empty).toEqual([])
 		const [popped] = (await d.exec([['spop', 'a', 2]])) as [string[]]
 		expect(popped).toHaveLength(2)
-		expect(
-			await d.exec([
+		await expect(
+			d.exec([
 				['scard', 'a'],
 				['spop', 'missing', 5],
 			]),
-		).toEqual([1, []])
+		).resolves.toEqual([1, []])
 	})
 
 	test('incr script: increments, clamps, sets an absolute index score, marks dirty', async () => {
 		const d = make()
-		expect(
-			await d.exec([['script', 'incr', ['v', 'idx', 'dirty'], ['doc1', 5, 0, '', '']]]),
-		).toEqual(['5'])
-		expect(
-			await d.exec([['script', 'incr', ['v', 'idx', 'dirty'], ['doc1', 200, 0, 0, 100]]]),
-		).toEqual(['100'])
-		expect(await d.exec([['script', 'incr', ['v', 'idx', ''], ['doc1', -500, 0, 0, 100]]])).toEqual(
-			['0'],
-		)
-		expect(
-			await d.exec([
+		await expect(
+			d.exec([['script', 'incr', ['v', 'idx', 'dirty'], ['doc1', 5, 0, '', '']]]),
+		).resolves.toEqual(['5'])
+		await expect(
+			d.exec([['script', 'incr', ['v', 'idx', 'dirty'], ['doc1', 200, 0, 0, 100]]]),
+		).resolves.toEqual(['100'])
+		await expect(
+			d.exec([['script', 'incr', ['v', 'idx', ''], ['doc1', -500, 0, 0, 100]]]),
+		).resolves.toEqual(['0'])
+		await expect(
+			d.exec([
 				['get', 'v'],
 				['zscore', 'idx', 'doc1'],
 				['smembers', 'dirty'],
 			]),
-		).toEqual(['0', 0, ['doc1']])
-		expect(await d.exec([['script', 'incr', ['f', '', ''], ['doc1', 1.5, 1, '', '']]])).toEqual([
-			'1.5',
-		])
+		).resolves.toEqual(['0', 0, ['doc1']])
+		await expect(
+			d.exec([['script', 'incr', ['f', '', ''], ['doc1', 1.5, 1, '', '']]]),
+		).resolves.toEqual(['1.5'])
 	})
 
 	test('set_member script: add / remove / toggle keep the count index in step', async () => {
 		const d = make()
-		const run = (member: string, mode: string) =>
+		const run = async (member: string, mode: string) =>
 			d.exec([['script', 'set_member', ['s', 'idx', 'dirty'], ['doc', member, mode]]])
-		expect(await run('u1', 'add')).toEqual([[1, 1]])
-		expect(await run('u1', 'add')).toEqual([[0, 1]])
-		expect(await run('u2', 'toggle')).toEqual([[1, 1]])
-		expect(await d.exec([['zscore', 'idx', 'doc']])).toEqual([2])
-		expect(await run('u2', 'toggle')).toEqual([[1, 0]])
-		expect(await run('u9', 'remove')).toEqual([[0, 0]])
-		expect(
-			await d.exec([
+		await expect(run('u1', 'add')).resolves.toEqual([[1, 1]])
+		await expect(run('u1', 'add')).resolves.toEqual([[0, 1]])
+		await expect(run('u2', 'toggle')).resolves.toEqual([[1, 1]])
+		await expect(d.exec([['zscore', 'idx', 'doc']])).resolves.toEqual([2])
+		await expect(run('u2', 'toggle')).resolves.toEqual([[1, 0]])
+		await expect(run('u9', 'remove')).resolves.toEqual([[0, 0]])
+		await expect(
+			d.exec([
 				['zscore', 'idx', 'doc'],
 				['smembers', 's'],
 			]),
-		).toEqual([1, ['u1']])
+		).resolves.toEqual([1, ['u1']])
 	})
 
 	test('list_remove script removes an item by id server-side', async () => {
@@ -102,14 +102,18 @@ describe.each([
 				'not json',
 			],
 		])
-		expect(await d.exec([['script', 'list_remove', ['l', 'dirty'], ['doc', 'b']]])).toEqual([1])
-		expect(await d.exec([['script', 'list_remove', ['l', ''], ['doc', 'zzz']]])).toEqual([0])
-		expect(
-			await d.exec([
+		await expect(
+			d.exec([['script', 'list_remove', ['l', 'dirty'], ['doc', 'b']]]),
+		).resolves.toEqual([1])
+		await expect(d.exec([['script', 'list_remove', ['l', ''], ['doc', 'zzz']]])).resolves.toEqual([
+			0,
+		])
+		await expect(
+			d.exec([
 				['lrange', 'l', 0, -1],
 				['smembers', 'dirty'],
 			]),
-		).toEqual([[JSON.stringify({ id: 'a', v: 1 }), 'not json'], ['doc']])
+		).resolves.toEqual([[JSON.stringify({ id: 'a', v: 1 }), 'not json'], ['doc']])
 	})
 })
 
@@ -143,28 +147,34 @@ describe('upstash driver: scripts and read-your-writes', () => {
 				headers: { 'upstash-sync-token': `t${++token}` },
 			})
 		}) as unknown as typeof fetch
-		return { calls, fetchMock, flushScripts: () => known.clear() }
+		return {
+			calls,
+			fetchMock,
+			flushScripts: () => {
+				known.clear()
+			},
+		}
 	}
 
 	test('first call EVAL, then EVALSHA; NOSCRIPT falls back to EVAL (pipeline and multi)', async () => {
 		const server = mockServer()
 		const d = upstashDriver({ fetch: server.fetchMock, token: 't', url: 'https://r.example' })
 		const cmd: KVCommand = ['script', 'incr', ['a', '', ''], ['1', 1, 0, '', '']]
-		expect(await d.exec([cmd])).toEqual(['ok-eval'])
+		await expect(d.exec([cmd])).resolves.toEqual(['ok-eval'])
 		expect(server.calls[0]!.body[0]![0]).toBe('EVAL')
 		expect(server.calls[0]!.body[0]![1]).toBe(LUA_SCRIPTS.incr)
-		expect(await d.exec([cmd])).toEqual(['ok-sha'])
+		await expect(d.exec([cmd])).resolves.toEqual(['ok-sha'])
 		expect(server.calls[1]!.body[0]![0]).toBe('EVALSHA')
 
 		server.flushScripts()
-		expect(await d.exec([['get', 'x'], cmd])).toEqual(['OK', 'ok-eval'])
-		// the pipeline retried only the failed script
+		await expect(d.exec([['get', 'x'], cmd])).resolves.toEqual(['OK', 'ok-eval'])
+		// The pipeline retried only the failed script
 		expect(server.calls.at(-1)!.body).toEqual([
 			['EVAL', LUA_SCRIPTS.incr, 3, 'a', '', '', '1', 1, 0, '', ''],
 		])
 
 		server.flushScripts()
-		expect(await d.exec([['get', 'x'], cmd], { atomic: true })).toEqual(['OK', 'ok-eval'])
+		await expect(d.exec([['get', 'x'], cmd], { atomic: true })).resolves.toEqual(['OK', 'ok-eval'])
 		expect(server.calls.at(-1)!.path).toBe('/multi-exec')
 	})
 
@@ -198,10 +208,10 @@ describe('read batcher: coalescing', () => {
 		const d = memoryDriver()
 		const sent: KVCommand[][] = []
 		const exec = d.exec.bind(d)
-		d.exec = ((cmds: KVCommand[], o?: { atomic?: boolean }) => {
+		d.exec = async (cmds: KVCommand[], o?: { atomic?: boolean }) => {
 			sent.push(cmds)
 			return exec(cmds, o)
-		}) as typeof d.exec
+		}
 		return { d, sent }
 	}
 
@@ -237,7 +247,10 @@ describe('read batcher: coalescing', () => {
 	test('a single GET stays a GET; empty ZMSCORE resolves immediately', async () => {
 		const { d, sent } = recording()
 		const b = new ReadBatcher(d)
-		expect(await Promise.all([b.load(['get', 'a']), b.load(['zmscore', 'z'])])).toEqual([null, []])
+		await expect(Promise.all([b.load(['get', 'a']), b.load(['zmscore', 'z'])])).resolves.toEqual([
+			null,
+			[],
+		])
 		expect(sent[0]!.map((c) => c[0])).toEqual(['get'])
 	})
 
@@ -246,7 +259,7 @@ describe('read batcher: coalescing', () => {
 		const b = new ReadBatcher(d)
 		const n = MAX_COMMANDS_PER_REQUEST * 2 + 10
 		const results = await Promise.all(
-			Array.from({ length: n }, (_, i) => b.load(['llen', `l${i}`])),
+			Array.from({ length: n }, async (_, i) => b.load(['llen', `l${i}`])),
 		)
 		expect(results.every((r) => r === 0)).toBe(true)
 		expect(sent.map((c) => c.length)).toEqual([
@@ -271,8 +284,8 @@ describe('read batcher: coalescing', () => {
 })
 
 describe('KV condition semantics', () => {
-	// the id-list path (ranges over stored scores + "missing matches") must agree with the
-	// database-first path (testScore on each document's score)
+	// The id-list path (ranges over stored scores + "missing matches") must agree with the
+	// Database-first path (testScore on each document's score)
 	const score = (v: unknown) => (v === null || v === undefined || v === '' ? null : Number(v))
 	const inRange = (s: number, [min, max]: [unknown, unknown]) => {
 		const lo =
@@ -334,16 +347,16 @@ describe('review regressions', () => {
 		const A = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 		const time = (id: string) => [...id.slice(0, 10)].reduce((n, c) => n * 32 + A.indexOf(c), 0)
 		const t0 = 1_800_000_000_000
-		// the largest possible id for t0: the next id in the same millisecond must move to t0 + 1
+		// The largest possible id for t0: the next id in the same millisecond must move to t0 + 1
 		__setULIDState(
 			t0,
 			Array.from({ length: 16 }, () => 31),
 		)
 		const overflowed = ulid(t0)
 		expect(time(overflowed)).toBe(t0 + 1)
-		// a clock going backwards never produces a smaller id
+		// A clock going backwards never produces a smaller id
 		const backwards = ulid(t0 - 10_000)
-		expect(backwards > overflowed).toBe(true)
+		expect([backwards, overflowed].toSorted()).toStrictEqual([overflowed, backwards])
 		expect(time(backwards)).toBe(t0 + 1)
 		const ids = Array.from({ length: 2000 }, () => ulid(t0 + 5))
 		expect([...ids].sort()).toEqual(ids)

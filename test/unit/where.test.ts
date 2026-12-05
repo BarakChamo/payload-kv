@@ -100,6 +100,7 @@ describe('sorting and pagination', () => {
 		{ createdAt: '2026-01-03', id: 'b', seats: null, title: 'a' },
 		{ createdAt: '2026-01-01', id: 'c', seats: 2, title: 'c' },
 	]
+
 	test('parseSort', () => {
 		expect(parseSort('-a,b')).toEqual([
 			{ desc: true, path: 'a' },
@@ -108,12 +109,14 @@ describe('sorting and pagination', () => {
 		expect(parseSort(['x'])).toEqual([{ desc: false, path: 'x' }])
 		expect(parseSort(undefined)).toEqual([])
 	})
+
 	test('multi-key sort with nulls last and createdAt desc default', () => {
 		const ids = (s: unknown) => sortDocs(docs, s, fields).map((d) => d.id)
 		expect(ids(['seats', '-title'])).toEqual(['c', 'a', 'b'])
 		expect(ids('-seats')).toEqual(['c', 'a', 'b'])
 		expect(ids(undefined)).toEqual(['b', 'a', 'c'])
 	})
+
 	test('paginate', () => {
 		const all = [1, 2, 3, 4, 5]
 		expect(paginate(all, 5, 2, 2, true)).toMatchObject({
@@ -140,7 +143,7 @@ describe('key schema', () => {
 			'app:v1:c:res:e:post:posts|1',
 		)
 		expect(k.eq('res', 'post', null)).toBe('app:v1:c:res:e:post:!null')
-		// values can't collide with the null marker, and long values are hashed (Cloudflare 512-byte keys)
+		// Values can't collide with the null marker, and long values are hashed (Cloudflare 512-byte keys)
 		expect(k.eq('res', 'code', '!null')).toBe('app:v1:c:res:e:code:!!null')
 		const long = k.eq('res', 'code', 'x'.repeat(5000))
 		expect(long).toMatch(/:e:code:!h:[0-9a-f]{16}$/)

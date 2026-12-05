@@ -22,7 +22,7 @@ const db = {
 const apply = (
 	collections: CollectionConfig[],
 	options: Partial<Parameters<typeof kvPlugin>[0]> = {},
-) => kvPlugin({ driver: memoryDriver(), ...options })({ collections, db, secret: 'x' } as Config)
+) => kvPlugin({ driver: memoryDriver(), ...options })({ collections, db, secret: 'x' })
 
 const Res: CollectionConfig = {
 	slug: 'res',
@@ -69,9 +69,7 @@ describe('plugin configuration', () => {
 					UPSTASH_REDIS_REST_URL: 'https://example.upstash.io',
 				},
 				() => {
-					expect(driverOf(kvPlugin()({ collections: [], db, secret: 'x' } as Config)).name).toBe(
-						'upstash',
-					)
+					expect(driverOf(kvPlugin()({ collections: [], db, secret: 'x' })).name).toBe('upstash')
 				},
 			)
 		})
@@ -84,9 +82,7 @@ describe('plugin configuration', () => {
 					NODE_ENV: 'production',
 				},
 				() => {
-					expect(driverOf(kvPlugin()({ collections: [], db, secret: 'x' } as Config)).name).toBe(
-						'upstash',
-					)
+					expect(driverOf(kvPlugin()({ collections: [], db, secret: 'x' })).name).toBe('upstash')
 				},
 			)
 		})
@@ -99,9 +95,7 @@ describe('plugin configuration', () => {
 					UPSTASH_REDIS_REST_URL: 'https://other.upstash.io',
 				},
 				() => {
-					expect(driverOf(kvPlugin()({ collections: [], db, secret: 'x' } as Config)).name).toBe(
-						'upstash',
-					)
+					expect(driverOf(kvPlugin()({ collections: [], db, secret: 'x' })).name).toBe('upstash')
 				},
 			)
 		})
@@ -109,15 +103,13 @@ describe('plugin configuration', () => {
 		test('memory in development and tests; elsewhere config loads but every KV operation fails', async () => {
 			for (const NODE_ENV of ['development', 'test']) {
 				withEnv({ NODE_ENV }, () => {
-					expect(driverOf(kvPlugin()({ collections: [], db, secret: 'x' } as Config)).name).toBe(
-						'memory',
-					)
+					expect(driverOf(kvPlugin()({ collections: [], db, secret: 'x' })).name).toBe('memory')
 				})
 			}
 			for (const NODE_ENV of ['production', undefined]) {
 				let config!: Config
 				withEnv(NODE_ENV ? { NODE_ENV } : {}, () => {
-					config = kvPlugin()({ collections: [], db, secret: 'x' } as Config)
+					config = kvPlugin()({ collections: [], db, secret: 'x' })
 				})
 				const driver = driverOf(config) as unknown as {
 					exec: (c: unknown[]) => Promise<unknown>
@@ -152,7 +144,7 @@ describe('plugin configuration', () => {
 	})
 
 	test('KV fields take Payload field options (hooks, hidden, custom, required, validate)', () => {
-		const hook = () => undefined
+		const hook = () => {}
 		const validate = () => true as const
 		const field = kvValue({
 			name: 'v',
@@ -280,7 +272,7 @@ describe('plugin configuration', () => {
 				Res,
 			]),
 		).toThrow(/range-indexed/)
-		// allowed inside rows / collapsibles / unnamed tabs
+		// Allowed inside rows / collapsibles / unnamed tabs
 		expect(() =>
 			apply([
 				{

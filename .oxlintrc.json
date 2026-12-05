@@ -1,0 +1,223 @@
+{
+	"$schema": "./node_modules/oxlint/configuration_schema.json",
+	// Based on the shared boilerplate preset (core/boilerplate config/src/oxlint.json), without its
+	// React and Next.js plugins: this package has no UI of its own.
+	"categories": {
+		"correctness": "error",
+		"pedantic": "error",
+		"perf": "error",
+		"restriction": "error",
+		"style": "error",
+		"suspicious": "error"
+	},
+	"plugins": ["eslint", "typescript", "unicorn", "oxc", "import", "jsdoc", "node", "vitest"],
+	"rules": {
+		// Selected nursery checks protect control flow and module contracts; no blanket nursery category.
+		"eslint/no-unreachable-loop": "error",
+		"eslint/no-useless-assignment": "error",
+		"import/export": "error",
+		"import/named": "error",
+		"typescript/no-unnecessary-condition": "error",
+		"unicorn/no-useless-iterator-to-array": "error",
+		"import/no-cycle": "error",
+		// Contradiction resolutions. Each pair below cannot both be satisfied, so one side is
+		// configured or disabled rather than left to fight over the same source line.
+		//
+		// A promise-returning function is spelled `async` (typescript/promise-function-async), so the
+		// require-await rules that demand the opposite are off.
+		"eslint/require-await": "off",
+		"typescript/require-await": "off",
+		// The formatter normalizes numeric literals (lowercase hex digits); the lint rule demanding
+		// Uppercase would rewrite every literal the formatter just wrote.
+		"unicorn/number-literal-case": "off",
+		// Type and value imports from one module stay on separate lines
+		// (import/consistent-type-specifier-style); only genuine duplicates are errors.
+		"eslint/no-duplicate-imports": ["error", { "allowSeparateTypeImports": true }],
+		// A describe title may be the function under test; prefer-describe-function-title asks for
+		// exactly that form, which valid-title rejects by default.
+		// Contradicts vitest/prefer-strict-boolean-matchers; the full-repo fix pass applied one rule
+		// and single-file runs the other, silently flip-flopping test files between the two forms
+		// (CI's dirty-tree step caught it). Strict boolean matchers win: coercion hides bugs.
+		"vitest/prefer-to-be-truthy": "off",
+		"vitest/prefer-to-be-falsy": "off",
+		"vitest/valid-title": ["error", { "allowArguments": true }],
+		// Its autofix rewrites any title matching an imported identifier into that identifier —
+		// including non-callables (a Zod schema became `describe(schemaObject)`), which vitest's
+		// types reject. Hand-written function titles remain legal via allowArguments above.
+		"vitest/prefer-describe-function-title": "off",
+		// An HTTP method in a test title is a proper noun, not a sentence to lowercase.
+		"vitest/prefer-lowercase-title": "off",
+		// `toHaveBeenCalledTimes(1)` states the count the test means; prefer-called-once demands a
+		// different spelling for one, and prefer-called-times then demands this one back.
+		"vitest/prefer-called-once": "off",
+		// The import() mock form forces the factory to satisfy the full module type, which a partial
+		// mock deliberately does not; the string form is the partial-mock API.
+		"vitest/prefer-import-in-mock": "off",
+		// An explicitly passed `undefined` is a meaningful argument — a mock's return value, a
+		// deletion sentinel — while a useless one in any other position stays an error.
+		"unicorn/no-useless-undefined": ["error", { "checkArguments": false }],
+		// Test globals are imported explicitly, which Vitest documents as the default and the
+		// TypeScript profile requires; the rule demanding the opposite is off.
+		"vitest/no-importing-vitest-globals": "off",
+		// Rules that ban what this stack mandates. These are wrong repository-wide, not on some
+		// paths, so they are disabled rather than scoped by an override.
+		//
+		// Route handlers are named for HTTP methods, so `GET(...)` is an uppercase call that is not
+		// a constructor.
+		"eslint/new-cap": "off",
+		// async/await and object spread are load-bearing here; both rules target build targets that
+		// cannot use them.
+		"oxc/no-async-await": "off",
+		"oxc/no-optional-chaining": "off",
+		"oxc/no-rest-spread-properties": "off",
+		// Export shape is decided by the framework, not by preference: route handlers and
+		// instrumentation must export named symbols, pages and configs must export default. Only
+		// no-default-export survives, with overrides for the files the framework dictates.
+		"import/no-named-export": "off",
+		"import/prefer-default-export": "off",
+		"import/group-exports": "off",
+		"import/exports-last": "off",
+		// Style preferences this repository does not hold. Each would require rewriting working code
+		// into a shape the team does not want, so they are off rather than suppressed per-site.
+		//
+		// Declaration style: separate `const` statements read better than comma chains, a variable
+		// assigned inside try/catch cannot be initialized at its declaration without inventing a
+		// value that defeats definite-assignment analysis, and declaration order follows the data
+		// flow rather than the alphabet.
+		"eslint/one-var": "off",
+		"eslint/init-declarations": "off",
+		"eslint/sort-vars": "off",
+		"eslint/prefer-destructuring": "off",
+		// the TypeScript base preset sets noPropertyAccessFromIndexSignature, so index-signature reads such
+		// as process.env['X'] must keep their brackets; dot-notation rewrites them and breaks tsc.
+		"typescript/dot-notation": ["error", { "allowIndexSignaturePropertyAccess": true }],
+		// oxfmt owns import order; sort-imports disagrees with it and would fight the formatter.
+		"eslint/sort-imports": "off",
+		// Single-letter generics (T, E) and concise locals are established convention.
+		"eslint/id-length": "off",
+		// Polling and paginated cursors await sequentially by design; parallelizing a poll defeats it.
+		"eslint/no-await-in-loop": "off",
+		// Calibrated in the reference config: type imports free, ceiling reflects real coupling.
+		"import/max-dependencies": ["error", { "ignoreTypeImports": true, "max": 20 }],
+		// Alphabetical keys destroy meaningful field order in declarative configs (a Payload field
+		// reads name-first, type-second); semantic grouping wins over the dictionary.
+		"eslint/sort-keys": "off",
+		// Function declarations, ternaries, HTTP status literals and explicit `undefined` are all
+		// established repository conventions.
+		"eslint/func-style": "off",
+		"eslint/no-ternary": "off",
+		"eslint/no-magic-numbers": "off",
+		"eslint/no-undefined": "off",
+		// A detached promise is marked with an explicit `void` statement; `void` as a value stays
+		// prohibited.
+		"eslint/no-void": ["error", { "allowAsStatement": true }],
+		// Size limits are calibrated to catch runaway functions, not ordinary ones.
+		"eslint/max-lines-per-function": [
+			"error",
+			{ "max": 300, "skipBlankLines": true, "skipComments": true }
+		],
+		"eslint/max-statements": ["error", { "max": 60 }],
+		"eslint/max-params": ["error", { "max": 6 }],
+		// TypeScript already carries parameter and return types at every boundary, so repeating them
+		// in prose adds a second thing to keep true.
+		"jsdoc/require-param": "off",
+		"jsdoc/require-param-type": "off",
+		"jsdoc/require-returns": "off",
+		"jsdoc/require-returns-type": "off",
+		"typescript/explicit-function-return-type": "off",
+		"typescript/explicit-module-boundary-types": "off",
+		// Deeply readonly input graphs conflict with framework and runtime contracts; readonly
+		// ownership stays explicit at the boundary that owns it.
+		"typescript/prefer-readonly-parameter-types": "off",
+		// Tests and examples import the package source by relative path.
+		"import/no-relative-parent-imports": "off",
+		// The plugin runs on the server (Node, edge or Workers); node:* builtins are used where the
+		// runtime has them.
+		"import/no-nodejs-modules": "off",
+		// Named Node imports (`import { join } from 'node:path'`) are the repository style.
+		"unicorn/import-style": "off",
+		// Tests assert observable behavior; counting assertions up front is ceremony that goes stale,
+		// and a timeout on every test encodes machine speed into the suite.
+		"vitest/prefer-expect-assertions": "off",
+		"vitest/require-test-timeout": "off",
+		// A database-backed suite shares one engine across cases; beforeAll/afterAll is that
+		// lifecycle, and a hookless rewrite would re-create the database per assertion.
+		"vitest/no-hooks": "off",
+		"vitest/require-top-level-describe": "off",
+		// An assertion count is not a complexity measure; a wire-shape test legitimately checks
+		// several fields of one response.
+		"vitest/max-expects": "off",
+		// Payload serializes absent values as null; tests and schemas mirror the wire as it is.
+		"unicorn/no-null": "off",
+		// Type aliases, not interfaces: Payload's option types take `Record<string, unknown>`, which an
+		// interface (no implicit index signature) can't be assigned to.
+		"typescript/consistent-type-definitions": ["error", "type"],
+		// Tests are written with `test`, inside describe blocks too.
+		"vitest/consistent-test-it": ["error", { "fn": "test", "withinDescribe": "test" }],
+		"typescript/consistent-type-imports": "error",
+		"typescript/no-floating-promises": "error"
+	},
+	"ignorePatterns": [
+		".agents/**",
+		".claude/**",
+		".openhands/**",
+		".trail/**",
+		"graft/**",
+		"dist/**",
+		// Generated by Payload.
+		"dev/payload-types.ts",
+		"dev/app/(payload)/**",
+		"examples/*/src/payload-types.ts"
+	],
+	"options": { "typeAware": true, "reportUnusedDisableDirectives": "error" },
+	"overrides": [
+		{
+			"files": ["**/*.config.ts", "**/*.config.mjs", "test/e2e/teardown.ts"],
+			"rules": {
+				// Vitest, Playwright and Next.js load these files by their default export.
+				"import/no-default-export": "off"
+			}
+		},
+		{
+			"files": ["test/**", "dev/**", "examples/**", "scripts/**", "**/*.config.ts"],
+			"rules": {
+				// Tests, the dev app and examples choose databases and services from the environment.
+				"node/no-process-env": "off"
+			}
+		},
+		{
+			"files": ["**/*.test.ts", "test/**"],
+			"rules": {
+				// Empty callbacks are intentional test doubles.
+				"eslint/no-empty-function": "off"
+			}
+		},
+		{
+			"files": ["test/e2e/**"],
+			"rules": {
+				// Playwright owns `test` and `expect` in this tier.
+				"eslint/no-empty-pattern": "off",
+				"vitest/prefer-importing-vitest-globals": "off",
+				"vitest/prefer-expect-assertions": "off",
+				"vitest/require-top-level-describe": "off",
+				"vitest/valid-title": "off"
+			}
+		},
+		{
+			"files": ["test/live/**"],
+			"rules": {
+				// A live test's setup genuinely branches on what the environment provides.
+				"vitest/no-conditional-in-test": "off"
+			}
+		},
+		{
+			// Repository scripts are CLIs: stdout is their interface and an exit code their result.
+			"files": ["scripts/**", "dev/**"],
+			"rules": {
+				"eslint/no-console": "off",
+				"unicorn/no-process-exit": "off",
+				"unicorn/prefer-top-level-await": "off"
+			}
+		}
+	]
+}

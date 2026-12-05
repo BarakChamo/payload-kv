@@ -49,7 +49,10 @@ export type Paginated<T> = {
  * - `exact`: the indexes answer the clause completely, so documents never need to be loaded to filter
  *   them (only the requested page is loaded)
  */
-export type Plan = { exact: boolean; ids?: string[] }
+export type Plan = {
+	exact: boolean
+	ids?: string[]
+}
 
 /** @description Keys per MGET when loading documents (all chunks still go out in one pipeline). */
 const MGET_CHUNK = 500
@@ -75,12 +78,12 @@ const groupCommands = (cmds: KVCommand[]): KVCommand[] => {
 		if (cmd[0] === 'srem' || cmd[0] === 'zrem') {
 			const id = `${cmd[0]} ${cmd[1]}`
 			const members = removals.get(id) ?? new Set<string>()
-			for (const m of cmd.slice(2) as string[]) {
+			for (const m of cmd.slice(2)) {
 				members.add(m)
 			}
 			removals.set(id, members)
 		} else if (cmd[0] === 'del') {
-			for (const k of cmd.slice(1) as string[]) {
+			for (const k of cmd.slice(1)) {
 				dels.add(k)
 			}
 		} else {
@@ -92,7 +95,7 @@ const groupCommands = (cmds: KVCommand[]): KVCommand[] => {
 		const space = id.indexOf(' ')
 		out.push([id.slice(0, space) as 'srem', id.slice(space + 1), ...members])
 	}
-	if (dels.size) {
+	if (dels.size > 0) {
 		out.push(['del', ...dels])
 	}
 	return out
@@ -116,7 +119,7 @@ const directLoad = (candidates: number, limit: number) =>
  * @description Documents cached per request between Payload's read and the following write
  * (read-modify-write).
  */
-const DOC_CACHE_MS = 5_000
+const DOC_CACHE_MS = 5000
 const DOC_CACHE = 'payloadKV:docs'
 /** @description Sort score for documents without a value in a kvJoin's sort field (they sort last). */
 const NULL_SCORE = 9e15
@@ -156,7 +159,7 @@ const listOperand = (operand: unknown, op: string): unknown[] =>
 			: [operand]
 
 const intersect = (sets: string[][]): string[] => {
-	if (!sets.length) {
+	if (sets.length === 0) {
 		return []
 	}
 	const sorted = [...sets].sort((a, b) => a.length - b.length)
@@ -172,7 +175,10 @@ const intersect = (sets: string[][]): string[] => {
  * @description Manifest of index keys a document belongs to: `s` = sets (SREM), `z` = sorted sets
  * (ZREM).
  */
-type Manifest = { s: string[]; z: string[] }
+type Manifest = {
+	s: string[]
+	z: string[]
+}
 const parseManifest = (raw: unknown): Manifest => {
 	const value = decodeValue(raw)
 	if (Array.isArray(value)) {
@@ -188,7 +194,7 @@ const parseManifest = (raw: unknown): Manifest => {
  */
 export class KVCollectionStore {
 	constructor(
-		private service: KVService,
+		private readonly service: KVService,
 		readonly options: ResolvedKVCollection,
 	) {}
 
@@ -266,7 +272,7 @@ export class KVCollectionStore {
 	 * cleaning up) expired ones.
 	 */
 	async load(ids: string[], req?: Req): Promise<Doc[]> {
-		if (!ids.length) {
+		if (ids.length === 0) {
 			return []
 		}
 		const chunks: string[][] = []
@@ -293,7 +299,7 @@ export class KVCollectionStore {
 				}
 			})
 		})
-		if (missing.length) {
+		if (missing.length > 0) {
 			await this.cleanupMissing(missing)
 		}
 		this.remember(req, out)
@@ -302,7 +308,7 @@ export class KVCollectionStore {
 
 	/** @description Removes index entries of documents whose value is gone (expired or evicted). */
 	async cleanupMissing(ids: string[]): Promise<void> {
-		if (!ids.length) {
+		if (ids.length === 0) {
 			return
 		}
 		const manifests = (
@@ -321,8 +327,7 @@ export class KVCollectionStore {
 			for (const key of manifest.z) {
 				cmds.push(['zrem', key, id])
 			}
-			cmds.push(['zrem', this.keys.all(this.slug), id])
-			cmds.push(['zrem', this.keys.expiry(this.slug), id])
+			cmds.push(['zrem', this.keys.all(this.slug), id], ['zrem', this.keys.expiry(this.slug), id])
 			for (const idx of this.options.indexes) {
 				if (idx.type === 'range') {
 					cmds.push(['zrem', this.keys.range(this.slug, idx.field), id])
@@ -339,7 +344,7 @@ export class KVCollectionStore {
 	 * (SUNION) and range conditions use ZRANGEBYSCORE.
 	 */
 	async plan(where: undefined | Where): Promise<Plan> {
-		if (!where || !Object.keys(where).length) {
+		if (!where || Object.keys(where).length === 0) {
 			return { exact: true }
 		}
 		const conditions: [string, Record<string, unknown>][] = []
@@ -354,7 +359,7 @@ export class KVCollectionStore {
 					;(value as Where[]).forEach(collect)
 				} else if (key === 'or') {
 					const branches = (value as Where[]).filter((b) => b && Object.keys(b).length)
-					if (branches.length) {
+					if (branches.length > 0) {
 						ors.push(branches)
 					}
 				} else if (value && typeof value === 'object') {
@@ -390,10 +395,10 @@ export class KVCollectionStore {
 				if (index.type === 'eq' && (op === 'equals' || op === 'in')) {
 					const values = listOperand(operand, op).map((v) => coerce(v, info.type))
 					if (values.some((v) => v !== null && String(v).length > MAX_KEY_VALUE_LENGTH)) {
-						exact = false // hashed index key: verify matches against the documents
+						exact = false // Hashed index key: verify matches against the documents
 					}
 					const keys = [...new Set(values.map((v) => this.keys.eq(this.slug, path, v)))]
-					if (!keys.length) {
+					if (keys.length === 0) {
 						idLists.push([]) // `in: []` matches nothing
 					} else if (keys.length === 1) {
 						eqKeys.push(keys[0]!)
@@ -438,15 +443,15 @@ export class KVCollectionStore {
 		}
 		const sets: string[][] = [
 			...idLists,
-			...((cmds.length ? await this.driver.exec(cmds) : []) as string[][]),
+			...((cmds.length > 0 ? await this.driver.exec(cmds) : []) as string[][]),
 		]
 
 		// `or` branches: exact when every branch is exact (union of branch results)
 		for (const branches of ors) {
-			const plans = await Promise.all(branches.map((b) => this.plan(b)))
+			const plans = await Promise.all(branches.map(async (b) => this.plan(b)))
 			if (plans.every((p) => p.exact)) {
 				if (plans.some((p) => !p.ids)) {
-					continue // one branch matches everything: the `or` does not narrow
+					continue // One branch matches everything: the `or` does not narrow
 				}
 				sets.push([...new Set(plans.flatMap((p) => p.ids!))])
 			} else {
@@ -454,7 +459,7 @@ export class KVCollectionStore {
 			}
 		}
 
-		return { exact, ids: sets.length ? intersect(sets) : undefined }
+		return { exact, ids: sets.length > 0 ? intersect(sets) : undefined }
 	}
 
 	private async allIDs(): Promise<string[]> {
@@ -498,7 +503,7 @@ export class KVCollectionStore {
 	 * and have not expired. One pipeline.
 	 */
 	private async alive(ids: string[]): Promise<string[]> {
-		if (!ids.length) {
+		if (ids.length === 0) {
 			return ids
 		}
 		const withTTL = Boolean(this.options.ttl)
@@ -558,7 +563,7 @@ export class KVCollectionStore {
 		const allKey = this.keys.all(this.slug)
 		const separateScores = source !== 'id' && source !== allKey
 		for (const chunk of chunks) {
-			cmds.push(['zmscore', allKey, ...chunk]) // existence (and createdAt scores)
+			cmds.push(['zmscore', allKey, ...chunk]) // Existence (and createdAt scores)
 			if (withTTL) {
 				cmds.push(['zmscore', this.keys.expiry(this.slug), ...chunk])
 			}
@@ -611,7 +616,7 @@ export class KVCollectionStore {
 
 	/** @description Fast path: no filter and a createdAt sort → page straight from the sorted set. */
 	private async fastPage(args: FindArgs): Promise<Paginated<Doc> | undefined> {
-		if (args.where && Object.keys(args.where).length) {
+		if (args.where && Object.keys(args.where).length > 0) {
 			return undefined
 		}
 		const keys = parseSort(args.sort ?? '-createdAt')
@@ -632,7 +637,7 @@ export class KVCollectionStore {
 				['zrange', zkey, start, stop, { rev: desc }],
 			])) as [number, number, string[]]
 			if (expired > 0 && this.options.ttl) {
-				// expired documents are still indexed: clean them up so totals and pages are exact
+				// Expired documents are still indexed: clean them up so totals and pages are exact
 				await this.prune(1)
 				continue
 			}
@@ -640,7 +645,7 @@ export class KVCollectionStore {
 			if (docs.length === ids.length) {
 				return paginate(docs, total, args.limit, args.page, args.pagination, true)
 			}
-			// some documents disappeared between index and read: they were cleaned up, try again
+			// Some documents disappeared between index and read: they were cleaned up, try again
 		}
 		return undefined
 	}
@@ -655,7 +660,7 @@ export class KVCollectionStore {
 		const single = sortKeys.length === 1 ? sortKeys[0]! : undefined
 
 		// Index-only plan: the indexes answer the filter, the sort key has a sorted set → order ids by
-		// score and load only the requested page.
+		// Score and load only the requested page.
 		if (plan.exact && single && this.sortSource(single.path)) {
 			if (!plan.ids) {
 				const [count] = (await this.driver.exec([['zcard', this.keys.all(this.slug)]])) as [number]
@@ -673,9 +678,9 @@ export class KVCollectionStore {
 				if (docs.length === pageIds.length) {
 					return paginate(docs, ordered.length, args.limit, args.page, args.pagination, true)
 				}
-				// a document vanished without an expiry entry (evicted): fall through to the slow path
+				// A document vanished without an expiry entry (evicted): fall through to the slow path
 			} else {
-				// few candidates: one MGET is cheaper than sorting by index first
+				// Few candidates: one MGET is cheaper than sorting by index first
 				const docs = sortDocs(await this.load(ids, args.req), args.sort, this.fields) as Doc[]
 				return paginate(docs, docs.length, args.limit, args.page, args.pagination)
 			}
@@ -701,7 +706,7 @@ export class KVCollectionStore {
 		const plan = await this.plan(args.where)
 		if (plan.exact) {
 			if (!plan.ids) {
-				// every document: index size minus documents that expired but are still indexed
+				// Every document: index size minus documents that expired but are still indexed
 				const [total, expired] = (await this.driver.exec([
 					['zcard', this.keys.all(this.slug)],
 					['zcount', this.keys.expiry(this.slug), '-inf', this.now()],
@@ -801,7 +806,7 @@ export class KVCollectionStore {
 			const info = resolveFieldInfo(this.fields, index.field)
 			const values = valuesAt(doc, index.field).filter((v) => v !== undefined)
 			if (index.type === 'eq') {
-				for (const v of values.length ? values : [null]) {
+				for (const v of values.length > 0 ? values : [null]) {
 					eq.push(this.keys.eq(this.slug, index.field, coerce(v, info.type)))
 				}
 			} else {
@@ -813,7 +818,7 @@ export class KVCollectionStore {
 		}
 		for (const join of this.options.joins) {
 			const refs = valuesAt(doc, join.on).filter((v) => v !== undefined && v !== null)
-			if (!refs.length) {
+			if (refs.length === 0) {
 				continue
 			}
 			let score: null | number
@@ -839,7 +844,7 @@ export class KVCollectionStore {
 	 */
 	private indexCommands(doc: Doc, previous?: Doc): KVCommand[] {
 		const id = doc.id
-		// on update only the entries that changed are written
+		// On update only the entries that changed are written
 		const next = this.indexEntries(doc)
 		const prev = previous ? this.indexEntries(previous) : { eq: [], joins: [], range: [] }
 		const same = (a: [string, number][], key: string, score: number) =>
@@ -893,7 +898,7 @@ export class KVCollectionStore {
 				'set',
 				this.keys.doc(this.slug, doc.id),
 				encodeValue(doc),
-				expiry !== undefined ? { pxat: expiry } : undefined,
+				expiry === undefined ? undefined : { pxat: expiry },
 			],
 			...this.indexCommands(doc, previous),
 		]
@@ -909,7 +914,7 @@ export class KVCollectionStore {
 				.filter((f) => (f as { unique?: boolean }).unique && f.name !== 'id')
 				.map((f) => ({ name: f.name, value: doc[f.name] }))
 				.filter((c) => c.value !== null && c.value !== undefined && c.value !== '')
-				// unchanged values were already unique
+				// Unchanged values were already unique
 				.filter((c) => !previous || JSON.stringify(previous[c.name]) !== JSON.stringify(c.value))
 				.map((c) => {
 					const base = {
@@ -954,7 +959,7 @@ export class KVCollectionStore {
 		return new ValidationError({
 			collection: this.slug,
 			errors: fields.map((path) => ({ message: 'Value must be unique', path })),
-		} as never)
+		})
 	}
 
 	async create(args: {
@@ -975,13 +980,13 @@ export class KVCollectionStore {
 		if (ttl?.seconds !== undefined && (doc[ttl.field] === undefined || doc[ttl.field] === null)) {
 			doc[ttl.field] = new Date(this.now() + ttl.seconds * 1000).toISOString()
 		}
-		// the id must be free and unique values unclaimed, checked atomically with the write
+		// The id must be free and unique values unclaimed, checked atomically with the write
 		const unique = this.uniqueGuards(doc)
 		const failed = await this.guarded(
 			[this.unchangedGuard(id, null), ...unique.map((u) => u.guard)],
 			this.writeCommands(doc),
 		)
-		if (failed.length) {
+		if (failed.length > 0) {
 			throw this.uniqueError(failed.map((i) => (i === 0 ? 'id' : unique[i - 1]!.field)))
 		}
 		this.remember(args.req, [doc])
@@ -1007,14 +1012,14 @@ export class KVCollectionStore {
 				[this.unchangedGuard(base.id, base), ...unique.map((u) => u.guard)],
 				this.writeCommands(doc, base),
 			)
-			if (!failed.length) {
+			if (failed.length === 0) {
 				this.remember(req, [doc])
 				return doc
 			}
 			if (!failed.includes(0)) {
 				throw this.uniqueError(failed.map((i) => unique[i - 1]!.field))
 			}
-			// changed (or deleted) by another request: retry on the stored version
+			// Changed (or deleted) by another request: retry on the stored version
 			base = (await this.load([base.id], req))[0] ?? null
 		}
 		if (!base) {
@@ -1035,7 +1040,7 @@ export class KVCollectionStore {
 		}
 		const ttl = this.options.ttl
 		// Payload passes the whole merged document, so an unchanged expiry is not an explicit one:
-		// restart the TTL unless this update actually sets a different expiry.
+		// Restart the TTL unless this update actually sets a different expiry.
 		const explicitExpiry =
 			clean[ttl?.field ?? ''] !== undefined &&
 			clean[ttl?.field ?? ''] !== previous[ttl?.field ?? '']
@@ -1128,20 +1133,20 @@ export class KVCollectionStore {
 		const deleted: Doc[] = []
 		for (const part of chunk(docs, DELETE_CHUNK)) {
 			let pending = part
-			for (let attempt = 0; attempt < WRITE_ATTEMPTS && pending.length; attempt++) {
+			for (let attempt = 0; attempt < WRITE_ATTEMPTS && pending.length > 0; attempt++) {
 				const failed = new Set(
 					await this.guarded(
 						pending.map((doc) => this.unchangedGuard(doc.id, doc)),
 						groupCommands(pending.flatMap((doc) => this.deleteCommands(doc))),
 					),
 				)
-				if (!failed.size) {
+				if (failed.size === 0) {
 					deleted.push(...pending)
 					break
 				}
-				// nothing was deleted: drop documents that are gone, re-read the changed ones, retry
+				// Nothing was deleted: drop documents that are gone, re-read the changed ones, retry
 				pending = await this.load(pending.map((doc) => doc.id))
-				if (attempt === WRITE_ATTEMPTS - 1 && pending.length) {
+				if (attempt === WRITE_ATTEMPTS - 1 && pending.length > 0) {
 					throw new Error(
 						`[payload-kv] "${this.slug}" documents kept changing during the delete; try again`,
 					)
@@ -1164,7 +1169,7 @@ export class KVCollectionStore {
 
 	async deleteMany(args: { req?: Req; where: Where }): Promise<void> {
 		const docs = await this.query(args.where, args.req)
-		if (docs.length) {
+		if (docs.length > 0) {
 			await this.deleteDocs(docs, args.req)
 		}
 	}
@@ -1186,16 +1191,16 @@ export class KVCollectionStore {
 					{ count: PRUNE_CHUNK, offset: 0 },
 				],
 			])) as [string[]]
-			if (!ids.length) {
+			if (ids.length === 0) {
 				break
 			}
 			const [values] = (await this.driver.exec([
 				['mget', ...ids.map((id) => this.keys.doc(this.slug, id))],
 			])) as [unknown[]]
 			const gone = ids.filter((_, i) => values[i] === null || values[i] === undefined)
-			// keys that have not been evicted yet: delete them now
+			// Keys that have not been evicted yet: delete them now
 			const still = ids.filter((_, i) => values[i] !== null && values[i] !== undefined)
-			if (still.length) {
+			if (still.length > 0) {
 				await this.driver.exec(
 					groupCommands(
 						still.flatMap((id) => this.deleteCommands(decodeValue(values[ids.indexOf(id)]) as Doc)),
@@ -1218,7 +1223,7 @@ export class KVCollectionStore {
 	 */
 	async reindex(): Promise<{ documents: number }> {
 		const prefix = this.keys.collectionPrefix(this.slug)
-		// only index keys (`e:` / `z:` / `j:` / `m:` directly after the prefix), never documents
+		// Only index keys (`e:` / `z:` / `j:` / `m:` directly after the prefix), never documents
 		const stale = (await this.driver.keys(prefix)).filter((k) =>
 			/^(e|z|j|m):/.test(k.slice(prefix.length)),
 		)
@@ -1229,7 +1234,7 @@ export class KVCollectionStore {
 		let documents = 0
 		for (let i = 0; i < ids.length; i += 200) {
 			const docs = await this.load(ids.slice(i, i + 200))
-			if (docs.length) {
+			if (docs.length > 0) {
 				await this.driver.exec(docs.flatMap((doc) => this.indexCommands(doc)))
 			}
 			documents += docs.length

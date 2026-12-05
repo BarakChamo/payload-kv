@@ -29,7 +29,9 @@ export type DeviceSession = {
 	user: number | string | { id: number | string }
 }
 
-type UserLike = { id: number | string }
+type UserLike = {
+	id: number | string
+}
 
 /**
  * @description 401: this device is not (or no longer) connected; the client should send the user to
@@ -65,7 +67,7 @@ export class DeviceLimitError extends APIError {
 
 export const deviceIdFrom = (req: PayloadRequest): null | string => {
 	const value = req.headers?.get(DEVICE_HEADER)?.trim()
-	// opaque, client-generated id: keep it short and printable
+	// Opaque, client-generated id: keep it short and printable
 	return value && /^[\w-]{8,128}$/.test(value) ? value : null
 }
 
@@ -91,7 +93,7 @@ export const connectedDevices = async (
 		sort: '-lastSeenAt',
 		where: { user: { equals: user.id } },
 	})
-	return docs as unknown as DeviceSession[]
+	return docs
 }
 
 const findSession = async (
@@ -109,7 +111,7 @@ const findSession = async (
 		req,
 		where: { and: [{ user: { equals: user.id } }, { deviceId: { equals: deviceId } }] },
 	})
-	return docs[0] as unknown as DeviceSession | undefined
+	return docs[0]
 }
 
 /** @description Marks the session active. Updating restarts its TTL (`refreshTTLOnUpdate`). */
@@ -121,14 +123,14 @@ const touch = async (
 	if (!force && Date.now() - Date.parse(session.lastSeenAt) < TOUCH_INTERVAL_MS) {
 		return session
 	}
-	return (await req.payload.update({
+	return req.payload.update({
 		collection: DEVICE_SESSIONS as never,
 		data: { lastSeenAt: new Date().toISOString() } as never,
 		depth: 0,
 		id: session.id,
 		overrideAccess: true,
 		req,
-	})) as unknown as DeviceSession
+	})
 }
 
 /**
@@ -148,7 +150,7 @@ export const claimDevice = async (
 	if (devices.length >= DEVICE_LIMIT) {
 		throw new DeviceLimitError(devices)
 	}
-	return (await req.payload.create({
+	return req.payload.create({
 		collection: DEVICE_SESSIONS as never,
 		data: {
 			deviceId,
@@ -159,7 +161,7 @@ export const claimDevice = async (
 		depth: 0,
 		overrideAccess: true,
 		req,
-	})) as unknown as DeviceSession
+	})
 }
 
 /**
@@ -223,7 +225,7 @@ export const withDevice =
 /** @description Account endpoints, mounted on the users collection (`/api/users/devices...`). */
 export const deviceEndpoints: Endpoint[] = [
 	{
-		// the account's connected devices; `current` marks the calling device
+		// The account's connected devices; `current` marks the calling device
 		handler: withDevice(async (req) => {
 			const current = deviceIdFrom(req)
 			const devices = await connectedDevices(req, req.user!)
@@ -242,7 +244,7 @@ export const deviceEndpoints: Endpoint[] = [
 		path: '/devices',
 	},
 	{
-		// keep-alive for clients that are open but idle (e.g. a paused player)
+		// Keep-alive for clients that are open but idle (e.g. a paused player)
 		handler: withDevice(async () => Response.json({ ok: true })),
 		method: 'post',
 		path: '/devices/heartbeat',

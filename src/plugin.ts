@@ -25,14 +25,10 @@ import type { KVDriver } from './drivers/types.js'
 import { decodeValue } from './drivers/types.js'
 import { upstashDriver } from './drivers/upstash.js'
 import { getKVFieldDef, isSynced, refStorageName, snapshotName } from './fields.js'
-import {
-	applyQueryState,
-	AttachedQuery,
-	type CountState,
-	SORT_STATE,
-	type SortState,
-} from './query/attached.js'
-import { type FieldRegistry, KVService } from './service.js'
+import { applyQueryState, AttachedQuery, SORT_STATE } from './query/attached.js'
+import type { CountState, SortState } from './query/attached.js'
+import { KVService } from './service.js'
+import type { FieldRegistry } from './service.js'
 import type {
 	KVFieldDef,
 	KVPluginOptions,
@@ -126,7 +122,7 @@ const collectTopLevel = (fields: Field[]): AnyField[] => {
 			out.push(f)
 			return f
 		},
-		() => undefined,
+		() => {},
 	)
 	return out
 }
@@ -189,7 +185,7 @@ const resolveKVCollection = (
 }
 
 const env = (name: string): string | undefined =>
-	typeof process !== 'undefined' ? process.env?.[name] : undefined
+	typeof process === 'undefined' ? undefined : process.env?.[name]
 
 const NO_DRIVER =
 	'[payload-kv] No KV driver: pass `driver` (upstashDriver(), vercelKVDriver(), cloudflareKVDriver(...)) or set UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN (or KV_REST_API_URL + KV_REST_API_TOKEN).'
@@ -200,8 +196,12 @@ const NO_DRIVER =
  */
 const unconfiguredDriver = (): KVDriver => ({
 	capabilities: { atomic: true, consistency: 'strong', minTTLSeconds: 1 },
-	exec: () => Promise.reject(new Error(NO_DRIVER)),
-	keys: () => Promise.reject(new Error(NO_DRIVER)),
+	exec: async () => {
+		throw new Error(NO_DRIVER)
+	},
+	keys: async () => {
+		throw new Error(NO_DRIVER)
+	},
 	name: 'unconfigured',
 })
 
@@ -289,11 +289,11 @@ const findReferences = (
 }
 
 const forceSelect = (collection: AnyField, forced: Record<string, true>) => {
-	if (!Object.keys(forced).length) {
+	if (Object.keys(forced).length === 0) {
 		return
 	}
 	if (payloadMajorVersion() === 3) {
-		collection.forceSelect = { ...(collection.forceSelect ?? {}), ...forced }
+		collection.forceSelect = { ...collection.forceSelect, ...forced }
 	} else {
 		const previous = collection.select as ((args: AnyField) => unknown) | undefined
 		collection.select = (args: { select?: Record<string, unknown> }) => {
@@ -330,7 +330,7 @@ export const kvPlugin =
 		const kvCollections = new Map<string, ResolvedKVCollection>()
 		const requested = new Map<string, unknown>(Object.entries(options.collections ?? {}))
 		for (const c of collections) {
-			const custom = (c.custom as Record<string, unknown> | undefined)?.kv
+			const custom = c.custom?.kv
 			if (custom && !requested.has(c.slug)) {
 				requested.set(c.slug, custom)
 			}
@@ -422,7 +422,7 @@ export const kvPlugin =
 			}
 		}
 
-		// pass 1: collect defs, validate
+		// Pass 1: collect defs, validate
 		for (const c of collections) {
 			const defs = new Map<string, KVFieldDef>()
 			mapTopLevel(
@@ -442,7 +442,7 @@ export const kvPlugin =
 						`KV field "${path}" on "${c.slug}" must be top-level (or inside rows/collapsibles/unnamed tabs)`,
 					),
 			)
-			if (!defs.size) {
+			if (defs.size === 0) {
 				continue
 			}
 			if (kvSlugs.has(c.slug)) {
@@ -509,7 +509,7 @@ export const kvPlugin =
 			registry.set(c.slug, defs)
 		}
 
-		if (kvSlugs.size && !options.disabled) {
+		if (kvSlugs.size > 0 && !options.disabled) {
 			const refs: string[] = []
 			for (const c of collections) {
 				if (!kvSlugs.has(c.slug)) {
@@ -519,7 +519,7 @@ export const kvPlugin =
 			for (const g of config.globals ?? []) {
 				findReferences(g.fields, kvSlugs, `${g.slug}.`, refs)
 			}
-			if (refs.length) {
+			if (refs.length > 0) {
 				fail(
 					`database fields cannot reference KV collections with relationship/upload/join fields: ${refs.join(', ')}. Use kvRef() / kvJoin() instead.`,
 				)
@@ -528,14 +528,14 @@ export const kvPlugin =
 
 		const service = new KVService(options, registry, kvCollections)
 
-		// pass 2: wire hooks
+		// Pass 2: wire hooks
 		collections = collections.map((original) => {
 			const defs = registry.get(original.slug)
 			if (!defs) {
 				return original
 			}
 			const slug = original.slug
-			const c: AnyField = { ...original, hooks: { ...(original.hooks ?? {}) } }
+			const c: AnyField = { ...original, hooks: { ...original.hooks } }
 			const extraFields: Field[] = []
 			const forced: Record<string, true> = {}
 
@@ -555,7 +555,7 @@ export const kvPlugin =
 							hasMany: def.hasMany ?? false,
 							hidden: true,
 							index: true,
-						} as Field)
+						})
 						forced[storage] = true
 						if (options.disabled) {
 							return f
@@ -563,7 +563,7 @@ export const kvPlugin =
 						const refHook = readHook(service, slug, def)
 						return {
 							...f,
-							hooks: { ...(f.hooks ?? {}), afterRead: [refHook, ...(f.hooks?.afterRead ?? [])] },
+							hooks: { ...f.hooks, afterRead: [refHook, ...(f.hooks?.afterRead ?? [])] },
 						}
 					}
 					if (isSynced(def)) {
@@ -579,17 +579,17 @@ export const kvPlugin =
 					if (options.disabled) {
 						return f
 					}
-					// first, so the field's own afterRead hooks see the KV value
+					// First, so the field's own afterRead hooks see the KV value
 					const hook = readHook(service, slug, def)
 					const afterRead = [hook, ...(f.hooks?.afterRead ?? [])]
 					if (def.kind === 'value') {
-						// last: what the document shows (after the field's own hooks) is what an unchanged save
-						// submits back, so that is the value to compare writes against
+						// Last: what the document shows (after the field's own hooks) is what an unchanged save
+						// Submits back, so that is the value to compare writes against
 						afterRead.push(rememberHook(service, slug, def.name))
 					}
-					return { ...f, hooks: { ...(f.hooks ?? {}), afterRead } }
+					return { ...f, hooks: { ...f.hooks, afterRead } }
 				},
-				() => undefined,
+				() => {},
 			)
 			c.fields.push(...extraFields)
 			forceSelect(c, forced)
@@ -605,7 +605,7 @@ export const kvPlugin =
 				['counter', 'list', 'set', 'value'].includes(d.kind),
 			)
 
-			if (refs.length) {
+			if (refs.length > 0) {
 				const beforeChange: CollectionBeforeChangeHook = ({ data, operation, req }) => {
 					for (const def of refs) {
 						const value = data[def.name]
@@ -617,13 +617,13 @@ export const kvPlugin =
 							if (
 								stored === undefined ||
 								stored === null ||
-								(Array.isArray(stored) && !stored.length)
+								(Array.isArray(stored) && stored.length === 0)
 							) {
 								throw new ValidationError(
 									{
 										collection: slug,
 										errors: [{ message: 'This field is required.', path: def.name }],
-									} as never,
+									},
 									req.t,
 								)
 							}
@@ -662,16 +662,12 @@ export const kvPlugin =
 				if (operation === 'read' && a.id !== undefined) {
 					return args
 				}
-				return query.run(a, operation, req as PayloadRequest)
+				return query.run(a, operation, req)
 			}) as unknown as CollectionBeforeOperationHook
 			const afterOperation: CollectionAfterOperationHook = ({ args, operation, result }) => {
 				const state = (args as AnyField)?.[SORT_STATE] as CountState | SortState | undefined
 				if (state && result && typeof result === 'object') {
-					return applyQueryState(
-						operation,
-						result as unknown as Record<string, unknown>,
-						state,
-					) as never
+					return applyQueryState(operation, result as unknown as Record<string, unknown>, state)
 				}
 				return result
 			}
@@ -686,7 +682,7 @@ export const kvPlugin =
 		})
 
 		config.collections = collections
-		config.custom = { ...(config.custom ?? {}), [PLUGIN_KEY]: service }
+		config.custom = { ...config.custom, [PLUGIN_KEY]: service }
 		if (options.driver?.name === 'unconfigured') {
 			const previousOnInit = config.onInit
 			config.onInit = async (payload) => {
@@ -725,7 +721,7 @@ export const kvPlugin =
 								schedule: [{ cron: options.sync.schedule, queue: options.sync.queue ?? 'default' }],
 							}
 						: {}),
-				} as TaskConfig)
+				})
 			}
 			if (anyTTL) {
 				tasks.push({
@@ -733,9 +729,9 @@ export const kvPlugin =
 					handler: async ({ req }) => ({ output: await getKV(req.payload).prune() }),
 					label: 'payload-kv: prune expired KV documents',
 					outputSchema: [{ name: 'removed', type: 'number' }],
-				} as TaskConfig)
+				})
 			}
-			config.jobs = { ...(config.jobs ?? {}), tasks: [...(config.jobs?.tasks ?? []), ...tasks] }
+			config.jobs = { ...config.jobs, tasks: [...(config.jobs?.tasks ?? []), ...tasks] }
 		}
 
 		config.endpoints = [
@@ -743,13 +739,13 @@ export const kvPlugin =
 			...rootEndpoints(options.sync?.secret ?? process.env.CRON_SECRET),
 		]
 
-		if (options.graphQL !== false && registry.size) {
+		if (options.graphQL !== false && registry.size > 0) {
 			const previous = config.graphQL?.mutations
 			config.graphQL = {
-				...(config.graphQL ?? {}),
+				...config.graphQL,
 				mutations: (graphQL, ctx) => ({
 					...(typeof previous === 'function' ? previous(graphQL, ctx) : {}),
-					...kvMutations(graphQL as never),
+					...kvMutations(graphQL),
 				}),
 			}
 		}
@@ -782,7 +778,7 @@ const normalizeRef = (value: unknown, hasMany: boolean): unknown => {
 
 /** @description Collection read access, resolved once per request and KV collection. */
 const accessCache = new WeakMap<object, Map<string, Promise<boolean | Where>>>()
-const readAccessFor = (req: PayloadRequest, slug: string): Promise<boolean | Where> => {
+const readAccessFor = async (req: PayloadRequest, slug: string): Promise<boolean | Where> => {
 	let byCollection = accessCache.get(req)
 	if (!byCollection) {
 		byCollection = new Map()
@@ -802,7 +798,7 @@ const readAccessFor = (req: PayloadRequest, slug: string): Promise<boolean | Whe
  */
 const accessPlans = new WeakMap<object, Map<string, Promise<string[] | undefined>>>()
 const MAX_ACCESS_IDS = 1000
-const accessPlanFor = (
+const accessPlanFor = async (
 	req: PayloadRequest,
 	store: KVCollectionStore,
 	access: Where,
@@ -862,7 +858,7 @@ const readHook =
 		const { data, field, overrideAccess, req, showHiddenFields, siblingData, value } = args
 		// Payload strips hidden fields before hooks run, while a KV field is still empty: hide it here
 		if ((field as AnyField | undefined)?.hidden && !showHiddenFields) {
-			return undefined
+			return
 		}
 		const doc = (data ?? siblingData) as AnyField | undefined
 		const id = doc?.id as number | string | undefined
@@ -874,7 +870,7 @@ const readHook =
 			service.options.skipKVOnAuth !== false &&
 			isAuthLookup(args as AnyField)
 		) {
-			return undefined
+			return
 		}
 		// Payload checks field read access after hooks run: check first so denied fields cost no KV read
 		const readAccess = (field as AnyField | undefined)?.access?.read as
@@ -884,7 +880,7 @@ const readHook =
 			if (
 				!(await readAccess({ id, collection: args.collection, data: doc, doc, req, siblingData }))
 			) {
-				return undefined
+				return
 			}
 		}
 		switch (def.kind) {
@@ -896,13 +892,9 @@ const readHook =
 				const key = service.keys.field(slug, id, def.set)
 				return Boolean(await service.batcher.load(['sismember', key, String(user.id)]))
 			}
-			case 'join':
-				return readJoin(
-					service,
-					def,
-					id,
-					overrideAccess ? undefined : (req as PayloadRequest | undefined),
-				)
+			case 'join': {
+				return readJoin(service, def, id, overrideAccess ? undefined : req)
+			}
 			case 'ref': {
 				if (value !== undefined) {
 					return value
@@ -913,8 +905,9 @@ const readHook =
 				}
 				return def.hasMany ? [] : null
 			}
-			default:
+			default: {
 				return service.readField(slug, id, def, req)
+			}
 		}
 	}
 
@@ -946,8 +939,8 @@ const readJoin = async (
 	const key = store.joinKey(def.on, path, desc, id)
 	const limit = def.limit ?? 10
 	// Goes out with the first batch: does the collection hold any expired document that is still
-	// indexed? Usually not (prune / lazy cleanup), and then the join needs no expiry check. The bound is
-	// rounded up to the second so every document of a page shares the same (merged) command.
+	// Indexed? Usually not (prune / lazy cleanup), and then the join needs no expiry check. The bound is
+	// Rounded up to the second so every document of a page shares the same (merged) command.
 	// (a failed probe counts as "maybe": the expiry check then runs, and reports the error)
 	const expiredProbe = store.options.ttl
 		? service.batcher
@@ -961,7 +954,7 @@ const readJoin = async (
 		: undefined
 	/** @description Drops ids whose documents expired but are still indexed (until prune runs). */
 	const unexpired = async (ids: string[]): Promise<string[]> => {
-		if (!expiredProbe || !ids.length || !Number(await expiredProbe)) {
+		if (!expiredProbe || ids.length === 0 || !Number(await expiredProbe)) {
 			return ids
 		}
 		const expiries = (await service.batcher.load([
@@ -976,11 +969,11 @@ const readJoin = async (
 	}
 
 	// Access answered by indexes (e.g. `{ user: { equals: me } }`): intersect with the join index via
-	// one ZMSCORE — no document loads, no scanning past documents the user can't see.
+	// One ZMSCORE — no document loads, no scanning past documents the user can't see.
 	if (access !== true && req) {
-		const allowed = await accessPlanFor(req, store, access as Where)
+		const allowed = await accessPlanFor(req, store, access)
 		if (allowed) {
-			if (!allowed.length) {
+			if (allowed.length === 0) {
 				return []
 			}
 			const scores = (await service.batcher.load(['zmscore', key, ...allowed])) as unknown[]
@@ -1020,12 +1013,14 @@ const readJoin = async (
 			out.push(...(await unexpired(ids)))
 		} else {
 			const raws = await Promise.all(
-				ids.map((rid) => service.batcher.load(['get', service.keys.doc(def.collection, rid)])),
+				ids.map(async (rid) =>
+					service.batcher.load(['get', service.keys.doc(def.collection, rid)]),
+				),
 			)
 			ids.forEach((rid, i) => {
 				const docValue =
 					raws[i] === null || raws[i] === undefined ? null : (decodeValue(raws[i]) as AnyField)
-				if (docValue && store.matches(docValue, access as Where)) {
+				if (docValue && store.matches(docValue, access)) {
 					out.push(rid)
 				}
 			})

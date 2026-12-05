@@ -24,11 +24,11 @@ export class KVService {
 	readonly keys: Keys
 	readonly options: ResolvedKVPluginOptions
 	payload?: Payload
-	private pendingByTx = new Map<number | string, KVCommand[]>()
+	private readonly pendingByTx = new Map<number | string, KVCommand[]>()
 	/** @description Documents known to exist (atomic API with overrideAccess), id → expiry (ms). */
 	readonly existing = new Map<string, number>()
 	/** @description Access checks of the atomic API, per request (see `KVApi.checkDocumentAccess`). */
-	private accessChecks = new WeakMap<object, Map<string, Promise<void>>>()
+	private readonly accessChecks = new WeakMap<object, Map<string, Promise<void>>>()
 
 	/**
 	 * @description One cache per incoming request, keyed by its dataloader: every Local API call made with the
@@ -81,11 +81,11 @@ export class KVService {
 		req: Partial<PayloadRequest> | undefined,
 		commands: KVCommand[],
 	): Promise<void> {
-		if (!commands.length) {
+		if (commands.length === 0) {
 			return
 		}
 		const raw = req?.transactionID as unknown
-		const tx = raw instanceof Promise ? await raw.catch(() => undefined) : raw
+		const tx = raw instanceof Promise ? await raw.catch(() => {}) : raw
 		if (typeof tx === 'string' || typeof tx === 'number') {
 			const list = this.pendingByTx.get(tx) ?? []
 			list.push(...commands)
@@ -102,7 +102,7 @@ export class KVService {
 
 	/** @description Drops cached reads (cacheTTL) of keys a batch wrote. */
 	invalidateWritten(commands: KVCommand[]): void {
-		if (!this.cache.size) {
+		if (this.cache.size === 0) {
 			return
 		}
 		for (const cmd of commands) {
@@ -129,7 +129,7 @@ export class KVService {
 	}
 
 	async onRollback(tx: unknown): Promise<void> {
-		const id = (tx instanceof Promise ? await tx.catch(() => undefined) : tx) as number | string
+		const id = (tx instanceof Promise ? await tx.catch(() => {}) : tx) as number | string
 		this.pendingByTx.delete(id)
 	}
 
@@ -138,7 +138,7 @@ export class KVService {
 	 * see them.
 	 */
 	overlay(req: Partial<PayloadRequest> | undefined): Map<string, unknown> | undefined {
-		const ctx = req?.context as Record<string, unknown> | undefined
+		const ctx = req?.context
 		return ctx?.[OVERLAY] as Map<string, unknown> | undefined
 	}
 
@@ -171,7 +171,7 @@ export class KVService {
 
 	/** @description True when `value` is what this request last read (or wrote) for `key`. */
 	unchanged(req: Partial<PayloadRequest> | undefined, key: string, value: unknown): boolean {
-		const ctx = req?.context as Record<string, unknown> | undefined
+		const ctx = req?.context
 		const previous = (ctx?.[READS] as Map<string, string> | undefined)?.get(key)
 		return (
 			previous !== undefined &&
@@ -191,7 +191,7 @@ export class KVService {
 	}
 
 	snapshot(req: Partial<PayloadRequest> | undefined, key: string): unknown {
-		const ctx = req?.context as Record<string, unknown> | undefined
+		const ctx = req?.context
 		return (ctx?.[SNAPSHOTS] as Map<string, unknown> | undefined)?.get(key)
 	}
 
@@ -267,7 +267,7 @@ export class KVService {
 		if (ttl) {
 			this.cache.set(key, { expires: Date.now() + ttl * 1000, value })
 			if (this.cache.size > 10_000) {
-				// drop the oldest entries (Map keeps insertion order)
+				// Drop the oldest entries (Map keeps insertion order)
 				for (const k of [...this.cache.keys()].slice(0, 1000)) {
 					this.cache.delete(k)
 				}
@@ -321,7 +321,7 @@ export class KVService {
 					const raw = (await this.batcher.load(['smembers', key])) as string[]
 					value = raw?.length ? [...raw].sort() : null
 				} else {
-					// the index holds the member count (kept by the same atomic script as the set), so one
+					// The index holds the member count (kept by the same atomic script as the set), so one
 					// ZMSCORE answers the whole page; a missing entry means no members
 					const n = def.index
 						? toNumber(
@@ -336,8 +336,9 @@ export class KVService {
 				}
 				break
 			}
-			default:
+			default: {
 				return undefined
+			}
 		}
 
 		if (value === null && isSynced(def)) {
@@ -346,7 +347,7 @@ export class KVService {
 				const snap = this.snapshot(req, `${slug}:${id}:${snapshotName(def)}`)
 				if (snap !== null && snap !== undefined) {
 					// A pending (not yet synced) change means KV is authoritative and the value is empty on
-					// purpose (cleared, last member removed): only a lost key is restored from the snapshot.
+					// Purpose (cleared, last member removed): only a lost key is restored from the snapshot.
 					const pending = await this.batcher.load([
 						'sismember',
 						this.keys.dirty(slug, def.name),
@@ -406,7 +407,7 @@ export class KVService {
 				return
 			}
 			case 'list': {
-				if (!Array.isArray(snap) || !snap.length) {
+				if (!Array.isArray(snap) || snap.length === 0) {
 					return
 				}
 				const [exists] = await this.driver.exec([['exists', key]])
@@ -416,7 +417,7 @@ export class KVService {
 				return
 			}
 			case 'set': {
-				if (!Array.isArray(snap) || !snap.length) {
+				if (!Array.isArray(snap) || snap.length === 0) {
 					return
 				}
 				const [exists] = await this.driver.exec([['exists', key]])
@@ -430,8 +431,9 @@ export class KVService {
 				}
 				return
 			}
-			default:
+			default: {
 				return
+			}
 		}
 	}
 
@@ -440,29 +442,38 @@ export class KVService {
 		const key = this.keys.field(slug, id, def.name)
 		switch (def.kind) {
 			case 'counter':
-			case 'value':
+			case 'value': {
 				return ['get', key]
-			case 'list':
+			}
+			case 'list': {
 				return ['lrange', key, 0, -1]
-			case 'set':
+			}
+			case 'set': {
 				return ['smembers', key]
-			default:
+			}
+			default: {
 				return undefined
+			}
 		}
 	}
 
 	decodeSnapshot(def: KVFieldDef, raw: unknown): unknown {
 		switch (def.kind) {
-			case 'counter':
+			case 'counter': {
 				return toNumber(raw)
-			case 'value':
+			}
+			case 'value': {
 				return raw === null || raw === undefined ? null : decodeValue(raw)
-			case 'list':
-				return Array.isArray(raw) && raw.length ? raw.map(decodeValue) : null
-			case 'set':
-				return Array.isArray(raw) && raw.length ? [...raw].map(String).sort() : null
-			default:
+			}
+			case 'list': {
+				return Array.isArray(raw) && raw.length > 0 ? raw.map(decodeValue) : null
+			}
+			case 'set': {
+				return Array.isArray(raw) && raw.length > 0 ? [...raw].map(String).sort() : null
+			}
+			default: {
 				return null
+			}
 		}
 	}
 

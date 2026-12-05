@@ -28,7 +28,7 @@ export const localRedisURL = (): string => {
 				return route.url
 			}
 		} catch {
-			// portless not installed or proxy not running
+			// Portless not installed or proxy not running
 		}
 	}
 	return 'http://127.0.0.1:8079'

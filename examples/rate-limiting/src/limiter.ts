@@ -56,7 +56,7 @@ export const createRateLimiter = (
 			const [count, , prevRaw, blockRaw] = await driver.exec(
 				[
 					['incrby', current, cost],
-					// the counter is still needed as "previous window" during the next window
+					// The counter is still needed as "previous window" during the next window
 					['pexpireat', current, start + 2 * w],
 					['get', previous],
 					['get', blockKey(client)],
@@ -94,10 +94,10 @@ export const createRateLimiter = (
 			// When will a request of the same cost fit again?
 			let waitUntil: number
 			if (cur + cost <= rule.limit && prev > 0) {
-				// later in this window, once enough of the previous window has slid out
+				// Later in this window, once enough of the previous window has slid out
 				waitUntil = start + w * (1 - (rule.limit - cur - cost) / prev)
 			} else {
-				// in the next window, where this window's count becomes the (shrinking) previous one
+				// In the next window, where this window's count becomes the (shrinking) previous one
 				waitUntil = start + w + w * Math.max(0, 1 - (rule.limit - cost) / cur)
 			}
 			return {

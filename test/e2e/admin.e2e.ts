@@ -1,4 +1,5 @@
-import { expect, type Page, test } from '@playwright/test'
+import { expect, test } from '@playwright/test'
+import type { Page } from '@playwright/test'
 
 const login = async (page: Page) => {
 	await page.goto('/admin')
@@ -11,12 +12,16 @@ const login = async (page: Page) => {
 	await expect(page).not.toHaveURL(/login/, { timeout: 60_000 })
 }
 
-type Post = { id: number; title: string; views: number }
+type Post = {
+	id: number
+	title: string
+	views: number
+}
 
 const posts = async (page: Page, query = ''): Promise<Post[]> =>
 	((await (await page.request.get(`/api/posts?limit=100${query}`)).json()) as { docs: Post[] }).docs
 
-const save = (page: Page) => page.getByRole('button', { exact: true, name: 'Save' }).click()
+const save = async (page: Page) => page.getByRole('button', { exact: true, name: 'Save' }).click()
 
 test.beforeEach(async ({ page }) => {
 	await login(page)

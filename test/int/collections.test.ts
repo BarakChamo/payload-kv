@@ -2,7 +2,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vite
 
 import { getKV } from '../../src/index.js'
 import { getService } from '../../src/service.js'
-import { setupTestPayload, type TestContext } from '../helpers/payload.js'
+import { setupTestPayload } from '../helpers/payload.js'
+import type { TestContext } from '../helpers/payload.js'
 
 let t: TestContext
 const O = { overrideAccess: true } as const
@@ -10,6 +11,7 @@ const O = { overrideAccess: true } as const
 beforeAll(async () => {
 	t = await setupTestPayload()
 })
+
 afterAll(async () => {
 	await t?.cleanup()
 })
@@ -17,10 +19,10 @@ afterEach(() => {
 	vi.useRealTimers()
 })
 
-const reserve = (data: Record<string, unknown>) =>
+const reserve = async (data: Record<string, unknown>) =>
 	t.payload.create({
 		collection: 'reservations',
-		data: { code: `R-${Math.random().toString(36).slice(2, 8)}`, ...data } as never,
+		data: { code: `R-${Math.random().toString(36).slice(2, 8)}`, ...data },
 		...O,
 	})
 
@@ -95,7 +97,7 @@ describe('KV collections', () => {
 			).totalDocs,
 		).toBe(0)
 		await expect(reserve({ code: long })).rejects.toThrow()
-		// a value starting with "!" never collides with "no value"
+		// A value starting with "!" never collides with "no value"
 		await reserve({ code: '!null' })
 		expect(
 			(
@@ -137,14 +139,14 @@ describe('KV collections', () => {
 		expect(page.docs.map((d) => d.id)).toEqual([real.id])
 		expect(page.totalDocs).toBe(1)
 
-		// creating with an id that already exists fails instead of overwriting (and corrupting indexes)
+		// Creating with an id that already exists fails instead of overwriting (and corrupting indexes)
 		await t.payload.create({
 			collection: 'presence',
-			data: { id: 'dup-1', room: 'a' } as never,
+			data: { id: 'dup-1', room: 'a' },
 			...O,
 		})
 		await expect(
-			t.payload.create({ collection: 'presence', data: { id: 'dup-1', room: 'b' } as never, ...O }),
+			t.payload.create({ collection: 'presence', data: { id: 'dup-1', room: 'b' }, ...O }),
 		).rejects.toThrow()
 		const inA = await t.payload.find({
 			collection: 'presence',
@@ -157,12 +159,12 @@ describe('KV collections', () => {
 				.totalDocs,
 		).toBe(0)
 
-		// unique on a number field (range-indexed)
-		await t.payload.create({ collection: 'presence', data: { room: 'u', seq: 5 } as never, ...O })
+		// Unique on a number field (range-indexed)
+		await t.payload.create({ collection: 'presence', data: { room: 'u', seq: 5 }, ...O })
 		await expect(
-			t.payload.create({ collection: 'presence', data: { room: 'u', seq: 5 } as never, ...O }),
+			t.payload.create({ collection: 'presence', data: { room: 'u', seq: 5 }, ...O }),
 		).rejects.toThrow()
-		await t.payload.create({ collection: 'presence', data: { room: 'u', seq: 6 } as never, ...O })
+		await t.payload.create({ collection: 'presence', data: { room: 'u', seq: 6 }, ...O })
 
 		// `in: []` matches nothing (Redis rejects a SUNION without keys)
 		expect(
@@ -190,7 +192,7 @@ describe('KV collections', () => {
 		}
 		const tricky = await t.payload.create({
 			collection: 'presence',
-			data: { id: 'org:m:42:e:x', room: 'r' } as never,
+			data: { id: 'org:m:42:e:x', room: 'r' },
 			...O,
 		})
 		await getKV(t.payload).reindexCollection('presence')
@@ -210,7 +212,7 @@ describe('KV collections', () => {
 	test('find: filters (indexed and scanned), sort, pagination, nested and hasMany fields', async () => {
 		const post = await t.payload.create({
 			collection: 'posts',
-			data: { title: 'Event' } as never,
+			data: { title: 'Event' },
 			...O,
 		})
 		for (let i = 1; i <= 7; i++) {
@@ -225,9 +227,9 @@ describe('KV collections', () => {
 		}
 		const base = { collection: 'reservations' as const, limit: 100, ...O }
 		const codes = async (args: Record<string, unknown>) =>
-			(
-				(await t.payload.find({ ...base, ...args } as never)).docs as unknown as { code: string }[]
-			).map((d) => d.code)
+			((await t.payload.find({ ...base, ...args })).docs as unknown as { code: string }[]).map(
+				(d) => d.code,
+			)
 		const scoped = (w: Record<string, unknown>): any => ({
 			and: [{ post: { equals: post.id } }, w],
 		})
@@ -237,21 +239,19 @@ describe('KV collections', () => {
 			'F-6',
 			'F-7',
 		])
-		expect(await codes({ sort: '-seats', where: scoped({ seats: { greater_than: 4 } }) })).toEqual([
-			'F-7',
-			'F-6',
-			'F-5',
-		])
-		expect(
-			await codes({ sort: 'seats', where: scoped({ seats: { less_than_equal: 2 } }) }),
-		).toEqual(['F-1', 'F-2'])
+		await expect(
+			codes({ sort: '-seats', where: scoped({ seats: { greater_than: 4 } }) }),
+		).resolves.toEqual(['F-7', 'F-6', 'F-5'])
+		await expect(
+			codes({ sort: 'seats', where: scoped({ seats: { less_than_equal: 2 } }) }),
+		).resolves.toEqual(['F-1', 'F-2'])
 		expect((await codes({ where: scoped({ 'meta.source': { equals: 'app' } }) })).sort()).toEqual([
 			'F-2',
 			'F-4',
 			'F-6',
 		])
-		expect(await codes({ where: scoped({ tags: { contains: 'vip' } }) })).toEqual(['F-3'])
-		expect(await codes({ where: scoped({ code: { like: 'f-7' } }) })).toEqual(['F-7'])
+		await expect(codes({ where: scoped({ tags: { contains: 'vip' } }) })).resolves.toEqual(['F-3'])
+		await expect(codes({ where: scoped({ code: { like: 'f-7' } }) })).resolves.toEqual(['F-7'])
 		expect(
 			(
 				await codes({
@@ -270,7 +270,7 @@ describe('KV collections', () => {
 			page: 2,
 			sort: 'seats',
 			where: scoped({}),
-		} as never)
+		})
 		expect(page.docs.map((d) => (d as unknown as { code: string }).code)).toEqual([
 			'F-4',
 			'F-5',
@@ -295,7 +295,7 @@ describe('KV collections', () => {
 			(distinct as unknown as { values: { status: string }[] }).values.map((v) => v.status),
 		).toEqual(['confirmed', 'held'])
 
-		// default sort is newest first, paged directly from the sorted set
+		// Default sort is newest first, paged directly from the sorted set
 		const newest = await t.payload.find({ collection: 'reservations', limit: 2, ...O })
 		expect(newest.docs.map((d) => (d as unknown as { code: string }).code)).toEqual(['F-7', 'F-6'])
 	})
@@ -346,7 +346,7 @@ describe('KV collections', () => {
 		})
 		vi.setSystemTime(Date.now() + 901_000)
 		if (t.kv === 'upstash') {
-			// real Redis expires keys on its own clock — wait it out is too slow; delete the key to simulate expiry
+			// Real Redis expires keys on its own clock — wait it out is too slow; delete the key to simulate expiry
 			await t.driver.exec([['del', `${t.prefix}:v1:c:reservations:d:${doc.id}`]])
 		}
 		await expect(
@@ -361,7 +361,7 @@ describe('KV collections', () => {
 		const codes = held.docs.map((d) => (d as unknown as { code: string }).code)
 		expect(codes).not.toContain('TTL-1')
 		expect(codes).toContain('TTL-KEEP')
-		// the lazy cleanup removed index entries of the expired doc
+		// The lazy cleanup removed index entries of the expired doc
 		const [member] = await t.driver.exec([
 			['sismember', `${t.prefix}:v1:c:reservations:e:status:held`, String(doc.id)],
 		])
@@ -432,7 +432,7 @@ describe('relationships between database and KV documents', () => {
 	test('KV → database: relationship fields populate with depth', async () => {
 		const post = await t.payload.create({
 			collection: 'posts',
-			data: { score: 5, title: 'Concert' } as never,
+			data: { score: 5, title: 'Concert' },
 			...O,
 		})
 		await getKV(t.payload).incr({ by: 7, collection: 'posts', field: 'views', id: post.id, ...O })
@@ -446,26 +446,26 @@ describe('relationships between database and KV documents', () => {
 		const r = await reserve({ code: 'REF-1', seats: 4 })
 		const post = await t.payload.create({
 			collection: 'posts',
-			data: { pinnedReservation: r.id, title: 'Pinned' } as never,
+			data: { pinnedReservation: r.id, title: 'Pinned' },
 			...O,
 		})
 		const shallow = await t.payload.findByID({ collection: 'posts', depth: 0, id: post.id, ...O })
 		expect(shallow.pinnedReservation).toBe(r.id)
 		const deep = await t.payload.findByID({ collection: 'posts', depth: 1, id: post.id, ...O })
 		expect(deep.pinnedReservation).toMatchObject({ code: 'REF-1', id: r.id, seats: 4 })
-		// query by the ref
+		// Query by the ref
 		const byRef = await t.payload.find({
 			collection: 'posts',
 			where: { pinnedReservation: { equals: r.id } },
 			...O,
 		})
 		expect(byRef.docs.map((d) => d.id)).toEqual([post.id])
-		// the storage column is hidden
+		// The storage column is hidden
 		expect(deep).not.toHaveProperty('pinnedReservationKvRef')
-		// clearing
+		// Clearing
 		const cleared = await t.payload.update({
 			collection: 'posts',
-			data: { pinnedReservation: null } as never,
+			data: { pinnedReservation: null },
 			id: post.id,
 			...O,
 		})
@@ -476,7 +476,7 @@ describe('relationships between database and KV documents', () => {
 		vi.useFakeTimers({ now: Date.now(), toFake: ['Date'] })
 		const post = await t.payload.create({
 			collection: 'posts',
-			data: { title: 'Join TTL' } as never,
+			data: { title: 'Join TTL' },
 			...O,
 		})
 		await reserve({
@@ -500,7 +500,7 @@ describe('relationships between database and KV documents', () => {
 	test('database → KV: kvJoin lists KV documents pointing at the document (one multi-level query)', async () => {
 		const post = await t.payload.create({
 			collection: 'posts',
-			data: { title: 'Joined' } as never,
+			data: { title: 'Joined' },
 			...O,
 		})
 		const r1 = await reserve({ code: 'JOIN-1', post: post.id, user: t.users.bob.id })
@@ -510,7 +510,7 @@ describe('relationships between database and KV documents', () => {
 		const ids = await t.payload.findByID({ collection: 'posts', depth: 0, id: post.id, ...O })
 		expect(ids.reservations).toEqual([r2.id, r1.id])
 
-		// users (Postgres/SQLite/Mongo) → reservations (KV) → post (database) → views (KV)
+		// Users (Postgres/SQLite/Mongo) → reservations (KV) → post (database) → views (KV)
 		const user = await t.payload.findByID({
 			collection: 'users',
 			depth: 2,
@@ -525,7 +525,7 @@ describe('relationships between database and KV documents', () => {
 			['JOIN-1', 'Joined'],
 		])
 
-		// access control applies to the joined KV documents
+		// Access control applies to the joined KV documents
 		const asAlice = await (await t.api('GET', `/posts/${post.id}?depth=1`, { as: 'alice' })).json()
 		expect(asAlice.reservations).toEqual([])
 		const asAdmin = await (await t.api('GET', `/posts/${post.id}?depth=1`, { as: 'admin' })).json()

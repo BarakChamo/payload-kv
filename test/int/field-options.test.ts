@@ -2,7 +2,8 @@ import type { CollectionConfig } from 'payload'
 import { afterAll, beforeAll, expect, test } from 'vitest'
 
 import { getKV, kvCounter, kvValue } from '../../src/index.js'
-import { setupTestPayload, type TestContext } from '../helpers/payload.js'
+import { setupTestPayload } from '../helpers/payload.js'
+import type { TestContext } from '../helpers/payload.js'
 
 let t: TestContext
 const O = { overrideAccess: true } as const
@@ -26,14 +27,14 @@ const Notes: CollectionConfig = {
 			},
 		}),
 		kvValue({ name: 'status', type: 'text', required: true, ttl: '1h' }),
-		// like any Payload field, a custom `validate` replaces the built-in one (including `required`)
+		// Like any Payload field, a custom `validate` replaces the built-in one (including `required`)
 		kvValue({
 			name: 'mood',
 			type: 'text',
 			validate: (value: unknown) => (value === 'banned' ? 'This mood is not allowed.' : true),
 		}),
 		kvValue({ name: 'tags', type: 'select', hasMany: true, options: ['a', 'b', 'c'] }),
-		// a display hook: the document shows the transformed value, and saving it back is not a change
+		// A display hook: the document shows the transformed value, and saving it back is not a change
 		kvValue({
 			name: 'code',
 			type: 'text',
@@ -48,6 +49,7 @@ const Notes: CollectionConfig = {
 beforeAll(async () => {
 	t = await setupTestPayload({ collections: (collections) => [...collections, Notes] })
 })
+
 afterAll(async () => {
 	await t?.cleanup()
 })
@@ -86,7 +88,7 @@ test('required and validate apply to KV values written through documents', async
 		...O,
 	})) as Record<string, unknown>
 	expect(ok.status).toBe('live')
-	// duration strings resolve to seconds on the stored key
+	// Duration strings resolve to seconds on the stored key
 	const ttl = await getKV(t.payload).ttl({
 		collection: 'notes',
 		field: 'status',
@@ -135,7 +137,7 @@ test("values shown through the field's own afterRead hooks are not written back 
 		id: note.id as string,
 		...O,
 	})
-	expect(t.stats.commands.filter((c) => ['del', 'set'].includes(c[0] as string))).toEqual([])
+	expect(t.stats.commands.filter((c) => ['del', 'set'].includes(c[0]))).toEqual([])
 	// REST, submitting the whole document as the admin form does
 	const doc = (await (
 		await t.api('GET', `/notes/${String(note.id)}`, { as: 'admin' })
@@ -149,5 +151,5 @@ test("values shown through the field's own afterRead hooks are not written back 
 			})
 		).status,
 	).toBe(200)
-	expect(t.stats.commands.filter((c) => ['del', 'set'].includes(c[0] as string))).toEqual([])
+	expect(t.stats.commands.filter((c) => ['del', 'set'].includes(c[0]))).toEqual([])
 })

@@ -11,7 +11,10 @@ import {
 	releaseDevice,
 } from './devices.js'
 
-type User = { id: number | string; role?: string }
+type User = {
+	id: number | string
+	role?: string
+}
 
 const isAdmin = (user: unknown): boolean => (user as User | null)?.role === 'admin'
 
@@ -89,8 +92,8 @@ export const Users: CollectionConfig = {
 			saveToJWT: true,
 		},
 		// Stored in KV, but readable, sortable and filterable like a normal field:
-		//   payload.find({ collection: 'users', sort: '-lastLoginAt' })
-		//   payload.find({ collection: 'users', where: { lastLoginAt: { less_than: thirtyDaysAgo } } })
+		//   Payload.find({ collection: 'users', sort: '-lastLoginAt' })
+		//   Payload.find({ collection: 'users', where: { lastLoginAt: { less_than: thirtyDaysAgo } } })
 		kvValue({
 			name: 'lastLoginAt',
 			type: 'date',
@@ -117,7 +120,7 @@ export const Users: CollectionConfig = {
 export const DeviceSessions: CollectionConfig = {
 	slug: DEVICE_SESSIONS,
 	access: {
-		// sessions are created and refreshed by the hooks above (overrideAccess), never by clients
+		// Sessions are created and refreshed by the hooks above (overrideAccess), never by clients
 		create: () => false,
 		delete: adminOrOwn('user'),
 		read: adminOrOwn('user'),

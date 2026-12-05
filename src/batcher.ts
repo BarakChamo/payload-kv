@@ -1,11 +1,22 @@
 import type { KVCommand, KVDriver } from './drivers/types.js'
 
-type Waiter = { reject: (e: unknown) => void; resolve: (v: unknown) => void }
+type Waiter = {
+	reject: (e: unknown) => void
+	resolve: (v: unknown) => void
+}
 
 /** @description One command sent to the driver, answering one or more queued reads. */
-type Unit = { cmd: KVCommand; settle: (result: unknown) => void; fail: (error: unknown) => void }
+type Unit = {
+	cmd: KVCommand
+	settle: (result: unknown) => void
+	fail: (error: unknown) => void
+}
 
-export type BatcherStats = { batches: number; commandsIn: number; commandsOut: number }
+export type BatcherStats = {
+	batches: number
+	commandsIn: number
+	commandsOut: number
+}
 
 /** @description Max commands per request; larger batches are split and sent in parallel. */
 export const MAX_COMMANDS_PER_REQUEST = 1000
@@ -36,9 +47,9 @@ export class ReadBatcher {
 	private scheduled = false
 	readonly stats: BatcherStats = { batches: 0, commandsIn: 0, commandsOut: 0 }
 
-	constructor(private driver: KVDriver) {}
+	constructor(private readonly driver: KVDriver) {}
 
-	load(cmd: KVCommand): Promise<unknown> {
+	async load(cmd: KVCommand): Promise<unknown> {
 		return new Promise((resolve, reject) => {
 			const key = JSON.stringify(cmd)
 			const entry = this.pending.get(key)
@@ -54,11 +65,11 @@ export class ReadBatcher {
 		})
 	}
 
-	private flush = async () => {
+	private readonly flush = async () => {
 		this.scheduled = false
 		const entries = [...this.pending.values()]
 		this.pending = new Map()
-		if (!entries.length) {
+		if (entries.length === 0) {
 			return
 		}
 		const units = coalesce(entries)
@@ -73,17 +84,29 @@ export class ReadBatcher {
 			chunks.map(async (chunk) => {
 				try {
 					const results = await this.driver.exec(chunk.map((u) => u.cmd))
-					chunk.forEach((u, i) => u.settle(results[i]))
+					chunk.forEach((u, i) => {
+						u.settle(results[i])
+					})
 				} catch (error) {
-					chunk.forEach((u) => u.fail(error))
+					chunk.forEach((u) => {
+						u.fail(error)
+					})
 				}
 			}),
 		)
 	}
 }
 
-const settleAll = (waiters: Waiter[], value: unknown) => waiters.forEach((w) => w.resolve(value))
-const failAll = (waiters: Waiter[], error: unknown) => waiters.forEach((w) => w.reject(error))
+const settleAll = (waiters: Waiter[], value: unknown) => {
+	waiters.forEach((w) => {
+		w.resolve(value)
+	})
+}
+const failAll = (waiters: Waiter[], error: unknown) => {
+	waiters.forEach((w) => {
+		w.reject(error)
+	})
+}
 
 /** @description Merges compatible single-key reads into multi-key commands. */
 export const coalesce = (entries: { cmd: KVCommand; waiters: Waiter[] }[]): Unit[] => {
@@ -105,19 +128,23 @@ export const coalesce = (entries: { cmd: KVCommand; waiters: Waiter[] }[]): Unit
 
 	for (const { cmd, waiters } of entries) {
 		switch (cmd[0]) {
-			case 'get':
+			case 'get': {
 				gets.push({ key: cmd[1], waiters })
 				break
-			case 'zscore':
+			}
+			case 'zscore': {
 				add(zscores, cmd[1], cmd[2], waiters)
 				break
+			}
 			case 'zmscore': {
-				// split into per-member waiters, then reassemble
+				// Split into per-member waiters, then reassemble
 				const [, key, ...members] = cmd
 				const results = new Array<unknown>(members.length)
 				let remaining = members.length
 				const parts = members.map((_, i) => ({
-					reject: (e: unknown) => failAll(waiters, e),
+					reject: (e: unknown) => {
+						failAll(waiters, e)
+					},
 					resolve: (v: unknown) => {
 						results[i] = v
 						if (--remaining === 0) {
@@ -125,17 +152,29 @@ export const coalesce = (entries: { cmd: KVCommand; waiters: Waiter[] }[]): Unit
 						}
 					},
 				}))
-				if (!members.length) {
+				if (members.length === 0) {
 					settleAll(waiters, [])
 				}
-				members.forEach((m, i) => add(zscores, key, m, [parts[i]!]))
+				members.forEach((m, i) => {
+					add(zscores, key, m, [parts[i]!])
+				})
 				break
 			}
-			case 'sismember':
+			case 'sismember': {
 				add(sismembers, cmd[1], cmd[2], waiters)
 				break
-			default:
-				units.push({ cmd, fail: (e) => failAll(waiters, e), settle: (r) => settleAll(waiters, r) })
+			}
+			default: {
+				units.push({
+					cmd,
+					fail: (e) => {
+						failAll(waiters, e)
+					},
+					settle: (r) => {
+						settleAll(waiters, r)
+					},
+				})
+			}
 		}
 	}
 
@@ -143,17 +182,28 @@ export const coalesce = (entries: { cmd: KVCommand; waiters: Waiter[] }[]): Unit
 		const [{ key, waiters }] = gets as [{ key: string; waiters: Waiter[] }]
 		units.push({
 			cmd: ['get', key],
-			fail: (e) => failAll(waiters, e),
-			settle: (r) => settleAll(waiters, r),
+			fail: (e) => {
+				failAll(waiters, e)
+			},
+			settle: (r) => {
+				settleAll(waiters, r)
+			},
 		})
 	} else {
 		for (let i = 0; i < gets.length; i += MAX_KEYS_PER_COMMAND) {
 			const chunk = gets.slice(i, i + MAX_KEYS_PER_COMMAND)
 			units.push({
 				cmd: ['mget', ...chunk.map((g) => g.key)],
-				fail: (e) => chunk.forEach((g) => failAll(g.waiters, e)),
-				settle: (r) =>
-					chunk.forEach((g, j) => settleAll(g.waiters, (r as unknown[] | null)?.[j] ?? null)),
+				fail: (e) => {
+					chunk.forEach((g) => {
+						failAll(g.waiters, e)
+					})
+				},
+				settle: (r) => {
+					chunk.forEach((g, j) => {
+						settleAll(g.waiters, (r as unknown[] | null)?.[j] ?? null)
+					})
+				},
 			})
 		}
 	}
@@ -169,11 +219,16 @@ export const coalesce = (entries: { cmd: KVCommand; waiters: Waiter[] }[]): Unit
 				const chunk = members.slice(i, i + MAX_KEYS_PER_COMMAND)
 				units.push({
 					cmd: [op, key, ...chunk] as KVCommand,
-					fail: (e) => chunk.forEach((m) => failAll(byMember.get(m)!, e)),
-					settle: (r) =>
-						chunk.forEach((m, j) =>
-							settleAll(byMember.get(m)!, normalize((r as unknown[] | null)?.[j] ?? null)),
-						),
+					fail: (e) => {
+						chunk.forEach((m) => {
+							failAll(byMember.get(m)!, e)
+						})
+					},
+					settle: (r) => {
+						chunk.forEach((m, j) => {
+							settleAll(byMember.get(m)!, normalize((r as unknown[] | null)?.[j] ?? null))
+						})
+					},
 				})
 			}
 		}

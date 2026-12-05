@@ -10,7 +10,7 @@ import { devUser } from './helpers/credentials.js'
 import { devDriver } from './helpers/driver.js'
 import { loadDevEnv } from './helpers/env.js'
 
-const dirname = path.dirname(fileURLToPath(import.meta.url))
+const dirname = import.meta.dirname
 
 loadDevEnv()
 process.env.ROOT_DIR ||= dirname

@@ -1,12 +1,13 @@
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
 
-import { setupTestPayload, type TestContext } from '../helpers/payload.js'
+import { setupTestPayload } from '../helpers/payload.js'
+import type { TestContext } from '../helpers/payload.js'
 
 let t: TestContext
 const O = { overrideAccess: true } as const
 
 beforeAll(async () => {
-	// reservations (15 minute TTL) with `refreshTTLOnUpdate`
+	// Reservations (15 minute TTL) with `refreshTTLOnUpdate`
 	t = await setupTestPayload({
 		collections: (collections) =>
 			collections.map((c) =>
@@ -16,6 +17,7 @@ beforeAll(async () => {
 			),
 	})
 })
+
 afterAll(async () => {
 	await t?.cleanup()
 })
@@ -53,11 +55,11 @@ test('refreshTTLOnUpdate restarts the TTL on payload.update (which passes the wh
 		).totalDocs,
 	).toBe(1)
 
-	// an explicit new expiry still wins over the refresh
+	// An explicit new expiry still wins over the refresh
 	const explicit = new Date(Date.now() + 60_000).toISOString()
 	const pinned = await t.payload.update({
 		collection: 'reservations',
-		data: { expiresAt: explicit } as never,
+		data: { expiresAt: explicit },
 		id: doc.id,
 		...O,
 	})

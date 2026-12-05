@@ -2,7 +2,8 @@ import type { CollectionConfig } from 'payload'
 import { kvCounter } from 'payload-kv'
 
 import type { RateLimiter } from './limiter.js'
-import { BLOCKS, ipOf, isExternal, type Limits, RULES } from './limits.js'
+import { BLOCKS, ipOf, isExternal, RULES } from './limits.js'
+import type { Limits } from './limits.js'
 
 const isAdmin = ({ req }: { req: { user?: unknown } }): boolean =>
 	(req.user as null | { role?: string })?.role === 'admin'
@@ -26,7 +27,7 @@ export const createCollections = ({
 		hooks: {
 			beforeOperation: [
 				// Brute-force protection per IP, across all accounts. Runs before the password check,
-				// so a correct password does not get through once the IP is over the limit.
+				// So a correct password does not get through once the IP is over the limit.
 				async ({ args, operation, req }) => {
 					if (operation === 'login' && isExternal(req)) {
 						await limits.enforce(req, RULES.login, `ip:${ipOf(req)}`)
@@ -44,7 +45,7 @@ export const createCollections = ({
 				saveToJWT: true,
 			},
 			// How often this account was rate limited. In KV, so counting costs no database write;
-			// indexed, so admins can sort users by it.
+			// Indexed, so admins can sort users by it.
 			kvCounter({
 				name: 'rateLimited',
 				admin: { readOnly: true },

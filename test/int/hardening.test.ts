@@ -3,7 +3,8 @@ import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 
 import { getKV, kvCounter, kvValue } from '../../src/index.js'
 import { createLocalRequest } from '../../src/utils/localReq.js'
-import { setupTestPayload, type TestContext } from '../helpers/payload.js'
+import { setupTestPayload } from '../helpers/payload.js'
+import type { TestContext } from '../helpers/payload.js'
 
 let t: TestContext
 const O = { overrideAccess: true } as const
@@ -16,7 +17,7 @@ const Gadgets: CollectionConfig = {
 		kvCounter({ name: 'big' }),
 		kvCounter({ name: 'ratio', float: true }),
 		kvValue({ name: 'internal', type: 'text', hidden: true }),
-		// field access that looks at the document, as Payload passes it
+		// Field access that looks at the document, as Payload passes it
 		kvValue({
 			name: 'note',
 			type: 'text',
@@ -39,6 +40,7 @@ beforeAll(async () => {
 		pluginOptions: { sync: { schedule: '*/5 * * * *' } },
 	})
 })
+
 afterAll(async () => {
 	await t?.cleanup()
 })
@@ -107,14 +109,14 @@ describe('Payload integration', () => {
 		const id = await gadget()
 		const admin = await t.payload.findByID({ collection: 'users', id: t.users.admin.id, ...O })
 		const viewer = await t.payload.findByID({ collection: 'users', id: t.users.alice.id, ...O })
-		const req = await createLocalRequest(t.payload, { user: admin as never })
+		const req = await createLocalRequest(t.payload, { user: admin })
 		await getKV(t.payload).incr({
 			collection: 'gadgets',
 			field: 'big',
 			id,
 			overrideAccess: false,
 			req,
-			user: viewer as never,
+			user: viewer,
 		})
 		expect((req.user as { id: unknown }).id).toBe(admin.id)
 	})
@@ -128,7 +130,7 @@ describe('Payload integration', () => {
 				field: 'big',
 				id,
 				overrideAccess: false,
-				req: { user: admin } as Partial<PayloadRequest> as never,
+				req: { user: admin },
 			}),
 		).resolves.toBe(1)
 		await expect(
@@ -146,15 +148,15 @@ describe('counters', () => {
 	test('large and float counters keep full precision', async () => {
 		const id = await gadget()
 		const kv = getKV(t.payload)
-		expect(
-			await kv.incr({ by: 123_456_789_012_345, collection: 'gadgets', field: 'big', id, ...O }),
-		).toBe(123_456_789_012_345)
-		expect(await kv.incr({ collection: 'gadgets', field: 'big', id, ...O })).toBe(
+		await expect(
+			kv.incr({ by: 123_456_789_012_345, collection: 'gadgets', field: 'big', id, ...O }),
+		).resolves.toBe(123_456_789_012_345)
+		await expect(kv.incr({ collection: 'gadgets', field: 'big', id, ...O })).resolves.toBe(
 			123_456_789_012_346,
 		)
-		expect(
-			await kv.incr({ by: 12_345_678_901.2345, collection: 'gadgets', field: 'ratio', id, ...O }),
-		).toBe(12_345_678_901.2345)
+		await expect(
+			kv.incr({ by: 12_345_678_901.2345, collection: 'gadgets', field: 'ratio', id, ...O }),
+		).resolves.toBe(12_345_678_901.2345)
 		const doc = (await t.payload.findByID({
 			collection: 'gadgets' as never,
 			id,
@@ -166,18 +168,18 @@ describe('counters', () => {
 	test('clamped counters stay exact', async () => {
 		const post = await t.payload.create({
 			collection: 'posts',
-			data: { title: 'stock' } as never,
+			data: { title: 'stock' },
 			...O,
 		})
-		expect(
-			await getKV(t.payload).incr({
+		await expect(
+			getKV(t.payload).incr({
 				by: 1000,
 				collection: 'posts',
 				field: 'stock',
 				id: post.id,
 				...O,
 			}),
-		).toBe(100)
+		).resolves.toBe(100)
 	})
 
 	test('integer counters refuse non-integer values (later increments would fail)', async () => {
@@ -205,7 +207,7 @@ describe('KV collections under concurrent writes', () => {
 		for (let round = 0; round < 5; round++) {
 			const id = await reserve(`RACE-${round}`)
 			await Promise.all(
-				(['confirmed', 'cancelled', 'held'] as const).map((status) =>
+				(['confirmed', 'cancelled', 'held'] as const).map(async (status) =>
 					t.payload.update({ collection: 'reservations', data: { status }, id, ...W }),
 				),
 			)
@@ -256,7 +258,7 @@ describe('KV collections under concurrent writes', () => {
 			reserve('ID-RACE-2', { id: 'race-id' }),
 		])
 		expect(sameID.filter((r) => r.status === 'fulfilled')).toHaveLength(1)
-		// the failure is a validation error on the right field, like a database unique constraint
+		// The failure is a validation error on the right field, like a database unique constraint
 		const failed = sameCode.find((r) => r.status === 'rejected') as PromiseRejectedResult
 		expect(JSON.stringify((failed.reason as { data?: unknown }).data)).toContain('code')
 	})
@@ -288,7 +290,7 @@ describe('KV collections under concurrent writes', () => {
 			t.resetStats()
 			const { removed } = await getKV(t.payload).prune()
 			expect(removed).toBeGreaterThanOrEqual(codes.length)
-			// shared index keys get one variadic removal per chunk of 500, not one command per document
+			// Shared index keys get one variadic removal per chunk of 500, not one command per document
 			for (const key of [
 				'c:reservations:all',
 				'c:reservations:exp',

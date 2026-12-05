@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const root = path.resolve(import.meta.dirname, '..')
 const port = process.argv.includes('--port')
 	? process.argv[process.argv.indexOf('--port') + 1]!
 	: (process.env.PORT ?? '3000')

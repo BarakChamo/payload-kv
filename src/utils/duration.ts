@@ -4,7 +4,7 @@
  */
 export type Duration = `${number}${'d' | 'h' | 'm' | 's' | 'w'}` | number
 
-const UNITS: Record<string, number> = { d: 86_400, h: 3_600, m: 60, s: 1, w: 604_800 }
+const UNITS: Record<string, number> = { d: 86_400, h: 3600, m: 60, s: 1, w: 604_800 }
 
 /**
  * @description Converts a `Duration` to seconds; throws a `[payload-kv]` error naming `what` when

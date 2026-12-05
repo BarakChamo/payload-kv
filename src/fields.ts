@@ -48,9 +48,9 @@ const base = ({ def, extra }: ReturnType<typeof define>, readOnly: boolean) => {
 	}
 	return {
 		name,
-		...(label !== undefined ? { label } : {}),
+		...(label === undefined ? {} : { label }),
 		...(access ? { access } : {}),
-		...(extra.hidden !== undefined ? { hidden: extra.hidden } : {}),
+		...(extra.hidden === undefined ? {} : { hidden: extra.hidden }),
 		...(extra.hooks ? { hooks: extra.hooks } : {}),
 		admin: { readOnly, ...admin },
 		custom: { ...extra.custom, [CUSTOM_FIELD_KEY]: def },
@@ -76,7 +76,7 @@ export const kvCounter = (options: KVCounterFieldOptions): Field => {
 	return {
 		...base(define('counter', options), true),
 		type: 'number',
-	} as Field
+	}
 }
 
 /**
@@ -88,7 +88,7 @@ export const kvValue = (options: KVValueFieldOptions): Field => {
 	const field: Record<string, unknown> = {
 		...base(define('value', rest), false),
 		type: options.type,
-		...(required !== undefined ? { required } : {}),
+		...(required === undefined ? {} : { required }),
 		...(validate ? { validate } : {}),
 	}
 	if (options.type === 'select') {
@@ -99,7 +99,7 @@ export const kvValue = (options: KVValueFieldOptions): Field => {
 	}
 	if (!validate) {
 		// Payload skips validation of virtual fields that bring no validator; a kvValue is written through
-		// documents, so give it the field type's own (required, email format, select options, ...)
+		// Documents, so give it the field type's own (required, email format, select options, ...)
 		const builtIn = (validations as Record<string, (value: unknown, options: unknown) => unknown>)[
 			options.type
 		]
@@ -121,7 +121,7 @@ export const kvList = (options: KVListFieldOptions): Field => {
 			? fields
 			: [...fields, { name: 'createdAt', type: 'date', admin: { readOnly: true } }],
 		type: 'array',
-	} as Field
+	}
 }
 
 /**
@@ -133,15 +133,14 @@ export const kvSet = (options: KVSetFieldOptions): Field => {
 	return {
 		...base(define('set', { ...options, expose }), true),
 		...(expose === 'members' ? { type: 'text', hasMany: true } : { type: 'number' }),
-	} as Field
+	}
 }
 
 /** @description `true` when the current user is a member of a `kvSet` field (e.g. "liked by me"). */
-export const kvSetHas = (options: KVSetHasFieldOptions): Field =>
-	({
-		...base(define('setHas', options), true),
-		type: 'checkbox',
-	}) as Field
+export const kvSetHas = (options: KVSetHasFieldOptions): Field => ({
+	...base(define('setHas', options), true),
+	type: 'checkbox',
+})
 
 /**
  * @description A relationship from a database document to a KV collection document. The id is stored in a

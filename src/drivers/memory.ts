@@ -1,4 +1,5 @@
-import { createEngine, type StoredEntry } from './engine.js'
+import { createEngine } from './engine.js'
+import type { StoredEntry } from './engine.js'
 import type { KVDriver } from './types.js'
 
 export type MemoryDriverOptions = {
@@ -27,7 +28,7 @@ export const memoryDriver = (options: MemoryDriverOptions = {}): MemoryDriver =>
 			},
 			get: async (key) => {
 				const entry = data.get(key)
-				// structuredClone keeps callers from mutating stored state outside a write
+				// StructuredClone keeps callers from mutating stored state outside a write
 				return entry ? structuredClone(entry) : undefined
 			},
 			list: async (prefix) => [...data.keys()].filter((k) => k.startsWith(prefix)),
@@ -43,18 +44,18 @@ export const memoryDriver = (options: MemoryDriverOptions = {}): MemoryDriver =>
 
 	const driver: MemoryDriver = {
 		capabilities: { atomic: true, consistency: 'strong', minTTLSeconds: 0 },
-		exec(commands) {
+		async exec(commands) {
 			roundTrips++
-			const result = queue.then(() => engine.exec(commands))
-			queue = result.catch(() => undefined)
+			const result = queue.then(async () => engine.exec(commands))
+			queue = result.catch(() => {})
 			return result
 		},
 		flush() {
 			data.clear()
 		},
-		keys(prefix) {
-			const result = queue.then(() => engine.keys(prefix))
-			queue = result.catch(() => undefined)
+		async keys(prefix) {
+			const result = queue.then(async () => engine.keys(prefix))
+			queue = result.catch(() => {})
 			return result
 		},
 		name: 'memory',

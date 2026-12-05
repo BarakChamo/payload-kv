@@ -28,7 +28,10 @@ export type UpstashDriverOptions = {
 	url?: string
 }
 
-type RestResult = { error?: string; result?: unknown }
+type RestResult = {
+	error?: string
+	result?: unknown
+}
 
 /** @description A request failure that a retry may fix (network error, timeout, 429, 5xx). */
 class Retryable extends Error {}
@@ -70,8 +73,9 @@ export const toRedisArgs = (cmd: KVCommand): (number | string)[] => {
 			const [, key, score, member] = cmd
 			return ['ZADD', key, score, member]
 		}
-		case 'sscan':
+		case 'sscan': {
 			return ['SMEMBERS', cmd[1]]
+		}
 		case 'guarded':
 		case 'script': {
 			const { args, keys, name } = scriptCall(cmd)!
@@ -123,7 +127,7 @@ const NOT_REPEATABLE = new Set<KVCommand[0]>([
 	'zincrby',
 ])
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+const sleep = async (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 const num = (v: unknown): null | number => (v === null || v === undefined ? null : Number(v))
 
@@ -132,16 +136,21 @@ export const normalizeReply = (cmd: KVCommand, reply: unknown): unknown => {
 	switch (cmd[0]) {
 		case 'incrbyfloat':
 		case 'zincrby':
-		case 'zscore':
+		case 'zscore': {
 			return num(reply)
-		case 'zmscore':
+		}
+		case 'zmscore': {
 			return Array.isArray(reply) ? reply.map(num) : reply
-		case 'smismember':
+		}
+		case 'smismember': {
 			return Array.isArray(reply) ? reply.map(Number) : reply
-		case 'guarded':
+		}
+		case 'guarded': {
 			return Array.isArray(reply) ? reply.map(Number) : []
-		default:
+		}
+		default: {
 			return reply
+		}
 	}
 }
 
@@ -152,7 +161,7 @@ export const normalizeReply = (cmd: KVCommand, reply: unknown): unknown => {
  */
 export const upstashDriver = (options: UpstashDriverOptions = {}): KVDriver => {
 	// UPSTASH_REDIS_REST_* unless only Vercel's KV_REST_API_* pair is complete; url and token always
-	// come from the same pair
+	// Come from the same pair
 	const complete = (prefix: string) => Boolean(env(`${prefix}_URL`) && env(`${prefix}_TOKEN`))
 	const vercel = !complete('UPSTASH_REDIS_REST') && complete('KV_REST_API')
 	const url = (options.url ?? env(vercel ? 'KV_REST_API_URL' : 'UPSTASH_REDIS_REST_URL'))?.replace(
@@ -269,7 +278,7 @@ export const upstashDriver = (options: UpstashDriverOptions = {}): KVDriver => {
 			repeatable,
 		)) as RestResult[]
 		if (!Array.isArray(results)) {
-			throw new Error('[payload-kv] Upstash returned an unexpected response')
+			throw new TypeError('[payload-kv] Upstash returned an unexpected response')
 		}
 		return results
 	}
@@ -280,7 +289,7 @@ export const upstashDriver = (options: UpstashDriverOptions = {}): KVDriver => {
 		}
 		let results = await send(commands, atomic, true)
 		if (results.some((r) => typeof r?.error === 'string' && r.error.includes('NOSCRIPT'))) {
-			// the script cache was flushed (or another process never loaded it): resend as EVAL.
+			// The script cache was flushed (or another process never loaded it): resend as EVAL.
 			// Only scripts failed with NOSCRIPT, but a MULTI aborts as a whole, so the batch is retried.
 			for (const cmd of commands) {
 				const script = scriptCall(cmd)
@@ -332,7 +341,7 @@ export const upstashDriver = (options: UpstashDriverOptions = {}): KVDriver => {
 		async keys(prefix) {
 			const out: string[] = []
 			let cursor = '0'
-			const pattern = `${prefix.replace(/[*?[\]\\]/g, (c) => `\\${c}`)}*`
+			const pattern = `${prefix.replaceAll(/[*?[\]\\]/g, (c) => `\\${c}`)}*`
 			do {
 				const [r] = (await post(
 					'/pipeline',

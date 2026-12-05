@@ -60,7 +60,7 @@ const quota = () =>
 		'KV PUT failed: 429 {"errors":[{"code":10048,"message":"your account has reached the free usage limit for this operation for today"}]}',
 	)
 
-// tiny delays keep the suite fast; the backoff itself is tested separately
+// Tiny delays keep the suite fast; the backoff itself is tested separately
 const fast = { readYourWrites: false as const, retryDelayMs: 1 }
 
 describe('which errors are retried', () => {
@@ -83,9 +83,9 @@ describe('Workers binding', () => {
 	test('a write rate-limited twice succeeds on the third attempt', async () => {
 		const kv = flakyBinding((op, _key, n) => (op === 'put' && n <= 2 ? rateLimited() : undefined))
 		const d = cloudflareKVDriver({ binding: kv.binding, ...fast })
-		expect(await d.exec([['set', 'k', 'v']])).toEqual(['OK'])
+		await expect(d.exec([['set', 'k', 'v']])).resolves.toEqual(['OK'])
 		expect(kv.count('put', 'k')).toBe(3)
-		expect(await d.exec([['get', 'k']])).toEqual(['v'])
+		await expect(d.exec([['get', 'k']])).resolves.toEqual(['v'])
 	})
 
 	test('reads, deletes and key listing are retried too', async () => {
@@ -95,8 +95,8 @@ describe('Workers binding', () => {
 			['set', 'p:a', 'x'],
 			['set', 'p:b', 'y'],
 		])
-		expect(await d.exec([['get', 'p:a']])).toEqual(['x'])
-		expect(await d.keys('p:')).toEqual(['p:a', 'p:b'])
+		await expect(d.exec([['get', 'p:a']])).resolves.toEqual(['x'])
+		await expect(d.keys('p:')).resolves.toEqual(['p:a', 'p:b'])
 		await d.exec([['del', 'p:a']])
 		expect(kv.count('delete', 'p:a')).toBe(2)
 		expect(kv.count('list')).toBe(2)
@@ -124,7 +124,7 @@ describe('Workers binding', () => {
 		await expect(
 			cloudflareKVDriver({ binding: kv.binding, ...fast }).exec([['set', 'a', 'v']]),
 		).rejects.toThrow(/429/)
-		expect(kv.count('put', 'a')).toBe(4) // default: 3 retries
+		expect(kv.count('put', 'a')).toBe(4) // Default: 3 retries
 		await expect(
 			cloudflareKVDriver({ binding: kv.binding, ...fast, retries: 1 }).exec([['set', 'b', 'v']]),
 		).rejects.toThrow(/429/)
@@ -141,7 +141,7 @@ describe('Workers binding', () => {
 		const seen = new Set<string>()
 		const kv = flakyBinding((op, key) => {
 			if (op !== 'put' || seen.has(`${batch} ${key}`)) {
-				return undefined
+				return
 			}
 			seen.add(`${batch} ${key}`)
 			return rateLimited()
@@ -149,10 +149,10 @@ describe('Workers binding', () => {
 		const d = cloudflareKVDriver({ binding: kv.binding, ...fast })
 		for (let i = 1; i <= 5; i++) {
 			batch = i
-			const id = String(i % 2) // two documents sharing the collection-wide index and dirty keys
-			// documents 1, 0, 1, 0, 1: each increment returns that document's new count
-			expect(
-				await d.exec([
+			const id = String(i % 2) // Two documents sharing the collection-wide index and dirty keys
+			// Documents 1, 0, 1, 0, 1: each increment returns that document's new count
+			await expect(
+				d.exec([
 					[
 						'script',
 						'incr',
@@ -160,17 +160,17 @@ describe('Workers binding', () => {
 						[id, 1, 0, '', ''],
 					],
 				]),
-			).toEqual([String(Math.ceil(i / 2))])
+			).resolves.toEqual([String(Math.ceil(i / 2))])
 		}
-		expect(
-			await d.exec([
+		await expect(
+			d.exec([
 				['get', 'f:posts:1:views'],
 				['get', 'f:posts:0:views'],
 				['zmscore', 'i:posts:views', '1', '0'],
 				['smembers', 'd:posts:views'],
 			]),
-		).toEqual(['3', '2', [3, 2], ['1', '0']])
-		expect(kv.calls.some((c) => !c.ok)).toBe(true) // the limit really was hit
+		).resolves.toEqual(['3', '2', [3, 2], ['1', '0']])
+		expect(kv.calls.some((c) => !c.ok)).toBe(true) // The limit really was hit
 	})
 })
 
@@ -212,7 +212,7 @@ describe('REST API', () => {
 			},
 			() => ok('v'),
 		])
-		expect(await withKVRetries(ns, { retryDelayMs: 1 }).get('k', 'text')).toBe('v')
+		await expect(withKVRetries(ns, { retryDelayMs: 1 }).get('k', 'text')).resolves.toBe('v')
 		expect(calls).toHaveLength(2)
 	})
 
@@ -247,7 +247,7 @@ describe('REST API', () => {
 
 	test('a missing key is still a plain miss, not an error', async () => {
 		const { calls, ns } = rest([() => error(404, 'not found')])
-		expect(await withKVRetries(ns, { retryDelayMs: 1 }).get('k', 'text')).toBeNull()
+		await expect(withKVRetries(ns, { retryDelayMs: 1 }).get('k', 'text')).resolves.toBeNull()
 		expect(calls).toHaveLength(1)
 	})
 
@@ -275,7 +275,7 @@ describe('REST API', () => {
 			namespaceId: 'ns',
 			...fast,
 		})
-		expect(await d.exec([['set', 'k', 'v']])).toEqual(['OK'])
+		await expect(d.exec([['set', 'k', 'v']])).resolves.toEqual(['OK'])
 		expect(puts).toBe(2)
 	})
 })
@@ -284,12 +284,12 @@ describe('backoff', () => {
 	test('delays double from `retryDelayMs`, with jitter, capped at 2s', async () => {
 		const waits: number[] = []
 		const failing: KVNamespaceLike = {
-			delete: async () => undefined,
+			delete: async () => {},
 			get: async () => {
 				throw rateLimited()
 			},
 			list: async () => ({ keys: [], list_complete: true }),
-			put: async () => undefined,
+			put: async () => {},
 		}
 		const ns = withKVRetries(failing, {
 			retries: 5,

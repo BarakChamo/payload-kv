@@ -18,12 +18,14 @@ export const testDB = (): TestDB => {
 	return 'sqlite'
 }
 
-const freePort = (): Promise<number> =>
+const freePort = async (): Promise<number> =>
 	new Promise((resolve, reject) => {
 		const srv = createServer()
 		srv.listen(0, '127.0.0.1', () => {
 			const { port } = srv.address() as { port: number }
-			srv.close(() => resolve(port))
+			srv.close(() => {
+				resolve(port)
+			})
 		})
 		srv.on('error', reject)
 	})
@@ -39,7 +41,9 @@ export const createTestDatabase = async (
 	kind: TestDB = testDB(),
 ): Promise<{ adapter: DatabaseAdapterObj; cleanup: () => Promise<void>; kind: TestDB }> => {
 	const dir = mkdtempSync(path.join(tmpdir(), `payloadkv-${kind}-`))
-	const removeDir = () => rmSync(dir, { force: true, recursive: true })
+	const removeDir = () => {
+		rmSync(dir, { force: true, recursive: true })
+	}
 
 	if (kind === 'mongodb') {
 		const { MongoMemoryReplSet } = await import('mongodb-memory-server')
@@ -61,8 +65,8 @@ export const createTestDatabase = async (
 		const port = await freePort()
 		const pg = new EmbeddedPostgres({
 			databaseDir: path.join(dir, 'data'),
-			onError: () => undefined,
-			onLog: () => undefined,
+			onError: () => {},
+			onLog: () => {},
 			password: 'postgres',
 			persistent: false,
 			port,
@@ -91,7 +95,9 @@ export const createTestDatabase = async (
 			push: true,
 			transactionOptions: {},
 		}),
-		cleanup: async () => removeDir(),
+		cleanup: async () => {
+			removeDir()
+		},
 		kind,
 	}
 }

@@ -28,24 +28,24 @@ export const createTestDriver = async (
 	kind: TestKV = testKV(),
 ): Promise<{ cleanup: () => Promise<void>; driver: KVDriver; kind: TestKV; prefix: string }> => {
 	const prefix = `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
-	// hosted services (credentials in .env) are only used when asked for explicitly
+	// Hosted services (credentials in .env) are only used when asked for explicitly
 	const live = process.env.KV_LIVE === '1'
 	if (kind === 'upstash') {
 		const hosted =
 			live && Boolean(process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN)
 		const url = hosted ? process.env.UPSTASH_REDIS_REST_URL! : localRedisURL()
 		const token = hosted ? process.env.UPSTASH_REDIS_REST_TOKEN! : LOCAL_REDIS_TOKEN
-		// serverless-redis-http runs every request on one shared Redis connection: concurrent MULTI/EXEC
-		// blocks collide ("MULTI calls can not be nested") and a pipeline arriving mid-transaction is queued
-		// into it. Upstash itself isolates requests, so only the local proxy is serialized.
+		// Serverless-redis-http runs every request on one shared Redis connection: concurrent MULTI/EXEC
+		// Blocks collide ("MULTI calls can not be nested") and a pipeline arriving mid-transaction is queued
+		// Into it. Upstash itself isolates requests, so only the local proxy is serialized.
 		let chain: Promise<unknown> = Promise.resolve()
 		const local = !hosted
-		const serialFetch: typeof fetch = (input, init) => {
+		const serialFetch: typeof fetch = async (input, init) => {
 			if (!local) {
 				return fetch(input, init)
 			}
-			const next = chain.then(() => fetch(input, init))
-			chain = next.catch(() => undefined)
+			const next = chain.then(async () => fetch(input, init))
+			chain = next.catch(() => {})
 			return next
 		}
 		const driver = upstashDriver({ fetch: serialFetch, token, url })
@@ -84,7 +84,7 @@ export const createTestDriver = async (
 			}
 		}
 		// CF_MINIFLARE=1 runs the whole suite on the real Workers runtime (slow: one local HTTP call
-		// per KV operation); by default an in-process namespace with the same API is used.
+		// Per KV operation); by default an in-process namespace with the same API is used.
 		if (process.env.CF_MINIFLARE === '1') {
 			const { Miniflare } = await import('miniflare')
 			const mf = new Miniflare({
@@ -93,14 +93,19 @@ export const createTestDriver = async (
 				script: 'export default { fetch: () => new Response("ok") }',
 			})
 			const binding = (await mf.getKVNamespace('KV')) as never
-			return { cleanup: () => mf.dispose(), driver: cloudflareKVDriver({ binding }), kind, prefix }
+			return {
+				cleanup: async () => mf.dispose(),
+				driver: cloudflareKVDriver({ binding }),
+				kind,
+				prefix,
+			}
 		}
 		return {
-			cleanup: async () => undefined,
+			cleanup: async () => {},
 			driver: cloudflareKVDriver({ binding: workersKVNamespace() }),
 			kind,
 			prefix,
 		}
 	}
-	return { cleanup: async () => undefined, driver: memoryDriver(), kind, prefix }
+	return { cleanup: async () => {}, driver: memoryDriver(), kind, prefix }
 }

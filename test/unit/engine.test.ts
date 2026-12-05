@@ -32,49 +32,49 @@ describe.each(drivers)('command engine: %s', (_name, make) => {
 	test('strings, counters, ttl', async () => {
 		let clock = 1_000_000
 		const d = make(() => clock)
-		expect(await d.exec([['get', 'a']])).toEqual([null])
-		expect(
-			await d.exec([
+		await expect(d.exec([['get', 'a']])).resolves.toEqual([null])
+		await expect(
+			d.exec([
 				['set', 'a', 'x'],
 				['get', 'a'],
 			]),
-		).toEqual(['OK', 'x'])
-		expect(
-			await d.exec([
+		).resolves.toEqual(['OK', 'x'])
+		await expect(
+			d.exec([
 				['set', 'a', 'y', { nx: true }],
 				['get', 'a'],
 			]),
-		).toEqual([null, 'x'])
-		expect(
-			await d.exec([
+		).resolves.toEqual([null, 'x'])
+		await expect(
+			d.exec([
 				['incrby', 'n', 5],
 				['incrby', 'n', -2],
 				['incrbyfloat', 'n', 0.5],
 			]),
-		).toEqual([5, 3, 3.5])
-		expect(await d.exec([['mget', 'a', 'missing', 'n']])).toEqual([['x', null, '3.5']])
+		).resolves.toEqual([5, 3, 3.5])
+		await expect(d.exec([['mget', 'a', 'missing', 'n']])).resolves.toEqual([['x', null, '3.5']])
 		await d.exec([['set', 't', 'v', { ex: 10 }]])
 		expect((await d.exec([['pttl', 't']]))[0]).toBe(10_000)
 		clock += 10_001
-		expect(
-			await d.exec([
+		await expect(
+			d.exec([
 				['get', 't'],
 				['exists', 't'],
 				['pttl', 't'],
 			]),
-		).toEqual([null, 0, -2])
+		).resolves.toEqual([null, 0, -2])
 		await d.exec([
 			['set', 'p', 'v', { pxat: clock + 50 }],
 			['persist', 'p'],
 		])
 		clock += 100
-		expect(
-			await d.exec([
+		await expect(
+			d.exec([
 				['get', 'p'],
 				['pttl', 'p'],
 			]),
-		).toEqual(['v', -1])
-		expect(await d.exec([['del', 'a', 'p', 'nope']])).toEqual([2])
+		).resolves.toEqual(['v', -1])
+		await expect(d.exec([['del', 'a', 'p', 'nope']])).resolves.toEqual([2])
 	})
 
 	test('lists', async () => {
@@ -84,48 +84,48 @@ describe.each(drivers)('command engine: %s', (_name, make) => {
 			['rpush', 'l', 'z'],
 			['lpush', 'l', 'c'],
 		])
-		expect(
-			await d.exec([
+		await expect(
+			d.exec([
 				['lrange', 'l', 0, -1],
 				['llen', 'l'],
 			]),
-		).toEqual([['c', 'b', 'a', 'z'], 4])
-		expect(
-			await d.exec([
+		).resolves.toEqual([['c', 'b', 'a', 'z'], 4])
+		await expect(
+			d.exec([
 				['lrange', 'l', 1, 2],
 				['lrange', 'l', -2, -1],
 				['lrange', 'l', 10, 20],
 			]),
-		).toEqual([['b', 'a'], ['a', 'z'], []])
+		).resolves.toEqual([['b', 'a'], ['a', 'z'], []])
 		await d.exec([['ltrim', 'l', 0, 2]])
-		expect(await d.exec([['lrange', 'l', 0, -1]])).toEqual([['c', 'b', 'a']])
-		expect(
-			await d.exec([
+		await expect(d.exec([['lrange', 'l', 0, -1]])).resolves.toEqual([['c', 'b', 'a']])
+		await expect(
+			d.exec([
 				['lrem', 'l', 1, 'b'],
 				['lrange', 'l', 0, -1],
 			]),
-		).toEqual([1, ['c', 'a']])
+		).resolves.toEqual([1, ['c', 'a']])
 	})
 
 	test('sets', async () => {
 		const d = make(Date.now)
-		expect(
-			await d.exec([
+		await expect(
+			d.exec([
 				['sadd', 's', 'a', 'b', 'a'],
 				['sadd', 's', 'b'],
 				['scard', 's'],
 			]),
-		).toEqual([2, 0, 2])
-		expect(
-			await d.exec([
+		).resolves.toEqual([2, 0, 2])
+		await expect(
+			d.exec([
 				['sismember', 's', 'a'],
 				['smismember', 's', 'a', 'x'],
 				['srem', 's', 'a', 'x'],
 			]),
-		).toEqual([1, [1, 0], 1])
-		expect(await d.exec([['smembers', 's']])).toEqual([['b']])
+		).resolves.toEqual([1, [1, 0], 1])
+		await expect(d.exec([['smembers', 's']])).resolves.toEqual([['b']])
 		await d.exec([['srem', 's', 'b']])
-		expect(await d.exec([['exists', 's']])).toEqual([0])
+		await expect(d.exec([['exists', 's']])).resolves.toEqual([0])
 	})
 
 	test('sorted sets', async () => {
@@ -136,33 +136,33 @@ describe.each(drivers)('command engine: %s', (_name, make) => {
 			['zadd', 'z', 10, 'c'],
 			['zincrby', 'z', 2, 'b'],
 		])
-		expect(
-			await d.exec([
+		await expect(
+			d.exec([
 				['zscore', 'z', 'b'],
 				['zmscore', 'z', 'a', 'nope'],
 				['zcard', 'z'],
 			]),
-		).toEqual([3, [5, null], 3])
-		expect(
-			await d.exec([
+		).resolves.toEqual([3, [5, null], 3])
+		await expect(
+			d.exec([
 				['zrange', 'z', 0, -1],
 				['zrange', 'z', 0, 0, { rev: true }],
 			]),
-		).toEqual([['b', 'a', 'c'], ['c']])
-		expect(
-			await d.exec([
+		).resolves.toEqual([['b', 'a', 'c'], ['c']])
+		await expect(
+			d.exec([
 				['zrangebyscore', 'z', 3, 5],
 				['zrangebyscore', 'z', '(3', '+inf'],
 				['zrangebyscore', 'z', '-inf', '+inf', { count: 2, offset: 1, rev: true }],
 				['zcount', 'z', '-inf', '(10'],
 			]),
-		).toEqual([['b', 'a'], ['a', 'c'], ['a', 'b'], 2])
-		expect(
-			await d.exec([
+		).resolves.toEqual([['b', 'a'], ['a', 'c'], ['a', 'b'], 2])
+		await expect(
+			d.exec([
 				['zrem', 'z', 'a', 'x'],
 				['zrange', 'z', 0, -1],
 			]),
-		).toEqual([1, ['b', 'c']])
+		).resolves.toEqual([1, ['b', 'c']])
 	})
 
 	test('wrong types and keys()', async () => {
@@ -180,11 +180,11 @@ describe.each(drivers)('command engine: %s', (_name, make) => {
 describe('memory driver', () => {
 	test('batches are atomic and counted', async () => {
 		const d = memoryDriver()
-		await Promise.all(Array.from({ length: 100 }, () => d.exec([['incrby', 'c', 1]])))
-		expect(await d.exec([['get', 'c']])).toEqual(['100'])
+		await Promise.all(Array.from({ length: 100 }, async () => d.exec([['incrby', 'c', 1]])))
+		await expect(d.exec([['get', 'c']])).resolves.toEqual(['100'])
 		expect(d.roundTrips).toBe(101)
 		d.flush()
-		expect(await d.exec([['get', 'c']])).toEqual([null])
+		await expect(d.exec([['get', 'c']])).resolves.toEqual([null])
 	})
 })
 

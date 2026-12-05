@@ -18,26 +18,27 @@ beforeAll(async () => {
 	})
 	d = cloudflareKVDriver({ binding: (await mf.getKVNamespace('KV')) as never })
 }, 60_000)
+
 afterAll(async () => {
 	await mf?.dispose()
 })
 
 describe('cloudflare driver on Miniflare', () => {
 	test('strings, counters, TTL (long TTLs use native expiration)', async () => {
-		expect(
-			await d.exec([
+		await expect(
+			d.exec([
 				['set', 'a', 'x'],
 				['get', 'a'],
 				['incrby', 'n', 4],
 				['incrby', 'n', 1],
 			]),
-		).toEqual(['OK', 'x', 4, 5])
+		).resolves.toEqual(['OK', 'x', 4, 5])
 		await d.exec([['set', 't', 'v', { ex: 3600 }]])
 		const [pttl] = (await d.exec([['pttl', 't']])) as [number]
 		expect(pttl).toBeGreaterThan(3_590_000)
-		await d.exec([['set', 'short', 'v', { ex: 1 }]]) // below Cloudflare's 60s minimum: enforced on read
+		await d.exec([['set', 'short', 'v', { ex: 1 }]]) // Below Cloudflare's 60s minimum: enforced on read
 		await new Promise((r) => setTimeout(r, 1100))
-		expect(await d.exec([['get', 'short']])).toEqual([null])
+		await expect(d.exec([['get', 'short']])).resolves.toEqual([null])
 	})
 
 	test('lists, sets, sorted sets and scripts', async () => {
@@ -47,24 +48,26 @@ describe('cloudflare driver on Miniflare', () => {
 			['zadd', 'z', 2, 'm'],
 			['zadd', 'z', 1, 'k'],
 		])
-		expect(
-			await d.exec([
+		await expect(
+			d.exec([
 				['lrange', 'l', 0, -1],
 				['smembers', 's'],
 				['zrange', 'z', 0, -1],
 			]),
-		).toEqual([
+		).resolves.toEqual([
 			['b', 'a'],
 			['x', 'y'],
 			['k', 'm'],
 		])
-		expect(
-			await d.exec([
+		await expect(
+			d.exec([
 				['script', 'set_member', ['s2', 'idx', ''], ['doc', 'u', 'toggle']],
 				['zscore', 'idx', 'doc'],
 			]),
-		).toEqual([[1, 1], 1])
-		expect(await d.exec([['script', 'incr', ['c', '', ''], ['doc', 7, 0, '', 5]]])).toEqual(['5'])
+		).resolves.toEqual([[1, 1], 1])
+		await expect(
+			d.exec([['script', 'incr', ['c', '', ''], ['doc', 7, 0, '', 5]]]),
+		).resolves.toEqual(['5'])
 		expect((await d.keys('s')).sort()).toEqual(['s', 's2'])
 	})
 
@@ -80,6 +83,6 @@ describe('cloudflare driver on Miniflare', () => {
 			['get', 'doc'],
 		])
 		expect(ns.operations).toEqual({ reads: 3, writes: 3 })
-		expect(ns.requests).toBe(4) // the three reads go out as one multi-key get
+		expect(ns.requests).toBe(4) // The three reads go out as one multi-key get
 	})
 })

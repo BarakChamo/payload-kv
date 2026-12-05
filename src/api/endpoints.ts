@@ -14,15 +14,15 @@ const handle =
 	async (req) => {
 		try {
 			return await fn(req)
-		} catch (err) {
-			if (err instanceof SyntaxError) {
+		} catch (error) {
+			if (error instanceof SyntaxError) {
 				return errorResponse(400, 'Invalid JSON body')
 			}
-			const status = (err as { status?: number }).status
+			const status = (error as { status?: number }).status
 			if (typeof status === 'number' && status >= 400 && status < 600) {
-				return errorResponse(status, (err as Error).message)
+				return errorResponse(status, (error as Error).message)
 			}
-			req.payload.logger.error({ err, msg: '[payload-kv] endpoint error' })
+			req.payload.logger.error({ error, msg: '[payload-kv] endpoint error' })
 			return errorResponse(500, 'Something went wrong')
 		}
 	}
@@ -78,28 +78,36 @@ export const collectionEndpoints = (slug: string): Endpoint[] => [
 			const body = await readJsonBody<Record<string, unknown>>(req)
 			const member = body.member as number | string | undefined
 			switch (op) {
-				case 'incr':
+				case 'incr': {
 					return jsonResponse({
 						value: await kv.incr({ ...p, by: body.by === undefined ? 1 : Number(body.by) }),
 					})
-				case 'set':
+				}
+				case 'set': {
 					return jsonResponse({ value: await kv.set({ ...p, value: body.value }) })
-				case 'clear':
+				}
+				case 'clear': {
 					await kv.clear(p)
 					return jsonResponse({ ok: true })
-				case 'push':
+				}
+				case 'push': {
 					return jsonResponse(
 						{ item: await kv.push({ ...p, item: body.item as Record<string, unknown> }) },
 						{ status: 201 },
 					)
-				case 'remove':
+				}
+				case 'remove': {
 					return jsonResponse({ removed: await kv.remove({ ...p, member }) })
-				case 'add':
+				}
+				case 'add': {
 					return jsonResponse({ added: await kv.add({ ...p, member }) })
-				case 'toggle':
+				}
+				case 'toggle': {
 					return jsonResponse({ value: await kv.toggle({ ...p, member }) })
-				default:
+				}
+				default: {
 					return errorResponse(404, `Unknown KV operation "${op}"`)
+				}
 			}
 		}),
 		method: 'post',

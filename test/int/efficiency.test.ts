@@ -2,7 +2,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vite
 
 import { getKV } from '../../src/index.js'
 import { getService } from '../../src/service.js'
-import { setupTestPayload, type TestContext } from '../helpers/payload.js'
+import { setupTestPayload } from '../helpers/payload.js'
+import type { TestContext } from '../helpers/payload.js'
 
 /**
  * @description Efficiency guarantees: round trips, command shapes, documents loaded and database calls.
@@ -40,6 +41,7 @@ const mgetKeys = () =>
 beforeAll(async () => {
 	t = await setupTestPayload()
 })
+
 afterAll(async () => {
 	await t?.cleanup()
 })
@@ -73,14 +75,14 @@ describe('reading KV fields on database documents', () => {
 		expect(res.docs).toHaveLength(30)
 		expect(t.stats.trips).toBe(1)
 		expect(t.stats.byOp).toEqual({ mget: 1, zmscore: 1 })
-		expect(mgetKeys()).toBe(90) // views, score, banner × 30
+		expect(mgetKeys()).toBe(90) // Views, score, banner × 30
 		expect(res.docs.filter((d) => (d as unknown as { likes: number }).likes === 1)).toHaveLength(15)
 	})
 
 	test('fields the user may not read are not read from KV', async () => {
 		const post = await t.payload.create({
 			collection: 'posts',
-			data: { secretNote: 'x', title: 'Hidden' } as never,
+			data: { secretNote: 'x', title: 'Hidden' },
 			...O,
 		})
 		const secretKey = P(`f:posts:${post.id}:secretNote`)
@@ -96,14 +98,14 @@ describe('reading KV fields on database documents', () => {
 	test('authenticating a request does not read KV fields of the user (skipKVOnAuth)', async () => {
 		const post = await t.payload.create({
 			collection: 'posts',
-			data: { title: 'Auth' } as never,
+			data: { title: 'Auth' },
 			...O,
 		})
 		t.resetStats()
 		await t.api('GET', `/posts/${post.id}?depth=0`, { as: 'alice' })
-		// users have a kvJoin (reservations); it must not be resolved for req.user
+		// Users have a kvJoin (reservations); it must not be resolved for req.user
 		expect(JSON.stringify(t.stats.commands)).not.toContain(':j:user:')
-		// regular reads of users (including /me, which re-reads the user) still resolve it
+		// Regular reads of users (including /me, which re-reads the user) still resolve it
 		const user = await t.payload.findByID({ collection: 'users', id: t.users.alice.id, ...O })
 		expect(user).toHaveProperty('reservations')
 	})
@@ -111,7 +113,7 @@ describe('reading KV fields on database documents', () => {
 	test('cacheTTL serves repeated reads from memory; writes through this process invalidate', async () => {
 		const post = await t.payload.create({
 			collection: 'posts',
-			data: { title: 'Cached' } as never,
+			data: { title: 'Cached' },
 			...O,
 		})
 		const kv = getKV(t.payload)
@@ -125,15 +127,17 @@ describe('reading KV fields on database documents', () => {
 					...O,
 				})) as unknown as { impressions: number }
 			).impressions
-		expect(await read()).toBe(3)
-		// another instance writes directly: this process keeps serving the cached value until the TTL
+		await expect(read()).resolves.toBe(3)
+		// Another instance writes directly: this process keeps serving the cached value until the TTL
 		await t.driver.exec([['set', P(`f:posts:${post.id}:impressions`), '50']])
 		t.resetStats()
-		expect(await read()).toBe(3)
+		await expect(read()).resolves.toBe(3)
 		expect(t.stats.trips).toBe(0)
-		// a write through this process invalidates
-		expect(await kv.incr({ collection: 'posts', field: 'impressions', id: post.id, ...O })).toBe(51)
-		expect(await read()).toBe(51)
+		// A write through this process invalidates
+		await expect(
+			kv.incr({ collection: 'posts', field: 'impressions', id: post.id, ...O }),
+		).resolves.toBe(51)
+		await expect(read()).resolves.toBe(51)
 	})
 })
 
@@ -141,29 +145,29 @@ describe('atomic writes', () => {
 	test('incr / toggle / list remove are one command each; existence is cached for overrideAccess', async () => {
 		const post = await t.payload.create({
 			collection: 'posts',
-			data: { title: 'Atomic' } as never,
+			data: { title: 'Atomic' },
 			...O,
 		})
 		const kv = getKV(t.payload)
 		const base = { collection: 'posts', id: post.id, ...O }
-		const first = await dbCalls(() => kv.incr({ ...base, field: 'views' }))
+		const first = await dbCalls(async () => kv.incr({ ...base, field: 'views' }))
 		expect(first.calls['count:posts']).toHaveLength(1)
 		t.resetStats()
-		const second = await dbCalls(() => kv.incr({ ...base, field: 'views' }))
+		const second = await dbCalls(async () => kv.incr({ ...base, field: 'views' }))
 		expect(second.calls['count:posts']).toBeUndefined()
 		expect(t.stats).toMatchObject({ byOp: { script: 1 }, trips: 1 })
 
 		t.resetStats()
-		expect(await kv.toggle({ ...base, field: 'likes', member: 'u1' })).toBe(true)
+		await expect(kv.toggle({ ...base, field: 'likes', member: 'u1' })).resolves.toBe(true)
 		expect(t.stats).toMatchObject({ byOp: { script: 1 }, trips: 1 })
-		expect(await kv.get({ ...base, field: 'likes' })).toBe(1)
+		await expect(kv.get({ ...base, field: 'likes' })).resolves.toBe(1)
 
 		const item = await kv.push({ ...base, field: 'comments', item: { body: 'x' } })
 		t.resetStats()
-		expect(await kv.remove({ ...base, field: 'comments', member: item.id })).toBe(true)
+		await expect(kv.remove({ ...base, field: 'comments', member: item.id })).resolves.toBe(true)
 		expect(t.stats).toMatchObject({ byOp: { script: 1 }, trips: 1 })
 
-		// deleting the document clears the existence cache
+		// Deleting the document clears the existence cache
 		await t.payload.delete({ collection: 'posts', id: post.id, ...O })
 		await expect(kv.incr({ ...base, field: 'views' })).rejects.toThrow()
 	})
@@ -171,18 +175,18 @@ describe('atomic writes', () => {
 	test('counter min/max are applied atomically and the index holds the clamped value', async () => {
 		const post = await t.payload.create({
 			collection: 'posts',
-			data: { title: 'Stock' } as never,
+			data: { title: 'Stock' },
 			...O,
 		})
 		const kv = getKV(t.payload)
 		const base = { collection: 'posts', field: 'stock', id: post.id, ...O }
-		expect(await kv.incr({ ...base, by: 150 })).toBe(100)
-		expect(await kv.incr({ ...base, by: -30 })).toBe(70)
-		expect(await kv.incr({ ...base, by: -500 })).toBe(0)
+		await expect(kv.incr({ ...base, by: 150 })).resolves.toBe(100)
+		await expect(kv.incr({ ...base, by: -30 })).resolves.toBe(70)
+		await expect(kv.incr({ ...base, by: -500 })).resolves.toBe(0)
 		const [score] = await t.driver.exec([['zscore', P('i:posts:stock'), String(post.id)]])
 		expect(score).toBe(0)
-		await Promise.all(Array.from({ length: 20 }, () => kv.incr({ ...base, by: 10 })))
-		expect(await kv.get(base)).toBe(100)
+		await Promise.all(Array.from({ length: 20 }, async () => kv.incr({ ...base, by: 10 })))
+		await expect(kv.get(base)).resolves.toBe(100)
 	})
 
 	test('document writes held for a transaction go out as one atomic batch at commit', async () => {
@@ -224,7 +228,7 @@ describe('queries on KV fields', () => {
 		await titles({ where: { views: { greater_than: 25 } } })
 		expect(t.stats.byOp.zcount).toBeGreaterThanOrEqual(1)
 		const before = t.stats.trips
-		expect(before).toBeLessThanOrEqual(2) // resolution + page read
+		expect(before).toBeLessThanOrEqual(2) // Resolution + page read
 	})
 
 	test('large id lists switch to database-first and return the same results', async () => {
@@ -271,23 +275,23 @@ describe('queries on KV fields', () => {
 
 	test('database-first never sends a large IN list', async () => {
 		getService(t.payload).options.query = { inListThreshold: 3 }
-		const { calls } = await dbCalls(() => titles({ where: { views: { greater_than: 1 } } }))
+		const { calls } = await dbCalls(async () => titles({ where: { views: { greater_than: 1 } } }))
 		for (const args of calls['find:posts'] ?? []) {
 			const json = JSON.stringify((args as { where?: unknown }).where ?? {})
-			const ids = json.match(/"in":\[([^\]]*)\]/)?.[1]?.split(',').length ?? 0
+			const ids = /"in":\[([^\]]*)\]/.exec(json)?.[1]?.split(',').length ?? 0
 			expect(ids).toBeLessThanOrEqual(1000)
 		}
 	})
 
 	test('leaderboard: sorting by a KV field without filters reads the page from the index', async () => {
-		const { calls, result } = await dbCalls(() =>
+		const { calls, result } = await dbCalls(async () =>
 			t.payload.find({ collection: 'posts', limit: 3, sort: '-views', ...O }),
 		)
 		const finds = (calls['find:posts'] ?? []) as { limit?: number; where?: unknown }[]
-		expect(finds.some((f) => (f.limit ?? 0) > 1000)).toBe(false) // no candidate scan
+		expect(finds.some((f) => (f.limit ?? 0) > 1000)).toBe(false) // No candidate scan
 		const general = await (async () => {
 			getService(t.payload).options.query = { inListThreshold: 0 }
-			// a filter that matches everything forces the general database-first path
+			// A filter that matches everything forces the general database-first path
 			return t.payload.find({
 				collection: 'posts',
 				limit: 3,
@@ -317,7 +321,7 @@ describe('queries on KV fields', () => {
 	})
 
 	test('leaderboard falls back correctly on ties and beyond the stored region', async () => {
-		// many posts have views 0 (not stored) and likes ties: compare every page with the general path
+		// Many posts have views 0 (not stored) and likes ties: compare every page with the general path
 		for (const sort of ['-likes', 'likes', '-views', 'score', '-score']) {
 			for (let page = 1; page <= 4; page++) {
 				const fast = await t.payload.find({ collection: 'posts', limit: 4, page, sort, ...O })
@@ -369,7 +373,7 @@ describe('KV collections', () => {
 		expect(res.totalDocs).toBeGreaterThanOrEqual(80)
 		expect(mgetKeys()).toBe(5)
 		expect(res.docs.map((d) => (d as unknown as { seats: number }).seats)).toEqual(
-			[...res.docs.map((d) => (d as unknown as { seats: number }).seats)].sort((a, b) => a - b),
+			res.docs.map((d) => (d as unknown as { seats: number }).seats).sort((a, b) => a - b),
 		)
 	})
 
@@ -432,7 +436,7 @@ describe('KV collections', () => {
 		expect((await t.payload.count({ collection: 'reservations', ...O })).totalDocs).toBe(before + 1)
 		vi.setSystemTime(Date.now() + 121_000)
 		if (t.kv === 'upstash') {
-			await t.driver.exec([['del', P('c:reservations:d:') + 'never']]) // Redis expires on its own clock: nothing to simulate here
+			await t.driver.exec([['del', `${P('c:reservations:d:')}never`]]) // Redis expires on its own clock: nothing to simulate here
 			return
 		}
 		expect((await t.payload.count({ collection: 'reservations', ...O })).totalDocs).toBe(before)
@@ -457,8 +461,8 @@ describe('KV collections', () => {
 			...O,
 		})
 		expect(mgetKeys()).toBe(1) // Payload's read; the write reuses it
-		expect(t.stats.byOp.smembers ?? 0).toBe(0) // unique `code` unchanged: not re-checked
-		// only the changed index entry (seats) and the document are written
+		expect(t.stats.byOp.smembers ?? 0).toBe(0) // Unique `code` unchanged: not re-checked
+		// Only the changed index entry (seats) and the document are written
 		const writes = t.stats.commands
 			.filter((c) => c[0] !== 'mget')
 			.map((c) => `${c[0]} ${String(c[1]).split(':v1:')[1]}`)
@@ -468,7 +472,7 @@ describe('KV collections', () => {
 	test('kvJoin with index-answerable access intersects in Redis (no document loads)', async () => {
 		const post = await t.payload.create({
 			collection: 'posts',
-			data: { title: 'Joined (eff)' } as never,
+			data: { title: 'Joined (eff)' },
 			...O,
 		})
 		for (let i = 0; i < 12; i++) {
@@ -485,12 +489,12 @@ describe('KV collections', () => {
 		t.resetStats()
 		const asAlice = await (await t.api('GET', `/posts/${post.id}?depth=0`, { as: 'alice' })).json()
 		expect(asAlice.reservations).toHaveLength(4)
-		// the reservations themselves were never loaded to check access
+		// The reservations themselves were never loaded to check access
 		expect(JSON.stringify(t.stats.commands)).not.toContain(':c:reservations:d:')
 		const asAdmin = await (await t.api('GET', `/posts/${post.id}?depth=1`, { as: 'admin' })).json()
 		const codes = asAdmin.reservations.map((r: { code: string }) => r.code)
-		expect(codes).toHaveLength(10) // kvJoin limit
-		expect(codes[0]).toBe('J-EFF-11') // newest first
+		expect(codes).toHaveLength(10) // KvJoin limit
+		expect(codes[0]).toBe('J-EFF-11') // Newest first
 	})
 
 	test('reindex rebuilds collection indexes from the stored documents', async () => {
@@ -513,13 +517,13 @@ describe('KV collections', () => {
 		const { documents } = await getKV(t.payload).reindexCollection('reservations')
 		await expect(getKV(t.payload).reindexCollection('posts')).rejects.toThrow(/not a KV collection/)
 		expect(documents).toBeGreaterThan(100)
-		expect(
-			await t.payload.count({
+		await expect(
+			t.payload.count({
 				collection: 'reservations',
 				where: { status: { equals: 'held' } },
 				...O,
 			}),
-		).toEqual(before)
+		).resolves.toEqual(before)
 	})
 })
 
@@ -527,11 +531,11 @@ describe('write-behind sync', () => {
 	test('one database update per document for all its dirty fields; failures are retried next run', async () => {
 		const post = await t.payload.create({
 			collection: 'posts',
-			data: { title: 'Sync merge' } as never,
+			data: { title: 'Sync merge' },
 			...O,
 		})
 		const kv = getKV(t.payload)
-		await kv.sync() // drain anything earlier tests left dirty
+		await kv.sync() // Drain anything earlier tests left dirty
 		await kv.incr({ by: 4, collection: 'posts', field: 'views', id: post.id, ...O })
 		await kv.push({
 			collection: 'posts',
@@ -544,7 +548,7 @@ describe('write-behind sync', () => {
 		const db = t.payload.db as unknown as { updateOne: (a: unknown) => Promise<unknown> }
 		const original = db.updateOne
 		let failOnce = true
-		db.updateOne = async function (this: unknown, args: unknown) {
+		db.updateOne = async function updateOne(this: unknown, args: unknown) {
 			if (failOnce) {
 				failOnce = false
 				throw new Error('database unavailable')
@@ -556,7 +560,7 @@ describe('write-behind sync', () => {
 		} finally {
 			db.updateOne = original
 		}
-		const { calls, result } = await dbCalls(() => kv.sync())
+		const { calls, result } = await dbCalls(async () => kv.sync())
 		expect(result.synced).toBe(2)
 		expect(calls['updateOne:posts']).toHaveLength(1)
 		const row = (await t.payload.db.findOne({
@@ -569,13 +573,12 @@ describe('write-behind sync', () => {
 })
 
 describe('document updates', () => {
-	const writes = () =>
-		t.stats.commands.filter((c) => ['del', 'set', 'zadd', 'zrem'].includes(c[0] as string))
+	const writes = () => t.stats.commands.filter((c) => ['del', 'set', 'zadd', 'zrem'].includes(c[0]))
 
 	test('an update that leaves KV values alone writes nothing to KV (and keeps their TTLs running)', async () => {
 		const post = await t.payload.create({
 			collection: 'posts',
-			data: { banner: 'Sale', score: 5, title: 'upd' } as never,
+			data: { banner: 'Sale', score: 5, title: 'upd' },
 			...O,
 		})
 		vi.useFakeTimers({ now: Date.now() + 1_800_000, toFake: ['Date'] })
@@ -589,9 +592,9 @@ describe('document updates', () => {
 			t.resetStats()
 			await t.payload.update({ collection: 'posts', data: { title: 'renamed' }, id: post.id, ...O })
 			expect(writes()).toEqual([])
-			expect(
-				await getKV(t.payload).ttl({ collection: 'posts', field: 'banner', id: post.id, ...O }),
-			).toBeLessThanOrEqual(before!)
+			await expect(
+				getKV(t.payload).ttl({ collection: 'posts', field: 'banner', id: post.id, ...O }),
+			).resolves.toBeLessThanOrEqual(before!)
 
 			// REST (the admin form submits every field) behaves the same
 			t.resetStats()
@@ -606,11 +609,11 @@ describe('document updates', () => {
 			expect(res.status).toBe(200)
 			expect(writes()).toEqual([])
 
-			// a changed value is still written, with its index entry
+			// A changed value is still written, with its index entry
 			t.resetStats()
 			await t.payload.update({
 				collection: 'posts',
-				data: { score: 6 } as never,
+				data: { score: 6 },
 				id: post.id,
 				...O,
 			})
@@ -631,7 +634,7 @@ test('KV collection create: the id and unique values are checked inside the writ
 	expect(t.stats.byOp.exists ?? 0).toBe(0)
 	expect(t.stats.byOp.smembers ?? 0).toBe(0)
 	expect(t.stats.byOp.guarded).toBe(1)
-	// a client-chosen id that is taken fails the same way a database unique constraint would
+	// A client-chosen id that is taken fails the same way a database unique constraint would
 	await expect(
 		t.payload.create({
 			collection: 'reservations',
@@ -652,10 +655,10 @@ describe('access-checked atomic operations', () => {
 	test('one database count per document per request, shared by GraphQL aliases', async () => {
 		const post = await t.payload.create({
 			collection: 'posts',
-			data: { published: true, title: 'aliases' } as never,
+			data: { published: true, title: 'aliases' },
 			...O,
 		})
-		const { calls, result } = await dbCalls(() =>
+		const { calls, result } = await dbCalls(async () =>
 			t.graphql(
 				`mutation { a: kv(collection: "posts", id: "${post.id}", field: "views", op: "incr", by: 1)
                     b: kv(collection: "posts", id: "${post.id}", field: "views", op: "incr", by: 2)
@@ -665,7 +668,7 @@ describe('access-checked atomic operations', () => {
 		)
 		expect(result.errors).toBeUndefined()
 		expect(result.data.b).toBe(3)
-		// one count for the writes (read + update access), one for the read; no `find` operations
+		// One count for the writes (read + update access), one for the read; no `find` operations
 		expect(
 			Object.keys(calls)
 				.filter((k) => k.endsWith(':posts'))
@@ -677,7 +680,7 @@ describe('access-checked atomic operations', () => {
 	test('a write in the same request clears cached access (GraphQL: incr, delete, incr)', async () => {
 		const post = await t.payload.create({
 			collection: 'posts',
-			data: { published: true, title: 'to delete' } as never,
+			data: { published: true, title: 'to delete' },
 			...O,
 		})
 		const result = await t.graphql(
@@ -699,12 +702,12 @@ describe('access-checked atomic operations', () => {
 	test('404 for documents hidden by a read Where, 403 when readable but not updatable', async () => {
 		const draft = await t.payload.create({
 			collection: 'posts',
-			data: { published: false, title: 'draft' } as never,
+			data: { published: false, title: 'draft' },
 			...O,
 		})
 		const live = await t.payload.create({
 			collection: 'posts',
-			data: { published: true, title: 'live' } as never,
+			data: { published: true, title: 'live' },
 			...O,
 		})
 		expect((await t.api('GET', `/posts/${draft.id}/kv/views`, { as: 'alice' })).status).toBe(404)

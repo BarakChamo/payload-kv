@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 import { getKV } from '../../src/index.js'
-import { setupTestPayload, type TestContext } from '../helpers/payload.js'
+import { setupTestPayload } from '../helpers/payload.js'
+import type { TestContext } from '../helpers/payload.js'
 import { skipOnQuota } from './quota.js'
 
 /**
@@ -28,8 +29,9 @@ describe.skipIf(!configured)(`payload-kv on hosted ${kv}`, () => {
 	beforeAll(async () => {
 		t = await setupTestPayload()
 	})
-	const run = (fn: () => Promise<void>) => (ctx: { skip: (note?: string) => void }) =>
+	const run = (fn: () => Promise<void>) => async (ctx: { skip: (note?: string) => void }) =>
 		skipOnQuota(ctx, fn)
+
 	afterAll(async () => {
 		await t?.cleanup()
 	})
@@ -40,19 +42,21 @@ describe.skipIf(!configured)(`payload-kv on hosted ${kv}`, () => {
 			const api = getKV(t.payload)
 			const post = await t.payload.create({
 				collection: 'posts',
-				data: { banner: 'Hello', score: 7, title: 'Live' } as never,
+				data: { banner: 'Hello', score: 7, title: 'Live' },
 				...O,
 			})
-			expect(
-				await api.incr({ by: 3, collection: 'posts', field: 'views', id: post.id, ...O }),
-			).toBe(3)
-			expect(await api.incr({ collection: 'posts', field: 'views', id: post.id, ...O })).toBe(4)
-			expect(
-				await api.incr({ by: 500, collection: 'posts', field: 'stock', id: post.id, ...O }),
-			).toBe(100)
-			expect(
-				await api.toggle({ collection: 'posts', field: 'likes', id: post.id, member: 'u1', ...O }),
-			).toBe(true)
+			await expect(
+				api.incr({ by: 3, collection: 'posts', field: 'views', id: post.id, ...O }),
+			).resolves.toBe(3)
+			await expect(
+				api.incr({ collection: 'posts', field: 'views', id: post.id, ...O }),
+			).resolves.toBe(4)
+			await expect(
+				api.incr({ by: 500, collection: 'posts', field: 'stock', id: post.id, ...O }),
+			).resolves.toBe(100)
+			await expect(
+				api.toggle({ collection: 'posts', field: 'likes', id: post.id, member: 'u1', ...O }),
+			).resolves.toBe(true)
 			const item = await api.push({
 				collection: 'posts',
 				field: 'comments',
@@ -67,24 +71,24 @@ describe.skipIf(!configured)(`payload-kv on hosted ${kv}`, () => {
 				item: { body: 'second' },
 				...O,
 			})
-			expect(
-				await api.remove({
+			await expect(
+				api.remove({
 					collection: 'posts',
 					field: 'comments',
 					id: post.id,
 					member: item.id,
 					...O,
 				}),
-			).toBe(true)
+			).resolves.toBe(true)
 
 			const found = await t.payload.findByID({ collection: 'posts', id: post.id, ...O })
 			expect(found).toMatchObject({ banner: 'Hello', likes: 1, score: 7, stock: 100, views: 4 })
 			expect((found.comments as { body: string }[]).map((c) => c.body)).toEqual(['second'])
 
-			// indexed query + sort through the hosted store
+			// Indexed query + sort through the hosted store
 			const other = await t.payload.create({
 				collection: 'posts',
-				data: { title: 'Live 2' } as never,
+				data: { title: 'Live 2' },
 				...O,
 			})
 			await api.incr({ by: 10, collection: 'posts', field: 'views', id: other.id, ...O })
@@ -104,7 +108,7 @@ describe.skipIf(!configured)(`payload-kv on hosted ${kv}`, () => {
 		run(async () => {
 			const post = await t.payload.create({
 				collection: 'posts',
-				data: { title: 'Event' } as never,
+				data: { title: 'Event' },
 				...O,
 			})
 			const a = await t.payload.create({
@@ -171,11 +175,11 @@ describe.skipIf(!configured)(`payload-kv on hosted ${kv}`, () => {
 		run(async () => {
 			const post = await t.payload.create({
 				collection: 'posts',
-				data: { title: 'No-op' } as never,
+				data: { title: 'No-op' },
 				...O,
 			})
-			// written with the atomic API, which throws right away: a used-up Cloudflare quota then skips the
-			// test (a document save would defer the write until after the commit, where errors are only logged)
+			// Written with the atomic API, which throws right away: a used-up Cloudflare quota then skips the
+			// Test (a document save would defer the write until after the commit, where errors are only logged)
 			await getKV(t.payload).set({
 				collection: 'posts',
 				field: 'banner',
@@ -198,18 +202,18 @@ describe.skipIf(!configured)(`payload-kv on hosted ${kv}`, () => {
 			})
 			t.resetStats()
 			await t.payload.update({ collection: 'posts', data: { title: 'Renamed' }, id: post.id, ...O })
-			expect(
-				t.stats.commands.filter((c) => ['del', 'set', 'zadd', 'zrem'].includes(c[0] as string)),
-			).toEqual([])
+			expect(t.stats.commands.filter((c) => ['del', 'set', 'zadd', 'zrem'].includes(c[0]))).toEqual(
+				[],
+			)
 			const found = (await t.payload.findByID({
 				collection: 'posts',
 				id: post.id,
 				...O,
 			})) as unknown as Record<string, unknown>
 			expect(found).toMatchObject({ banner: 'Kept', score: 3, title: 'Renamed' })
-			expect(
-				await getKV(t.payload).ttl({ collection: 'posts', field: 'banner', id: post.id, ...O }),
-			).toBeLessThanOrEqual(ttl!)
+			await expect(
+				getKV(t.payload).ttl({ collection: 'posts', field: 'banner', id: post.id, ...O }),
+			).resolves.toBeLessThanOrEqual(ttl!)
 		}),
 	)
 })

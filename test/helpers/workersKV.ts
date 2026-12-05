@@ -16,7 +16,7 @@ export const workersKVNamespace = (): KVNamespaceLike & {
 		const entry = data.get(key)
 		if (entry?.expires !== undefined && entry.expires <= Date.now()) {
 			data.delete(key)
-			return undefined
+			return
 		}
 		return entry
 	}

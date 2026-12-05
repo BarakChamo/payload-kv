@@ -2,7 +2,8 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 import type { MemoryDriver } from '../../src/drivers/memory.js'
 import { getKV } from '../../src/index.js'
-import { setupTestPayload, type TestContext } from '../helpers/payload.js'
+import { setupTestPayload } from '../helpers/payload.js'
+import type { TestContext } from '../helpers/payload.js'
 
 let t: TestContext
 const O = { overrideAccess: true } as const
@@ -10,12 +11,13 @@ const O = { overrideAccess: true } as const
 beforeAll(async () => {
 	t = await setupTestPayload()
 })
+
 afterAll(async () => {
 	await t?.cleanup()
 })
 
-const createPost = (data: Record<string, unknown>) =>
-	t.payload.create({ collection: 'posts', data: { title: 'Post', ...data } as never, ...O })
+const createPost = async (data: Record<string, unknown>) =>
+	t.payload.create({ collection: 'posts', data: { title: 'Post', ...data }, ...O })
 
 describe('attached KV fields', () => {
 	test('defaults are returned for documents without KV data', async () => {
@@ -55,14 +57,14 @@ describe('attached KV fields', () => {
 			featuredUntil: '2030-01-01T00:00:00.000Z',
 			score: 43,
 		})
-		// the raw database row has no KV columns
+		// The raw database row has no KV columns
 		const raw = (await t.payload.db.findOne({
 			collection: 'posts',
 			where: { id: { equals: post.id } },
 		})) as Record<string, unknown>
 		expect(raw).not.toHaveProperty('score')
 		expect(raw).not.toHaveProperty('banner')
-		// banner has a TTL
+		// Banner has a TTL
 		const ttl = await getKV(t.payload).ttl({
 			collection: 'posts',
 			field: 'banner',
@@ -71,7 +73,7 @@ describe('attached KV fields', () => {
 		})
 		expect(ttl).toBeGreaterThan(3500)
 		expect(ttl).toBeLessThanOrEqual(3600)
-		// null clears
+		// Null clears
 		const cleared = await t.payload.update({
 			collection: 'posts',
 			data: { banner: null },
@@ -87,7 +89,7 @@ describe('attached KV fields', () => {
 		await kv.incr({ by: 5, collection: 'posts', field: 'views', id: post.id, ...O })
 		const updated = await t.payload.update({
 			collection: 'posts',
-			data: { comments: [], likes: 99, views: 1 } as never,
+			data: { comments: [], likes: 99, views: 1 },
 			id: post.id,
 			...O,
 		})
@@ -112,7 +114,7 @@ describe('attached KV fields', () => {
 		})
 		expect(result.docs).toHaveLength(12)
 		// 12 docs × (views, likes, likedByMe, comments, score, featuredUntil, banner, secretNote, reservations) → 1 pipeline,
-		// plus one more for kvJoin's second stage (scores)
+		// Plus one more for kvJoin's second stage (scores)
 		expect(driver.roundTrips - before).toBeLessThanOrEqual(2)
 	})
 

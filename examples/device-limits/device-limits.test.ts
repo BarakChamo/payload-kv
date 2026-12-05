@@ -16,9 +16,17 @@ let cleanupDB: () => Promise<void>
 let clock = Date.parse('2026-01-01T12:00:00Z')
 
 /** @description The KV fields this example adds to users. */
-type KVUser = { devices: { deviceId: string }[]; lastLoginAt: string; loginCount: number }
+type KVUser = {
+	devices: { deviceId: string }[]
+	lastLoginAt: string
+	loginCount: number
+}
 
-type Call = { body?: object; device?: string; token?: string }
+type Call = {
+	body?: object
+	device?: string
+	token?: string
+}
 
 const api = async (method: string, path: string, { body, device, token }: Call = {}) => {
 	const headers: Record<string, string> = {}
@@ -43,7 +51,7 @@ const api = async (method: string, path: string, { body, device, token }: Call =
 	return { body: (await res.json().catch(() => null)) as any, status: res.status }
 }
 
-const login = (email: string, device: string) =>
+const login = async (email: string, device: string) =>
 	api('POST', '/users/login', { body: { email, password: PASSWORD }, device })
 
 /** @description Signs in on a device and returns its token (fails the test if the login is refused). */
@@ -63,7 +71,7 @@ const newUser = async () => {
 	const email = `user${++userSeq}@example.com`
 	const user = await payload.create({
 		collection: 'users',
-		data: { email, password: PASSWORD } as never,
+		data: { email, password: PASSWORD },
 		overrideAccess: true,
 	})
 	return { email, id: user.id }
@@ -71,7 +79,7 @@ const newUser = async () => {
 
 describe('example: last login + device limits', () => {
 	beforeAll(async () => {
-		// only Date is faked: the database, KV TTLs and document expiry all follow this clock
+		// Only Date is faked: the database, KV TTLs and document expiry all follow this clock
 		vi.useFakeTimers({ now: clock, toFake: ['Date'] })
 		const db = await createTestDatabase() // TEST_DB: sqlite (default), postgres or mongodb
 		cleanupDB = db.cleanup
@@ -85,7 +93,9 @@ describe('example: last login + device limits', () => {
 		})
 	})
 
-	afterEach(() => advance(2 * DEVICE_WINDOW_SECONDS * 1000)) // every test starts with no connected devices
+	afterEach(() => {
+		advance(2 * DEVICE_WINDOW_SECONDS * 1000)
+	}) // Every test starts with no connected devices
 
 	afterAll(async () => {
 		vi.useRealTimers()
@@ -112,7 +122,7 @@ describe('example: last login + device limits', () => {
 		expect(userA.lastLoginAt).toBe(new Date(clock).toISOString())
 		expect(userA.loginCount).toBe(2)
 
-		// indexed: sort and filter users by their last login like any other field
+		// Indexed: sort and filter users by their last login like any other field
 		const recent = await payload.find({
 			collection: 'users',
 			overrideAccess: true,
@@ -121,7 +131,7 @@ describe('example: last login + device limits', () => {
 		})
 		expect(recent.docs.map((u) => u.email).slice(0, 2)).toEqual([a.email, b.email])
 
-		// clients cannot write it themselves
+		// Clients cannot write it themselves
 		const token = await signIn(a.email, 'device-a1')
 		const forged = await api('POST', `/users/${a.id}/kv/lastLoginAt/set`, {
 			body: { value: '2000-01-01' },
@@ -145,7 +155,7 @@ describe('example: last login + device limits', () => {
 			limit: DEVICE_LIMIT,
 		})
 
-		// a device that is already connected can always sign in again
+		// A device that is already connected can always sign in again
 		await signIn(u.email, 'laptop-0001')
 		const user = (await payload.findByID({
 			collection: 'users',
@@ -185,14 +195,14 @@ describe('example: last login + device limits', () => {
 		await signIn(u.email, 'laptop-0003')
 		const tv = await signIn(u.email, 'tv-000003')
 
-		// the phone keeps playing; the laptop and the TV go quiet
+		// The phone keeps playing; the laptop and the TV go quiet
 		for (let i = 0; i < 6; i++) {
 			advance(10 * MINUTE)
 			expect((await api('POST', '/play', { device: 'phone-0003', token: phone })).status).toBe(200)
 		}
 		advance(5 * MINUTE) // 65 minutes after the laptop and TV were last seen
 
-		// the window has passed for the idle devices: a new device fits again
+		// The window has passed for the idle devices: a new device fits again
 		const tablet = await signIn(u.email, 'tablet-0003')
 		const list = await api('GET', '/users/devices', { device: 'tablet-0003', token: tablet })
 		expect(list.status).toBe(200)
@@ -203,9 +213,9 @@ describe('example: last login + device limits', () => {
 			['phone-0003', false],
 		])
 
-		// the TV's token is still valid, but the device is no longer connected
+		// The TV's token is still valid, but the device is no longer connected
 		expect((await api('POST', '/play', { device: 'tv-000003', token: tv })).status).toBe(401)
-		// signing in again counts against the limit like any other device (2 connected → fits)
+		// Signing in again counts against the limit like any other device (2 connected → fits)
 		await signIn(u.email, 'tv-000003')
 		expect((await login(u.email, 'laptop-0003')).status).toBe(403)
 	})
@@ -237,7 +247,7 @@ describe('example: last login + device limits', () => {
 		expect((await api('POST', '/play', { device: 'laptop-0005', token: laptop })).status).toBe(401)
 		await signIn(u.email, 'tablet-0005')
 
-		// only devices of your own account
+		// Only devices of your own account
 		const other = await newUser()
 		const otherToken = await signIn(other.email, 'phone-0006')
 		expect(

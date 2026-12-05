@@ -53,8 +53,8 @@ type Resolved = {
 /** @description The Local API for KV fields. Get it with `getKV(payload)`. */
 export class KVApi {
 	constructor(
-		private payload: Payload,
-		private service: KVService,
+		private readonly payload: Payload,
+		private readonly service: KVService,
 	) {}
 
 	/**
@@ -74,8 +74,8 @@ export class KVApi {
 		}
 		return createLocalRequest(this.payload, {
 			context: {},
-			...(args.req ? { req: args.req as Partial<PayloadRequest> } : {}),
-			user: args.user ?? (args.req as Partial<PayloadRequest> | undefined)?.user ?? null,
+			...(args.req ? { req: args.req } : {}),
+			user: args.user ?? args.req?.user ?? null,
 		})
 	}
 
@@ -89,7 +89,7 @@ export class KVApi {
 			throw new KVError(`"${args.field}" is not a KV field of "${args.collection}"`, 404)
 		}
 		const req = await this.request(args)
-		// same default as the installed Payload's Local API (v3: true, v4: false)
+		// Same default as the installed Payload's Local API (v3: true, v4: false)
 		const overrideAccess = args.overrideAccess ?? payloadMajorVersion() === 3
 		const id = this.service.castID(args.collection, String(args.id))
 
@@ -98,7 +98,7 @@ export class KVApi {
 				mode !== 'read' && def.kind !== 'join' && def.kind !== 'ref' && def.kind !== 'setHas'
 					? def.writeAccess
 					: undefined
-			// the document must exist and be readable (and, for writes without `writeAccess`, updatable)
+			// The document must exist and be readable (and, for writes without `writeAccess`, updatable)
 			await this.checkDocumentAccess(
 				args.collection,
 				id,
@@ -121,7 +121,7 @@ export class KVApi {
 			if (mode === 'read') {
 				const readAccess = (def as { access?: { read?: (a: unknown) => unknown } }).access?.read
 				if (readAccess) {
-					// field access gets the document, as it does in Payload (only loaded when there is a rule)
+					// Field access gets the document, as it does in Payload (only loaded when there is a rule)
 					const doc = await this.payload.db.findOne({
 						collection: args.collection as CollectionSlug,
 						req,
@@ -158,7 +158,7 @@ export class KVApi {
 	 * aliases) share it. No read access → 403, missing or filtered out by a read Where → 404,
 	 * readable but not updatable → 403.
 	 */
-	private checkDocumentAccess(
+	private async checkDocumentAccess(
 		slug: string,
 		id: number | string,
 		need: 'read' | 'update',
@@ -231,7 +231,7 @@ export class KVApi {
 			collection: slug as never,
 			req,
 			where: { id: { equals: id } },
-		} as never)
+		})
 		if (!totalDocs) {
 			this.service.existing.delete(key)
 			throw new NotFound(req.t)
@@ -239,7 +239,7 @@ export class KVApi {
 		if (ttl > 0) {
 			this.service.existing.set(key, now + ttl * 1000)
 			if (this.service.existing.size > 50_000) {
-				for (const k of [...this.service.existing.keys()].slice(0, 5_000)) {
+				for (const k of [...this.service.existing.keys()].slice(0, 5000)) {
 					this.service.existing.delete(k)
 				}
 			}
@@ -293,7 +293,7 @@ export class KVApi {
 		if (!r.def.float && !Number.isInteger(by)) {
 			throw new KVError(`"${r.def.name}" only accepts integer increments (set float: true)`)
 		}
-		// one atomic script: increment, clamp, index (absolute score, so it can't drift), dirty mark
+		// One atomic script: increment, clamp, index (absolute score, so it can't drift), dirty mark
 		const [result] = await this.write([
 			[
 				'script',
@@ -417,7 +417,7 @@ export class KVApi {
 			if (args.member === undefined) {
 				throw new KVError('"member" (the item id) is required to remove a list item')
 			}
-			// found and removed server-side: the list never travels to the application
+			// Found and removed server-side: the list never travels to the application
 			const [removed] = await this.write([
 				['script', 'list_remove', [r.key, this.dirtyKey(r)], [String(r.id), String(args.member)]],
 			])
@@ -486,7 +486,7 @@ export class KVApi {
 			r.req.user &&
 			String(args.member) !== String(r.req.user.id)
 		) {
-			// users acting through the API may only add/remove themselves
+			// Users acting through the API may only add/remove themselves
 			throw new Forbidden(r.req.t)
 		}
 		const member = this.member(args, r.req)

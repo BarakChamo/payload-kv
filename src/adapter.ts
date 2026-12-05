@@ -22,7 +22,7 @@ export const wrapDatabaseAdapter = (
 ): DatabaseAdapterObj => ({
 	...inner,
 	init: (initArgs: { payload: Payload }) => {
-		const adapter = inner.init(initArgs) as BaseDatabaseAdapter
+		const adapter = inner.init(initArgs)
 		patchAdapter(adapter, initArgs.payload, service)
 		return adapter
 	},
@@ -40,11 +40,12 @@ const patchAdapter = (adapter: BaseDatabaseAdapter, payload: Payload, service: K
 	// Hide KV collections from schema building (drizzle tables / mongoose models).
 	const originalInit = adapter.init
 	if (typeof originalInit === 'function') {
-		adapter.init = async function (this: BaseDatabaseAdapter, ...rest: unknown[]) {
+		adapter.init = async function init(this: BaseDatabaseAdapter, ...rest: unknown[]) {
 			const all = payload.config.collections
 			payload.config.collections = all.filter((c) => !stores.has(c.slug))
 			try {
-				return await (originalInit as (...a: unknown[]) => Promise<void>).apply(this, rest)
+				await (originalInit as (...a: unknown[]) => Promise<void>).apply(this, rest)
+				return
 			} finally {
 				payload.config.collections = all
 			}
@@ -59,24 +60,24 @@ const patchAdapter = (adapter: BaseDatabaseAdapter, payload: Payload, service: K
 		if (typeof original !== 'function') {
 			return
 		}
-		a[name] = function (this: BaseDatabaseAdapter, args: AnyArgs) {
+		a[name] = async function (this: BaseDatabaseAdapter, args: AnyArgs) {
 			const store = args?.collection ? stores.get(args.collection) : undefined
 			return store ? kv(store, args) : original.call(this, args)
 		}
 	}
 
-	route('find', (s, args) => s.find(args as never))
-	route('findOne', (s, args) => s.findOne(args as never))
-	route('count', (s, args) => s.count(args as never))
-	route('findDistinct', (s, args) => s.findDistinct(args as never))
-	route('create', (s, args) => s.create(args as never))
-	route('updateOne', (s, args) => s.updateOne(args as never))
-	route('updateMany', (s, args) => s.updateMany(args as never))
-	route('upsert', (s, args) => s.upsert(args as never))
-	route('deleteOne', (s, args) => s.deleteOne(args as never))
-	route('deleteMany', (s, args) => s.deleteMany(args as never))
-	route('queryDrafts', (s, args) => s.find(args as never))
-	route('findDocumentLocks' as never, async () => ({ docs: [] }))
+	route('find', async (s, args) => s.find(args as never))
+	route('findOne', async (s, args) => s.findOne(args as never))
+	route('count', async (s, args) => s.count(args as never))
+	route('findDistinct', async (s, args) => s.findDistinct(args as never))
+	route('create', async (s, args) => s.create(args as never))
+	route('updateOne', async (s, args) => s.updateOne(args as never))
+	route('updateMany', async (s, args) => s.updateMany(args as never))
+	route('upsert', async (s, args) => s.upsert(args as never))
+	route('deleteOne', async (s, args) => s.deleteOne(args as never))
+	route('deleteMany', async (s, args) => s.deleteMany(args as never))
+	route('queryDrafts', async (s, args) => s.find(args as never))
+	route('findDocumentLocks', async () => ({ docs: [] }))
 
 	// Database collections with KV fields:
 	//  - kvValue values in written data are applied to KV (after commit)
@@ -101,14 +102,7 @@ const patchAdapter = (adapter: BaseDatabaseAdapter, payload: Payload, service: K
 			) as Record<string, unknown>[]
 			mapReadDocs(service, args.collection!, defs, docs, args.req)
 			if (writes && args.data) {
-				await applyDocumentWrites(
-					service,
-					args.collection!,
-					defs,
-					docs as { id?: number | string }[],
-					args.data,
-					args.req,
-				)
+				await applyDocumentWrites(service, args.collection!, defs, docs, args.data, args.req)
 			}
 			return result
 		}
@@ -125,7 +119,7 @@ const patchAdapter = (adapter: BaseDatabaseAdapter, payload: Payload, service: K
 	capture('updateVersion', false)
 	capture('findVersions', false)
 
-	// a write may change what the request's user can access (e.g. `locked: true`, or a delete)
+	// A write may change what the request's user can access (e.g. `locked: true`, or a delete)
 	for (const name of ['updateOne', 'updateMany', 'upsert', 'deleteOne', 'deleteMany']) {
 		const original = a[name] as Method | undefined
 		if (typeof original === 'function') {
@@ -141,19 +135,22 @@ const patchAdapter = (adapter: BaseDatabaseAdapter, payload: Payload, service: K
 
 	const commit = adapter.commitTransaction
 	if (typeof commit === 'function') {
-		adapter.commitTransaction = async function (this: BaseDatabaseAdapter, id) {
+		adapter.commitTransaction = async function commitTransaction(this: BaseDatabaseAdapter, id) {
 			const result = await commit.call(this, id)
 			await service.onCommit(id)
 			return result
-		} as typeof adapter.commitTransaction
+		}
 	}
 	const rollback = adapter.rollbackTransaction
 	if (typeof rollback === 'function') {
-		adapter.rollbackTransaction = async function (this: BaseDatabaseAdapter, id) {
+		adapter.rollbackTransaction = async function rollbackTransaction(
+			this: BaseDatabaseAdapter,
+			id,
+		) {
 			const result = await rollback.call(this, id)
 			await service.onRollback(id)
 			return result
-		} as typeof adapter.rollbackTransaction
+		}
 	}
 }
 
@@ -169,13 +166,13 @@ const mapReadDocs = (
 		if (!outer || typeof outer !== 'object') {
 			continue
 		}
-		// version documents keep the data under `version`
+		// Version documents keep the data under `version`
 		const doc =
 			outer.version && typeof outer.version === 'object'
 				? (outer.version as Record<string, unknown>)
 				: outer
 		if (doc !== outer && doc.id === undefined && outer.parent !== undefined) {
-			// snapshots are keyed by the parent document id
+			// Snapshots are keyed by the parent document id
 		}
 		for (const def of defs.values()) {
 			if (def.kind === 'ref') {
@@ -209,10 +206,10 @@ const applyDocumentWrites = async (
 			writes.push({ def, value: data[def.name] })
 		}
 	}
-	if (!writes.length) {
+	if (writes.length === 0) {
 		return
 	}
-	// every document of a create/update(Many) goes out as one atomic batch (after the commit)
+	// Every document of a create/update(Many) goes out as one atomic batch (after the commit)
 	const cmds: KVCommand[] = []
 	for (const doc of docs) {
 		if (doc?.id === undefined || doc.id === null) {
@@ -222,7 +219,7 @@ const applyDocumentWrites = async (
 		for (const { def, value } of writes) {
 			const key = service.keys.field(slug, id, def.name)
 			// Payload passes the whole merged document: leave values this request read and that did not
-			// change alone (no write, the TTL keeps running, concurrent `kv.set`s are not overwritten)
+			// Change alone (no write, the TTL keeps running, concurrent `kv.set`s are not overwritten)
 			if (service.unchanged(req, key, value)) {
 				continue
 			}

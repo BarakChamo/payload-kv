@@ -7,19 +7,24 @@ type GQL = Record<string, any>
 const parseLiteral = (gql: GQL, ast: Record<string, any>): unknown => {
 	switch (ast.kind) {
 		case gql.Kind.STRING:
-		case gql.Kind.BOOLEAN:
+		case gql.Kind.BOOLEAN: {
 			return ast.value
+		}
 		case gql.Kind.INT:
-		case gql.Kind.FLOAT:
+		case gql.Kind.FLOAT: {
 			return Number(ast.value)
-		case gql.Kind.OBJECT:
+		}
+		case gql.Kind.OBJECT: {
 			return Object.fromEntries(
 				ast.fields.map((f: Record<string, any>) => [f.name.value, parseLiteral(gql, f.value)]),
 			)
-		case gql.Kind.LIST:
+		}
+		case gql.Kind.LIST: {
 			return ast.values.map((v: Record<string, any>) => parseLiteral(gql, v))
-		default:
+		}
+		default: {
 			return null
+		}
 	}
 }
 
@@ -65,29 +70,40 @@ export const kvMutations = (graphQL: GQL) => {
 					req,
 				}
 				switch (args.op) {
-					case 'get':
+					case 'get': {
 						return kv.get(base)
-					case 'incr':
+					}
+					case 'incr': {
 						return kv.incr({ ...base, by: args.by ?? 1 })
-					case 'set':
+					}
+					case 'set': {
 						return kv.set({ ...base, value: args.value })
-					case 'clear':
+					}
+					case 'clear': {
 						await kv.clear(base)
 						return true
-					case 'push':
+					}
+					case 'push': {
 						return kv.push({ ...base, item: args.item })
-					case 'list':
+					}
+					case 'list': {
 						return kv.list({ ...base, limit: args.limit, offset: args.offset })
-					case 'add':
+					}
+					case 'add': {
 						return kv.add({ ...base, member: args.member ?? undefined })
-					case 'remove':
+					}
+					case 'remove': {
 						return kv.remove({ ...base, member: args.member ?? undefined })
-					case 'toggle':
+					}
+					case 'toggle': {
 						return kv.toggle({ ...base, member: args.member ?? undefined })
-					case 'has':
+					}
+					case 'has': {
 						return kv.has({ ...base, member: args.member ?? undefined })
-					default:
+					}
+					default: {
 						throw new Error(`[payload-kv] unknown op "${String(args.op)}"`)
+					}
 				}
 			},
 			type: JSONScalar,

@@ -1,12 +1,13 @@
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
-import { setupTestPayload, type TestContext } from '../helpers/payload.js'
+import { setupTestPayload } from '../helpers/payload.js'
+import type { TestContext } from '../helpers/payload.js'
 
 const O = { overrideAccess: true } as const
 let t: TestContext
 
 beforeAll(async () => {
-	// read access the indexes cannot answer (meta.source is not indexed)
+	// Read access the indexes cannot answer (meta.source is not indexed)
 	t = await setupTestPayload({
 		collections: (cols) =>
 			cols.map((c) =>
@@ -22,6 +23,7 @@ beforeAll(async () => {
 			),
 	})
 })
+
 afterAll(async () => {
 	await t?.cleanup()
 })
@@ -30,13 +32,13 @@ describe('kvJoin when access cannot be answered by indexes', () => {
 	test('candidates are filtered with one batched MGET per window until the limit is filled', async () => {
 		const post = await t.payload.create({
 			collection: 'posts',
-			data: { title: 'Window' } as never,
+			data: { title: 'Window' },
 			...O,
 		})
 		for (let i = 0; i < 30; i++) {
 			await t.payload.create({
 				collection: 'reservations',
-				data: { code: `W-${i}`, meta: { source: i < 25 ? 'app' : 'web' }, post: post.id } as never,
+				data: { code: `W-${i}`, meta: { source: i < 25 ? 'app' : 'web' }, post: post.id },
 				...O,
 			})
 		}
@@ -50,6 +52,6 @@ describe('kvJoin when access cannot be answered by indexes', () => {
 			'W-25',
 		])
 		const asAdmin = await (await t.api('GET', `/posts/${post.id}?depth=0`, { as: 'admin' })).json()
-		expect(asAdmin.reservations).toHaveLength(5) // the override applies to every user
+		expect(asAdmin.reservations).toHaveLength(5) // The override applies to every user
 	})
 })

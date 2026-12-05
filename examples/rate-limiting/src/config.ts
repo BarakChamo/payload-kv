@@ -1,6 +1,7 @@
 import type { Config, DatabaseAdapterObj } from 'payload'
 import { buildConfig } from 'payload'
-import { type KVDriver, kvPlugin } from 'payload-kv'
+import { kvPlugin } from 'payload-kv'
+import type { KVDriver } from 'payload-kv'
 
 import { createCollections } from './collections.js'
 import { createRateLimiter } from './limiter.js'
@@ -10,7 +11,7 @@ import { createLimits, RULES } from './limits.js'
  * @description The example's Payload config. The limiter shares the plugin's KV driver, so one Redis
  * connection serves KV fields, KV collections and rate limiting.
  */
-export const rateLimitingConfig = ({
+export const rateLimitingConfig = async ({
 	db,
 	driver,
 	...rest
