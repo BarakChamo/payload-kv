@@ -265,7 +265,7 @@ describe('GraphQL', () => {
 			`mutation { kv(collection: "posts", id: ${id}, field: "views", op: "incr") }`,
 			{ as: 'alice' },
 		)
-		expect(r.errors?.[0]?.message).toBe(true)
+		expect(r.errors?.[0]?.message).toBeTruthy()
 	})
 })
 
