@@ -6,10 +6,10 @@ import type { KVCommand } from './types.js'
  */
 
 export type StoredEntry =
-	| { e?: number; t: 'list'; v: string[] }
-	| { e?: number; t: 'set'; v: string[] }
-	| { e?: number; t: 'str'; v: string }
-	| { e?: number; t: 'zset'; v: Record<string, number> }
+	| { e?: number | undefined; t: 'list'; v: string[] }
+	| { e?: number | undefined; t: 'set'; v: string[] }
+	| { e?: number | undefined; t: 'str'; v: string }
+	| { e?: number | undefined; t: 'zset'; v: Record<string, number> }
 
 export type ValueStore = {
 	delete: (key: string) => Promise<void>
@@ -28,7 +28,7 @@ export type ValueStore = {
 	writeMany?: (puts: [string, StoredEntry][], deletes: string[]) => Promise<void>
 }
 
-export class WrongTypeError extends Error {
+class WrongTypeError extends Error {
 	public constructor(key: string) {
 		super(`WRONGTYPE Operation against a key holding the wrong kind of value: ${key}`)
 		this.name = 'WrongTypeError'

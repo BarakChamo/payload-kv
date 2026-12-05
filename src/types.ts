@@ -231,7 +231,7 @@ export type KVPluginOptions = {
 	 */
 	allowNonAtomic?: boolean
 	/** @description Key prefix. Default `pkv`. */
-	prefix?: string
+	prefix?: string | undefined
 	query?: {
 		/** @description Max ids an index condition may resolve to before the query is refused. Default 10000. */
 		maxIndexIds?: number
@@ -288,7 +288,7 @@ export type ResolvedKVCollection = {
 	maxScan: number
 	refreshTTLOnUpdate: boolean
 	slug: string
-	ttl?: { field: string; seconds?: number }
+	ttl?: { field: string; seconds?: number | undefined } | undefined
 }
 
 declare module 'payload' {

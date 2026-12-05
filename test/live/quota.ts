@@ -4,7 +4,7 @@
  * so live tests report it as skipped (with the reason) instead of failing. Any other error still
  * fails.
  */
-export const isQuotaExhausted = (error: unknown): boolean =>
+const isQuotaExhausted = (error: unknown): boolean =>
 	/free usage limit|\b10048\b/u.test(error instanceof Error ? error.message : String(error))
 
 export const skipOnQuota = async (

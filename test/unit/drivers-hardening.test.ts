@@ -10,7 +10,10 @@ import { hangingFetch, requestBody, upstashOK } from './drivers-fakes.js'
 /** @description A Workers KV binding over a Map that records every billed write. */
 const recordingBinding = () => {
 	const data = new Map<string, string>()
-	const puts: { key: string; options?: { expiration?: number; expirationTtl?: number } }[] = []
+	const puts: {
+		key: string
+		options?: { expiration?: number; expirationTtl?: number } | undefined
+	}[] = []
 	const deletes: string[] = []
 	const binding: KVNamespaceLike = {
 		delete: async (key) => {

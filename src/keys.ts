@@ -93,5 +93,3 @@ export const createKeys = (prefix: string) => {
 		range: (slug: string, field: string) => `${p}:c:${slug}:z:${field}`,
 	}
 }
-
-export const encodeIndexValue = enc

@@ -8,12 +8,7 @@ import type { KVDriver } from './types.js'
 export { bindingWithBulkGet, cloudflareKVRestNamespace } from './cloudflare-rest.js'
 export { isRetryableKVError, withKVRetries } from './cloudflare-retries.js'
 export { CloudflareKVError } from './cloudflare-types.js'
-export type {
-	KVBulkOps,
-	KVBulkPut,
-	KVNamespaceLike,
-	RetryingKVNamespace,
-} from './cloudflare-types.js'
+export type { KVBulkOps, KVBulkPut, KVNamespaceLike } from './cloudflare-types.js'
 
 type CommonOptions = {
 	/**
@@ -168,7 +163,7 @@ export const cloudflareKVDriver = (options: CloudflareKVDriverOptions): KVDriver
 				const out: string[] = []
 				let cursor: string | undefined
 				do {
-					const page = await ns.list({ cursor, prefix })
+					const page = await ns.list({ ...(cursor === undefined ? {} : { cursor }), prefix })
 					out.push(...page.keys.map((k) => k.name))
 					cursor = page.list_complete ? undefined : page.cursor
 				} while (cursor)

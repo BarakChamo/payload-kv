@@ -2,7 +2,7 @@ import { cloudflareKVRestNamespace } from '../../src/drivers/cloudflare.js'
 import { defined } from '../../src/utils/invariant.js'
 
 type Stored = {
-	expirationTtl?: number
+	expirationTtl?: number | undefined
 	value: string
 }
 type Call = {

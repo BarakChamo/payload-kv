@@ -22,7 +22,7 @@ export type BatcherStats = {
 /** @description Max commands per request; larger batches are split and sent in parallel. */
 export const MAX_COMMANDS_PER_REQUEST = 1000
 /** @description Max keys per merged MGET / members per merged ZMSCORE or SMISMEMBER. */
-export const MAX_KEYS_PER_COMMAND = 1000
+const MAX_KEYS_PER_COMMAND = 1000
 
 const schedule: (fn: () => void) => void =
 	typeof setImmediate === 'function'

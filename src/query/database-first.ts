@@ -86,7 +86,7 @@ export const candidates = async (
 		base: Where
 		conditions: Condition[]
 		req: PayloadRequest
-		sort?: KVSort
+		sort?: KVSort | undefined
 		sqlSort: string[]
 		where: Where
 	},

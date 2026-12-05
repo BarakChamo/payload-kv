@@ -10,7 +10,7 @@ import { createKeys } from './keys.js'
  */
 export const payloadKVAdapter = (
 	driver: KVDriver,
-	options: { prefix?: string } = {},
+	options: { prefix?: string | undefined } = {},
 ): KVAdapterResult => {
 	const keys = createKeys(options.prefix ?? 'pkv')
 	const adapter: KVAdapter = {

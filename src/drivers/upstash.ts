@@ -8,29 +8,29 @@ export { normalizeReply, toRedisArgs } from './upstash-commands.js'
 
 export type UpstashDriverOptions = {
 	/** @description Custom fetch (e.g. for instrumentation). Defaults to the global `fetch`. */
-	fetch?: typeof fetch
+	fetch?: typeof fetch | undefined
 	/**
 	 * @description Read-your-writes for Upstash global databases (read replicas): the
 	 * `upstash-sync-token` returned by each response is sent with the next request so reads never
 	 * observe state older than this process's last write. Default `true` (same as the official SDK).
 	 */
-	readYourWrites?: boolean
+	readYourWrites?: boolean | undefined
 	/**
 	 * @description How often a failed request is retried (network error, timeout, HTTP 429 or 5xx), with
 	 * exponential backoff. Only batches that are safe to repeat are retried: anything containing a
 	 * counter increment, a list push, an SPOP or a script is sent once, because a request that timed
 	 * out may still have been applied. Default `2`.
 	 */
-	retries?: number
+	retries?: number | undefined
 	/**
 	 * @description Milliseconds before a request is aborted. Default `10_000`; `0` disables the
 	 * timeout.
 	 */
-	timeout?: number
+	timeout?: number | undefined
 	/** @description REST token. Defaults to `UPSTASH_REDIS_REST_TOKEN`, then `KV_REST_API_TOKEN`. */
-	token?: string
+	token?: string | undefined
 	/** @description REST URL. Defaults to `UPSTASH_REDIS_REST_URL`, then `KV_REST_API_URL`. */
-	url?: string
+	url?: string | undefined
 }
 
 type RestResult = {

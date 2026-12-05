@@ -31,7 +31,7 @@ export const joinKey = (
 	return ctx.keys.join(ctx.slug, on, `${desc ? '-' : ''}${sort}`, coerce(value, info.type))
 }
 
-export const expiryOf = (ctx: StoreContext, doc: Doc): number | undefined => {
+const expiryOf = (ctx: StoreContext, doc: Doc): number | undefined => {
 	const ttl = ctx.options.ttl
 	if (!ttl) {
 		return undefined

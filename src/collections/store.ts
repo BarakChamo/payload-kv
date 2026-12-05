@@ -16,7 +16,6 @@ import { count, find, findDistinct, findOne, query } from './read.js'
 import { matchesWhere } from './where.js'
 import { create, updateMany, updateOne, upsert } from './write.js'
 
-export { encodeIndexValue } from '../keys.js'
 export type { Paginated } from './paginate.js'
 export { paginate } from './paginate.js'
 export type { Plan } from './plan.js'

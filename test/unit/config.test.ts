@@ -13,7 +13,7 @@ const ENV = [
 ] as const
 
 /** @description Sets exactly these driver variables; every other one in `ENV` is unset. */
-const setEnv = (vars: Partial<Record<(typeof ENV)[number], string>>) => {
+const setEnv = (vars: Partial<Record<(typeof ENV)[number], string | undefined>>) => {
 	for (const k of ENV) {
 		vi.stubEnv(k, vars[k])
 	}

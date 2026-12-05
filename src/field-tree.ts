@@ -26,7 +26,7 @@ export type FieldNode = {
 
 /** @description Any field config (a `Field`, or the `field` a hook receives) as a FieldNode. */
 export const asNode = (field: object): FieldNode => field as FieldNode
-export const asField = (node: FieldNode): Field => node as unknown as Field
+const asField = (node: FieldNode): Field => node as unknown as Field
 
 /** @description A copy of `node` with other child fields. */
 const withFields = (node: FieldNode, fields: Field[]): FieldNode => ({ ...node, fields })

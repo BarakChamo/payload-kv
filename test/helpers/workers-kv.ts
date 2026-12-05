@@ -9,7 +9,7 @@ export const workersKVNamespace = (): KVNamespaceLike & {
 	operations: { reads: number; writes: number }
 	requests: number
 } => {
-	const data = new Map<string, { expires?: number; value: string }>()
+	const data = new Map<string, { expires?: number | undefined; value: string }>()
 	/** @description Billed operations: one per key read, written or deleted. */
 	const operations = { reads: 0, writes: 0 }
 	const live = (key: string) => {

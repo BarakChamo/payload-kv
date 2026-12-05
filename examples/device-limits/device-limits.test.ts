@@ -61,7 +61,7 @@ const api = async (method: string, path: string, { body, device, token }: Call =
 	const res = await handleEndpoints({
 		config: payload.config,
 		request: new Request(`http://localhost:3000/api${path}`, {
-			body: body ? JSON.stringify(body) : undefined,
+			...(body ? { body: JSON.stringify(body) } : {}),
 			headers,
 			method,
 		}),
