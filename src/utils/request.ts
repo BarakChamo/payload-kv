@@ -50,7 +50,8 @@ export const routeParam = (req: PayloadRequest, name: string): string | undefine
 	try {
 		return decodeURIComponent(value)
 	} catch {
-		return value // Already decoded (e.g. contains a literal '%')
+		// Already decoded (e.g. contains a literal '%')
+		return value
 	}
 }
 

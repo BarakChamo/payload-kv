@@ -1,31 +1,39 @@
-import type { PayloadRequest } from 'payload'
+import type { ValueNode } from 'graphql'
+import type { GraphQLExtension, PayloadRequest } from 'payload'
 
 import { getKV } from './ops.js'
 
-type GQL = Record<string, any>
+/** @description The `graphql` module Payload passes to a GraphQL extension. */
+type GQL = Parameters<GraphQLExtension>[0]
 
-const parseLiteral = (gql: GQL, ast: Record<string, any>): unknown => {
-	switch (ast.kind) {
-		case gql.Kind.STRING:
-		case gql.Kind.BOOLEAN: {
-			return ast.value
-		}
-		case gql.Kind.INT:
-		case gql.Kind.FLOAT: {
-			return Number(ast.value)
-		}
-		case gql.Kind.OBJECT: {
-			return Object.fromEntries(
-				ast.fields.map((f: Record<string, any>) => [f.name.value, parseLiteral(gql, f.value)]),
-			)
-		}
-		case gql.Kind.LIST: {
-			return ast.values.map((v: Record<string, any>) => parseLiteral(gql, v))
-		}
-		default: {
-			return null
-		}
+/** @description The arguments of the `kv` mutation, as GraphQL hands them to the resolver. */
+type KVMutationArgs = {
+	by?: null | number
+	collection: string
+	field: string
+	id: string
+	item?: unknown
+	limit?: null | number
+	member?: null | string
+	offset?: null | number
+	op: string
+	value?: unknown
+}
+
+const parseLiteral = (gql: GQL, ast: ValueNode): unknown => {
+	if (ast.kind === gql.Kind.STRING || ast.kind === gql.Kind.BOOLEAN) {
+		return ast.value
 	}
+	if (ast.kind === gql.Kind.INT || ast.kind === gql.Kind.FLOAT) {
+		return Number(ast.value)
+	}
+	if (ast.kind === gql.Kind.OBJECT) {
+		return Object.fromEntries(ast.fields.map((f) => [f.name.value, parseLiteral(gql, f.value)]))
+	}
+	if (ast.kind === gql.Kind.LIST) {
+		return ast.values.map((v) => parseLiteral(gql, v))
+	}
+	return null
 }
 
 /**
@@ -37,7 +45,7 @@ const parseLiteral = (gql: GQL, ast: Record<string, any>): unknown => {
 export const kvMutations = (graphQL: GQL) => {
 	const JSONScalar = new graphQL.GraphQLScalarType({
 		name: 'PayloadKVJSON',
-		parseLiteral: (ast: Record<string, any>) => parseLiteral(graphQL, ast),
+		parseLiteral: (ast: ValueNode) => parseLiteral(graphQL, ast),
 		parseValue: (v: unknown) => v,
 		serialize: (v: unknown) => v,
 	})
@@ -55,11 +63,7 @@ export const kvMutations = (graphQL: GQL) => {
 				op: { type: new graphQL.GraphQLNonNull(graphQL.GraphQLString) },
 				value: { type: JSONScalar },
 			},
-			resolve: async (
-				_root: unknown,
-				args: Record<string, any>,
-				context: { req: PayloadRequest },
-			) => {
+			resolve: async (_root: unknown, args: KVMutationArgs, context: { req: PayloadRequest }) => {
 				const req = context.req
 				const kv = getKV(req.payload)
 				const base = {
@@ -84,10 +88,14 @@ export const kvMutations = (graphQL: GQL) => {
 						return true
 					}
 					case 'push': {
-						return kv.push({ ...base, item: args.item })
+						return kv.push({ ...base, item: args.item as Record<string, unknown> })
 					}
 					case 'list': {
-						return kv.list({ ...base, limit: args.limit, offset: args.offset })
+						return kv.list({
+							...base,
+							limit: args.limit ?? undefined,
+							offset: args.offset ?? undefined,
+						})
 					}
 					case 'add': {
 						return kv.add({ ...base, member: args.member ?? undefined })
@@ -102,7 +110,7 @@ export const kvMutations = (graphQL: GQL) => {
 						return kv.has({ ...base, member: args.member ?? undefined })
 					}
 					default: {
-						throw new Error(`[payload-kv] unknown op "${String(args.op)}"`)
+						throw new Error(`[payload-kv] unknown op "${args.op}"`)
 					}
 				}
 			},

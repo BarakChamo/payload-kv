@@ -1,5 +1,4 @@
 import type { Payload, PayloadRequest } from 'payload'
-import * as payloadExports from 'payload'
 
 type AnyFn = (...args: unknown[]) => Promise<PayloadRequest>
 
@@ -18,7 +17,7 @@ export const createLocalRequest = async (
 		user?: PayloadRequest['user']
 	} = {},
 ): Promise<PayloadRequest> => {
-	const exportsRecord = payloadExports as unknown as Record<string, AnyFn | undefined>
+	const exportsRecord = (await import('payload')) as unknown as Record<string, AnyFn | undefined>
 	const v3 = exportsRecord.createLocalReq
 	if (typeof v3 === 'function') {
 		return v3(options, payload)

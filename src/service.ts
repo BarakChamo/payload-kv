@@ -1,18 +1,30 @@
 import type { Payload, PayloadRequest } from 'payload'
 
 import { ReadBatcher } from './batcher.js'
-export { ReadBatcher } from './batcher.js'
 import type { KVCommand, KVDriver } from './drivers/types.js'
-import { decodeValue, encodeValue, toNumber } from './drivers/types.js'
-import { isSynced, snapshotName } from './fields.js'
+import { cleanupCommandsFor, sideEffectCommands, usesNumericIDs } from './field-commands.js'
+import {
+	decodeSnapshotValue,
+	readFieldFromKV,
+	reseedField,
+	scoreOfValue,
+	snapshotCommandFor,
+} from './field-read.js'
+import { isSynced } from './fields.js'
 import type { Keys } from './keys.js'
 import { createKeys } from './keys.js'
+import {
+	rememberRequestRead,
+	requestOverlay,
+	requestSnapshot,
+	setRequestOverlay,
+	stashRequestSnapshot,
+	unchangedInRequest,
+} from './request-context.js'
 import type { KVFieldDef, ResolvedKVCollection, ResolvedKVPluginOptions } from './types.js'
 import { PLUGIN_KEY } from './types.js'
 
-const OVERLAY = 'payloadKV:overlay'
-const SNAPSHOTS = 'payloadKV:snapshots'
-const READS = 'payloadKV:reads'
+export { ReadBatcher } from './batcher.js'
 
 export type FieldRegistry = Map<string, Map<string, KVFieldDef>>
 
@@ -85,7 +97,8 @@ export class KVService {
 			return
 		}
 		const raw = req?.transactionID as unknown
-		const tx = raw instanceof Promise ? await raw.catch(() => {}) : raw
+		const tx: unknown =
+			raw instanceof Promise ? await (raw as Promise<unknown>).catch(() => null) : raw
 		if (typeof tx === 'string' || typeof tx === 'number') {
 			const list = this.pendingByTx.get(tx) ?? []
 			list.push(...commands)
@@ -107,9 +120,15 @@ export class KVService {
 		}
 		for (const cmd of commands) {
 			if (cmd[0] === 'script') {
-				cmd[2].forEach((k) => this.cache.delete(k))
+				for (const k of cmd[2]) {
+					this.cache.delete(k)
+				}
 			} else if (typeof cmd[1] === 'string') {
-				cmd.slice(1).forEach((k) => typeof k === 'string' && this.cache.delete(k))
+				for (const k of cmd.slice(1)) {
+					if (typeof k === 'string') {
+						this.cache.delete(k)
+					}
+				}
 			}
 		}
 	}
@@ -129,7 +148,7 @@ export class KVService {
 	}
 
 	public async onRollback(tx: unknown): Promise<void> {
-		const id = (tx instanceof Promise ? await tx.catch(() => {}) : tx) as number | string
+		const id = (tx instanceof Promise ? await tx.catch(() => null) : tx) as number | string
 		this.pendingByTx.delete(id)
 	}
 
@@ -137,67 +156,23 @@ export class KVService {
 	 * @description Values written in the current (uncommitted) request, so reads in the same request
 	 * see them.
 	 */
-	public overlay(req: Partial<PayloadRequest> | undefined): Map<string, unknown> | undefined {
-		const ctx = req?.context
-		return ctx?.[OVERLAY] as Map<string, unknown> | undefined
-	}
+	public readonly overlay = requestOverlay
 
-	public setOverlay(req: Partial<PayloadRequest> | undefined, key: string, value: unknown): void {
-		if (!req) {
-			return
-		}
-		req.context ??= {}
-		const ctx = req.context as Record<string, unknown>
-		const map = (ctx[OVERLAY] as Map<string, unknown>) ?? new Map<string, unknown>()
-		map.set(key, value)
-		ctx[OVERLAY] = map
-	}
+	public readonly setOverlay = setRequestOverlay
 
 	/**
 	 * @description Remembers the encoded value a `kvValue` had when this request read it. Payload
 	 * reads the original document before every update, so document writes can skip values that did
 	 * not change.
 	 */
-	public rememberRead(req: Partial<PayloadRequest> | undefined, key: string, value: unknown): void {
-		if (!req) {
-			return
-		}
-		req.context ??= {}
-		const ctx = req.context as Record<string, unknown>
-		const map = (ctx[READS] as Map<string, string>) ?? new Map<string, string>()
-		map.set(key, value === null || value === undefined ? '' : encodeValue(value))
-		ctx[READS] = map
-	}
+	public readonly rememberRead = rememberRequestRead
 
 	/** @description True when `value` is what this request last read (or wrote) for `key`. */
-	public unchanged(req: Partial<PayloadRequest> | undefined, key: string, value: unknown): boolean {
-		const ctx = req?.context
-		const previous = (ctx?.[READS] as Map<string, string> | undefined)?.get(key)
-		return (
-			previous !== undefined &&
-			previous === (value === null || value === undefined ? '' : encodeValue(value))
-		)
-	}
+	public readonly unchanged = unchangedInRequest
 
-	public stashSnapshot(
-		req: Partial<PayloadRequest> | undefined,
-		key: string,
-		value: unknown,
-	): void {
-		if (!req) {
-			return
-		}
-		req.context ??= {}
-		const ctx = req.context as Record<string, unknown>
-		const map = (ctx[SNAPSHOTS] as Map<string, unknown>) ?? new Map<string, unknown>()
-		map.set(key, value)
-		ctx[SNAPSHOTS] = map
-	}
+	public readonly stashSnapshot = stashRequestSnapshot
 
-	public snapshot(req: Partial<PayloadRequest> | undefined, key: string): unknown {
-		const ctx = req?.context
-		return (ctx?.[SNAPSHOTS] as Map<string, unknown> | undefined)?.get(key)
-	}
+	public readonly snapshot = requestSnapshot
 
 	// ---------------------------------------------------------------------------
 	// Field helpers
@@ -214,19 +189,7 @@ export class KVService {
 		def: KVFieldDef,
 		score: null | number | undefined,
 	): KVCommand[] {
-		const cmds: KVCommand[] = []
-		const member = String(id)
-		if ('index' in def && def.index) {
-			if (score === null || score === undefined) {
-				cmds.push(['zrem', this.keys.fieldIndex(slug, def.name), member])
-			} else {
-				cmds.push(['zadd', this.keys.fieldIndex(slug, def.name), score, member])
-			}
-		}
-		if (isSynced(def)) {
-			cmds.push(['sadd', this.keys.dirty(slug, def.name), member])
-		}
-		return cmds
+		return sideEffectCommands(this.keys, slug, id, def, score)
 	}
 
 	public markDirty(slug: string, id: number | string, def: KVFieldDef): KVCommand[] {
@@ -234,16 +197,7 @@ export class KVService {
 	}
 
 	/** @description The score an indexed `value` field contributes to its index. */
-	public scoreOf(def: KVFieldDef, value: unknown): null | number {
-		if (value === null || value === undefined) {
-			return null
-		}
-		if (def.kind === 'value' && def.type === 'date') {
-			const ms = value instanceof Date ? value.getTime() : Date.parse(String(value))
-			return Number.isNaN(ms) ? null : ms
-		}
-		return toNumber(value)
-	}
+	public readonly scoreOf = scoreOfValue
 
 	/** @description Reads the raw value of a KV field (batched). */
 	public async readField(
@@ -264,7 +218,7 @@ export class KVService {
 				return hit.value
 			}
 		}
-		const value = await this.readFieldFromKV(slug, id, def, key, req)
+		const value = await readFieldFromKV(this, slug, id, def, key, req)
 		if (def.kind === 'value') {
 			this.rememberRead(req, key, value)
 		}
@@ -290,98 +244,6 @@ export class KVService {
 		this.cache.delete(key)
 	}
 
-	private async readFieldFromKV(
-		slug: string,
-		id: number | string,
-		def: KVFieldDef,
-		key: string,
-		req?: Partial<PayloadRequest>,
-	): Promise<unknown> {
-		let value: unknown
-		switch (def.kind) {
-			case 'counter': {
-				const raw = toNumber(await this.batcher.load(['get', key]))
-				value = raw
-				break
-			}
-			case 'value': {
-				const raw = await this.batcher.load(['get', key])
-				value = raw === null || raw === undefined ? null : decodeValue(raw)
-				break
-			}
-			case 'list': {
-				const limit = def.readLimit ?? 10
-				const raw = (await this.batcher.load([
-					'lrange',
-					key,
-					0,
-					Math.max(0, limit - 1),
-				])) as unknown[]
-				value = raw?.length ? raw.map(decodeValue) : null
-				break
-			}
-			case 'set': {
-				if (def.expose === 'members') {
-					const raw = (await this.batcher.load(['smembers', key])) as string[]
-					value = raw?.length ? [...raw].toSorted() : null
-				} else {
-					// The index holds the member count (kept by the same atomic script as the set), so one
-					// ZMSCORE answers the whole page; a missing entry means no members
-					const n = def.index
-						? toNumber(
-								await this.batcher.load([
-									'zscore',
-									this.keys.fieldIndex(slug, def.name),
-									String(id),
-								]),
-							)
-						: toNumber(await this.batcher.load(['scard', key]))
-					value = n ? n : null
-				}
-				break
-			}
-			default: {
-				return undefined
-			}
-		}
-
-		if (value === null && isSynced(def)) {
-			const sync = 'sync' in def && typeof def.sync === 'object' ? def.sync : {}
-			if (sync.hydrateOnMiss !== false) {
-				const snap = this.snapshot(req, `${slug}:${id}:${snapshotName(def)}`)
-				if (snap !== null && snap !== undefined) {
-					// A pending (not yet synced) change means KV is authoritative and the value is empty on
-					// Purpose (cleared, last member removed): only a lost key is restored from the snapshot.
-					const pending = await this.batcher.load([
-						'sismember',
-						this.keys.dirty(slug, def.name),
-						String(id),
-					])
-					if (!Number(pending)) {
-						await this.reseed(slug, id, def, snap)
-						return this.readField(slug, id, def)
-					}
-				}
-			}
-		}
-
-		if (value === null) {
-			if (def.kind === 'counter') {
-				return def.defaultValue ?? 0
-			}
-			if (def.kind === 'set') {
-				return def.expose === 'members' ? [] : 0
-			}
-			if (def.kind === 'list') {
-				return []
-			}
-			if (def.kind === 'value') {
-				return def.defaultValue ?? null
-			}
-		}
-		return value
-	}
-
 	/**
 	 * @description Restores a missing KV value from its database snapshot (never overwrites a newer
 	 * value).
@@ -392,58 +254,7 @@ export class KVService {
 		def: KVFieldDef,
 		snap: unknown,
 	): Promise<void> {
-		const key = this.keys.field(slug, id, def.name)
-		switch (def.kind) {
-			case 'counter': {
-				const n = toNumber(snap)
-				if (n === null) {
-					return
-				}
-				const [ok] = await this.driver.exec([['set', key, String(n), { nx: true }]])
-				if (ok === 'OK' && def.index) {
-					await this.driver.exec([['zadd', this.keys.fieldIndex(slug, def.name), n, String(id)]])
-				}
-				return
-			}
-			case 'value': {
-				const [ok] = await this.driver.exec([['set', key, encodeValue(snap), { nx: true }]])
-				const score = this.scoreOf(def, snap)
-				if (ok === 'OK' && def.index && score !== null) {
-					await this.driver.exec([
-						['zadd', this.keys.fieldIndex(slug, def.name), score, String(id)],
-					])
-				}
-				return
-			}
-			case 'list': {
-				if (!Array.isArray(snap) || snap.length === 0) {
-					return
-				}
-				const [exists] = await this.driver.exec([['exists', key]])
-				if (!exists) {
-					await this.driver.exec([['rpush', key, ...snap.map((item) => encodeValue(item))]])
-				}
-				return
-			}
-			case 'set': {
-				if (!Array.isArray(snap) || snap.length === 0) {
-					return
-				}
-				const [exists] = await this.driver.exec([['exists', key]])
-				if (!exists) {
-					const members = snap.map(String)
-					const cmds: KVCommand[] = [['sadd', key, ...members]]
-					if (def.index) {
-						cmds.push(['zadd', this.keys.fieldIndex(slug, def.name), members.length, String(id)])
-					}
-					await this.driver.exec(cmds, { atomic: true })
-				}
-				return
-			}
-			default: {
-				return
-			}
-		}
+		return reseedField(this, slug, id, def, snap)
 	}
 
 	/** @description Full value used for write-behind snapshots (lists and sets are read completely). */
@@ -452,75 +263,19 @@ export class KVService {
 		id: number | string,
 		def: KVFieldDef,
 	): KVCommand | undefined {
-		const key = this.keys.field(slug, id, def.name)
-		switch (def.kind) {
-			case 'counter':
-			case 'value': {
-				return ['get', key]
-			}
-			case 'list': {
-				return ['lrange', key, 0, -1]
-			}
-			case 'set': {
-				return ['smembers', key]
-			}
-			default: {
-				return undefined
-			}
-		}
+		return snapshotCommandFor(this.keys, slug, id, def)
 	}
 
-	public decodeSnapshot(def: KVFieldDef, raw: unknown): unknown {
-		switch (def.kind) {
-			case 'counter': {
-				return toNumber(raw)
-			}
-			case 'value': {
-				return raw === null || raw === undefined ? null : decodeValue(raw)
-			}
-			case 'list': {
-				return Array.isArray(raw) && raw.length > 0 ? raw.map(decodeValue) : null
-			}
-			case 'set': {
-				return Array.isArray(raw) && raw.length > 0 ? [...raw].map(String).toSorted() : null
-			}
-			default: {
-				return null
-			}
-		}
-	}
+	public readonly decodeSnapshot = decodeSnapshotValue
 
 	/** @description Commands removing every KV key that belongs to a document. */
 	public cleanupCommands(slug: string, id: number | string): KVCommand[] {
-		const defs = this.fields.get(slug)
-		if (!defs) {
-			return []
-		}
-		const cmds: KVCommand[] = []
-		for (const def of defs.values()) {
-			if (!['counter', 'list', 'set', 'value'].includes(def.kind)) {
-				continue
-			}
-			cmds.push(['del', this.keys.field(slug, id, def.name)])
-			if ('index' in def && def.index) {
-				cmds.push(['zrem', this.keys.fieldIndex(slug, def.name), String(id)])
-			}
-			if (isSynced(def)) {
-				cmds.push(['srem', this.keys.dirty(slug, def.name), String(id)])
-			}
-		}
-		return cmds
+		return cleanupCommandsFor(this.keys, this.fields.get(slug), slug, id)
 	}
 
 	/** @description Whether the collection uses numeric ids in the database. */
 	public numericIDs(slug: string): boolean {
-		const collection = this.payload?.collections[slug as never] as
-			| { customIDType?: string }
-			| undefined
-		if (collection?.customIDType) {
-			return collection.customIDType === 'number'
-		}
-		return this.payload?.db.defaultIDType === 'number'
+		return usesNumericIDs(this.payload, slug)
 	}
 
 	public castID(slug: string, id: string): number | string {
