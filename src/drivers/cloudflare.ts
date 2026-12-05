@@ -87,14 +87,68 @@ export const isRetryableKVError = (error: unknown): boolean => {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
-/** Wraps a namespace so each call is retried on rate limits and transient failures. */
+/** One write in a bulk put. */
+export type KVBulkPut = { expirationTtl?: number; key: string; value: string }
+
+/**
+ * Bulk calls, where the backend has them. The REST API has all three; a Workers binding has
+ * multi-key `get` only. Each call stays within Cloudflare's per-request limits (see `BULK`).
+ */
+export type KVBulkOps = {
+  /** Deletes keys; returns the keys Cloudflare reported as not deleted. */
+  deleteMany(keys: string[]): Promise<string[]>
+  /** Reads keys; `null` for missing ones, in the order asked. */
+  getMany(keys: string[]): Promise<(null | string)[]>
+  /** Writes values; returns the keys Cloudflare reported as not written. */
+  putMany(entries: KVBulkPut[]): Promise<string[]>
+}
+
+/** A namespace whose bulk calls are chunked to Cloudflare's limits and retried; they throw on failure. */
+export type RetryingKVNamespace = KVNamespaceLike & {
+  deleteMany(keys: string[]): Promise<void>
+  getMany(keys: string[]): Promise<(null | string)[]>
+  putMany(entries: KVBulkPut[]): Promise<void>
+}
+
+/**
+ * Cloudflare's bulk limits: 100 keys per read, 10,000 keys per write or delete, and 100 MB per
+ * write request (chunks stay well under it). Every key is still billed as its own operation.
+ */
+const BULK = { bytes: 50 * 1024 * 1024, read: 100, write: 10_000 }
+
+const chunkBy = <T>(items: T[], max: number, size: (item: T) => number = () => 0, maxSize = Infinity): T[][] => {
+  const chunks: T[][] = []
+  let current: T[] = []
+  let bytes = 0
+  for (const item of items) {
+    const itemSize = size(item)
+    if (current.length && (current.length >= max || bytes + itemSize > maxSize)) {
+      chunks.push(current)
+      current = []
+      bytes = 0
+    }
+    current.push(item)
+    bytes += itemSize
+  }
+  if (current.length) {
+    chunks.push(current)
+  }
+  return chunks
+}
+
+/**
+ * Wraps a namespace so each call is retried on rate limits and transient failures, and adds bulk
+ * calls (falling back to one call per key where the namespace has none). A bulk write that
+ * reports some keys as unwritten is retried for those keys only.
+ */
 export const withKVRetries = (
-  ns: KVNamespaceLike,
+  ns: KVNamespaceLike & Partial<KVBulkOps>,
   options: { retries?: number; retryDelayMs?: number; sleep?: (ms: number) => Promise<unknown> } = {},
-): KVNamespaceLike => {
+): RetryingKVNamespace => {
   const retries = Math.max(0, options.retries ?? 3)
   const base = Math.max(0, options.retryDelayMs ?? 250)
   const wait = options.sleep ?? sleep
+  const backoff = (attempt: number) => Math.min(2000, base * 2 ** attempt) * (0.5 + Math.random())
   const retrying = async <T>(fn: () => Promise<T>): Promise<T> => {
     for (let attempt = 0; ; attempt++) {
       try {
@@ -104,15 +158,92 @@ export const withKVRetries = (
           throw error
         }
         const retryAfter = error instanceof CloudflareKVError ? error.retryAfterMs : undefined
-        await wait(retryAfter ?? Math.min(2000, base * 2 ** attempt) * (0.5 + Math.random()))
+        await wait(retryAfter ?? backoff(attempt))
       }
     }
   }
-  return {
+  /** Runs a bulk write, then retries just the keys it reports as failed. */
+  const bulkWrite = async <T>(what: string, items: T[], keyOf: (item: T) => string, call: (items: T[]) => Promise<string[]>) => {
+    let pending = items
+    for (let attempt = 0; ; attempt++) {
+      const failed = new Set(await retrying(() => call(pending)))
+      if (!failed.size) {
+        return
+      }
+      pending = pending.filter((item) => failed.has(keyOf(item)))
+      if (attempt >= retries) {
+        const sample = [...failed].slice(0, 5).join(', ')
+        throw new CloudflareKVError(`[payload-kv] Cloudflare KV bulk ${what} failed for ${failed.size} key(s): ${sample}`, 207)
+      }
+      await wait(backoff(attempt))
+    }
+  }
+  const single: KVNamespaceLike = {
     delete: (key) => retrying(() => ns.delete(key)),
     get: (key, type) => retrying(() => ns.get(key, type)),
     list: (listOptions) => retrying(() => ns.list(listOptions)),
     put: (key, value, putOptions) => retrying(() => ns.put(key, value, putOptions)),
+  }
+  const putOptions = (e: KVBulkPut) => (e.expirationTtl ? { expirationTtl: e.expirationTtl } : undefined)
+  return {
+    ...single,
+    async deleteMany(keys) {
+      const { deleteMany } = ns
+      if (!deleteMany) {
+        await Promise.all(keys.map((key) => single.delete(key)))
+        return
+      }
+      await Promise.all(chunkBy(keys, BULK.write).map((chunk) => bulkWrite('delete', chunk, (k) => k, (c) => deleteMany.call(ns, c))))
+    },
+    async getMany(keys) {
+      const { getMany } = ns
+      if (!getMany) {
+        return Promise.all(keys.map((key) => single.get(key, 'text')))
+      }
+      const chunks = await Promise.all(chunkBy(keys, BULK.read).map((chunk) => retrying(() => getMany.call(ns, chunk))))
+      return chunks.flat()
+    },
+    async putMany(entries) {
+      const { putMany } = ns
+      if (!putMany) {
+        await Promise.all(entries.map((e) => single.put(e.key, e.value, putOptions(e))))
+        return
+      }
+      const chunks = chunkBy(entries, BULK.write, (e) => e.key.length + e.value.length * 3 + 64, BULK.bytes)
+      await Promise.all(chunks.map((chunk) => bulkWrite('put', chunk, (e) => e.key, (c) => putMany.call(ns, c))))
+    },
+  }
+}
+
+/**
+ * Adds multi-key reads to a Workers KV binding (`get(keys[])`, up to 100 keys, one subrequest).
+ * Runtimes without it (they'd treat the array as one key) fall back to a read per key.
+ */
+export const bindingWithBulkGet = (binding: KVNamespaceLike): KVNamespaceLike & Pick<KVBulkOps, 'getMany'> => {
+  let native = true
+  const multiGet = binding.get as unknown as (keys: string[], type: 'text') => Promise<unknown>
+  return {
+    delete: (key) => binding.delete(key),
+    get: (key, type) => binding.get(key, type),
+    async getMany(keys) {
+      if (native) {
+        try {
+          const found = await multiGet.call(binding, keys, 'text')
+          if (found instanceof Map || (found && typeof (found as Map<string, unknown>).get === 'function' && typeof (found as Map<string, unknown>).has === 'function')) {
+            const map = found as Map<string, null | string>
+            return keys.map((key) => map.get(key) ?? null)
+          }
+        } catch (error) {
+          if (!(error instanceof TypeError)) {
+            throw error
+          }
+        }
+        native = false
+      }
+      return Promise.all(keys.map((key) => binding.get(key, 'text')))
+    },
+    list: (listOptions) => binding.list(listOptions),
+    put: (key, value, putOptions) => binding.put(key, value, putOptions),
   }
 }
 
@@ -123,7 +254,7 @@ export const cloudflareKVRestNamespace = (options: {
   apiToken: string
   fetch?: typeof fetch
   namespaceId: string
-}): KVNamespaceLike => {
+}): KVBulkOps & KVNamespaceLike => {
   const base = `${options.apiBaseUrl ?? 'https://api.cloudflare.com/client/v4'}/accounts/${options.accountId}/storage/kv/namespaces/${options.namespaceId}`
   const rawFetch = options.fetch ?? fetch
   const doFetch = async (url: string, init: RequestInit): Promise<Response> => {
@@ -141,13 +272,26 @@ export const cloudflareKVRestNamespace = (options: {
     throw new CloudflareKVError(`[payload-kv] Cloudflare KV ${what} failed (${res.status}): ${await res.text()}`, res.status, retryAfterMs)
   }
   const headers = { authorization: `Bearer ${options.apiToken}` }
+  const json = { ...headers, 'content-type': 'application/json' }
   const enc = encodeURIComponent
+  /** Keys a bulk write or delete reports as not done (Cloudflare asks to retry those). */
+  const unsuccessful = async (res: Response): Promise<string[]> => {
+    const body = (await res.json()) as { result?: { unsuccessful_keys?: string[] } | null }
+    return body.result?.unsuccessful_keys ?? []
+  }
   return {
     async delete(key) {
       const res = await doFetch(`${base}/values/${enc(key)}`, { headers, method: 'DELETE' })
       if (!res.ok && res.status !== 404) {
         await fail('delete', res)
       }
+    },
+    async deleteMany(keys) {
+      const res = await doFetch(`${base}/bulk/delete`, { body: JSON.stringify(keys), headers: json, method: 'POST' })
+      if (!res.ok) {
+        await fail('bulk delete', res)
+      }
+      return unsuccessful(res)
     },
     async get(key) {
       const res = await doFetch(`${base}/values/${enc(key)}`, { headers })
@@ -158,6 +302,19 @@ export const cloudflareKVRestNamespace = (options: {
         await fail('get', res)
       }
       return res.text()
+    },
+    async getMany(keys) {
+      const res = await doFetch(`${base}/bulk/get`, { body: JSON.stringify({ keys, type: 'text' }), headers: json, method: 'POST' })
+      if (!res.ok) {
+        await fail('bulk get', res)
+      }
+      const body = (await res.json()) as { result?: { values?: Record<string, unknown> } | null }
+      const values = body.result?.values ?? {}
+      // missing keys come back as null
+      return keys.map((key) => {
+        const value = values[key]
+        return value === null || value === undefined ? null : typeof value === 'string' ? value : JSON.stringify(value)
+      })
     },
     async list({ cursor, limit = 1000, prefix }) {
       const params = new URLSearchParams({ limit: String(limit) })
@@ -189,6 +346,14 @@ export const cloudflareKVRestNamespace = (options: {
         await fail('put', res)
       }
     },
+    async putMany(entries) {
+      const body = entries.map((e) => (e.expirationTtl ? { expiration_ttl: e.expirationTtl, key: e.key, value: e.value } : { key: e.key, value: e.value }))
+      const res = await doFetch(`${base}/bulk`, { body: JSON.stringify(body), headers: json, method: 'PUT' })
+      if (!res.ok) {
+        await fail('bulk put', res)
+      }
+      return unsuccessful(res)
+    },
   }
 }
 
@@ -199,7 +364,7 @@ export const cloudflareKVRestNamespace = (options: {
  * require `allowNonAtomic: true` on the plugin.
  */
 export const cloudflareKVDriver = (options: CloudflareKVDriverOptions): KVDriver => {
-  const ns = withKVRetries('binding' in options ? options.binding : cloudflareKVRestNamespace(options), options)
+  const ns = withKVRetries('binding' in options ? bindingWithBulkGet(options.binding) : cloudflareKVRestNamespace(options), options)
   const now = ('now' in options && options.now) || (() => Date.now())
   const ryw = options.readYourWrites === false ? undefined : { maxKeys: 10_000, seconds: 65, ...options.readYourWrites }
   /** This process's recent writes: key → value written (undefined = deleted) and until when to trust it. */
@@ -215,6 +380,11 @@ export const cloudflareKVDriver = (options: CloudflareKVDriverOptions): KVDriver
     }
   }
   const getRaw = async (key: string): Promise<null | string> => {
+    const hit = recentHit(key)
+    return hit === undefined ? ns.get(key, 'text') : hit
+  }
+  /** This process's recent write of `key` (null: deleted), or undefined when there's none to trust. */
+  const recentHit = (key: string): null | string | undefined => {
     const hit = recent.get(key)
     if (hit) {
       if (hit.until > Date.now()) {
@@ -222,7 +392,28 @@ export const cloudflareKVDriver = (options: CloudflareKVDriverOptions): KVDriver
       }
       recent.delete(key)
     }
-    return ns.get(key, 'text')
+    return undefined
+  }
+  const parse = (raw: null | string): StoredEntry | undefined => {
+    if (raw === null) {
+      return undefined
+    }
+    try {
+      const parsed = JSON.parse(raw) as StoredEntry
+      return parsed && typeof parsed === 'object' && 't' in parsed ? parsed : { t: 'str', v: raw }
+    } catch {
+      return { t: 'str', v: raw }
+    }
+  }
+  const toPut = (key: string, entry: StoredEntry): KVBulkPut => {
+    // A relative TTL (not an absolute expiration) so clock skew can't push it under Cloudflare's
+    // minimum. Shorter TTLs are stored with the minimum: reads already treat the key as gone at
+    // its exact expiry (`e`), and Cloudflare removes it shortly after.
+    const put: KVBulkPut = { key, value: JSON.stringify(entry) }
+    if (entry.e !== undefined) {
+      put.expirationTtl = Math.max(CF_MIN_TTL_MS / 1000, Math.ceil((entry.e - now()) / 1000))
+    }
+    return put
   }
   const engine = createEngine(
     {
@@ -230,17 +421,20 @@ export const cloudflareKVDriver = (options: CloudflareKVDriverOptions): KVDriver
         await ns.delete(key)
         remember(key, null)
       },
-      get: async (key) => {
-        const raw = await getRaw(key)
-        if (raw === null) {
-          return undefined
+      get: async (key) => parse(await getRaw(key)),
+      getMany: async (keys) => {
+        const raws = keys.map(recentHit)
+        const missing = keys.filter((_, i) => raws[i] === undefined)
+        if (missing.length) {
+          const fetched = await ns.getMany(missing)
+          let j = 0
+          raws.forEach((raw, i) => {
+            if (raw === undefined) {
+              raws[i] = fetched[j++]
+            }
+          })
         }
-        try {
-          const parsed = JSON.parse(raw) as StoredEntry
-          return parsed && typeof parsed === 'object' && 't' in parsed ? parsed : { t: 'str', v: raw }
-        } catch {
-          return { t: 'str', v: raw }
-        }
+        return raws.map((raw) => parse(raw ?? null))
       },
       list: async (prefix) => {
         const out: string[] = []
@@ -253,16 +447,29 @@ export const cloudflareKVDriver = (options: CloudflareKVDriverOptions): KVDriver
         return out
       },
       put: async (key, entry) => {
-        // A relative TTL (not an absolute expiration) so clock skew can't push it under Cloudflare's
-        // minimum. Shorter TTLs are stored with the minimum: reads already treat the key as gone at
-        // its exact expiry (`e`), and Cloudflare removes it shortly after.
-        const putOptions: { expirationTtl?: number } = {}
-        if (entry.e !== undefined) {
-          putOptions.expirationTtl = Math.max(CF_MIN_TTL_MS / 1000, Math.ceil((entry.e - now()) / 1000))
+        const put = toPut(key, entry)
+        await ns.put(key, put.value, put.expirationTtl ? { expirationTtl: put.expirationTtl } : {})
+        remember(key, put.value)
+      },
+      // A batch's changes go out as one bulk write and one bulk delete (REST API), instead of a
+      // request per key: Cloudflare's API allows 1,200 requests per 5 minutes per token.
+      writeMany: async (puts, deletes) => {
+        const entries = puts.map(([key, entry]) => toPut(key, entry))
+        const [wrote, deleted] = await Promise.allSettled([
+          entries.length ? ns.putMany(entries) : undefined,
+          deletes.length ? ns.deleteMany(deletes) : undefined,
+        ])
+        if (wrote.status === 'fulfilled') {
+          entries.forEach((e) => remember(e.key, e.value))
         }
-        const raw = JSON.stringify(entry)
-        await ns.put(key, raw, putOptions)
-        remember(key, raw)
+        if (deleted.status === 'fulfilled') {
+          deletes.forEach((key) => remember(key, null))
+        }
+        for (const result of [wrote, deleted]) {
+          if (result.status === 'rejected') {
+            throw result.reason
+          }
+        }
       },
     },
     now,

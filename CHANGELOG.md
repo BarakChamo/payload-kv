@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Improvements
+- **Cloudflare KV uses bulk requests.**
+  - Over the REST API, a batch's reads go out as one bulk read (split at Cloudflare's 100-key limit), and its changes as one bulk write and one bulk delete (split at 10,000 keys).
+  - A batch is now two or three HTTP requests instead of one per key, well within Cloudflare's API limit of 1,200 requests per 5 minutes.
+  - Keys that a bulk write reports as unwritten are retried on their own.
+  - In a Worker, reads use the binding's multi-key `get`, which counts as one subrequest. Older runtimes without it fall back to a read per key.
+  - Listing keys also reads them in bulk.
+  - Billing is unchanged, because Cloudflare bills per key.
+
 ## 0.1.6 (2026-12-04)
 
 ### Fixes

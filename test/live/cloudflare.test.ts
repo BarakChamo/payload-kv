@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 
-import { cloudflareKVDriver } from '../../src/drivers/cloudflare.js'
+import { cloudflareKVDriver, cloudflareKVRestNamespace, withKVRetries } from '../../src/drivers/cloudflare.js'
 import { skipOnQuota } from './quota.js'
 
 /** Cloudflare driver against a real account (REST API). Needs CLOUDFLARE_ACCOUNT_ID / _API_TOKEN / _KV_NAMESPACE_ID. */
@@ -33,6 +33,47 @@ describe.skipIf(!accountId || !apiToken || !namespaceId)('cloudflare driver (liv
       if (keys.length) {
         await d.exec([['del', ...keys]]).catch(() => undefined)
       }
+    }
+  }))
+
+  test('bulk reads, writes and deletes (past the 100-key read limit)', (ctx) => skipOnQuota(ctx, async () => {
+    const ns = withKVRetries(cloudflareKVRestNamespace({ accountId: accountId!, apiToken: apiToken!, namespaceId: namespaceId! }))
+    const keys = Array.from({ length: 120 }, (_, i) => `${p}:bulk:${i}`)
+    try {
+      await ns.putMany(keys.map((key, i) => ({ expirationTtl: i % 2 ? 300 : undefined, key, value: `v${i}` })))
+      // a new key is usually readable within about a second; allow for edge caching
+      let values: (null | string)[] = []
+      for (let i = 0; i < 20; i++) {
+        values = await ns.getMany([...keys, `${p}:bulk:missing`])
+        if (values.slice(0, -1).every((v) => v !== null)) {
+          break
+        }
+        await new Promise((r) => setTimeout(r, 1500))
+      }
+      expect(values).toEqual([...keys.map((_, i) => `v${i}`), null])
+    } finally {
+      await ns.deleteMany(keys)
+    }
+  }))
+
+  test('a batch through the driver: one bulk read, one bulk write', (ctx) => skipOnQuota(ctx, async () => {
+    const requests: string[] = []
+    const counting = (async (url: string, init?: RequestInit) => {
+      requests.push(`${init?.method ?? 'GET'} ${String(url).replace(/^.*\/namespaces\/[^/]+/, '').split('?')[0]}`)
+      return fetch(url, init)
+    }) as typeof fetch
+    const driver = cloudflareKVDriver({ accountId: accountId!, apiToken: apiToken!, fetch: counting, namespaceId: namespaceId! })
+    const k = (s: string) => `${p}:batch:${s}`
+    try {
+      expect(await driver.exec([['sadd', k('s'), 'a', 'b'], ['zadd', k('z'), 2, 'm'], ['incrby', k('n'), 3], ['set', k('t'), 'v', { ex: 120 }], ['get', k('none')]])).toEqual([2, 1, 3, 'OK', null])
+      expect(requests).toEqual(['POST /bulk/get', 'PUT /bulk'])
+      // read-your-writes serves these locally; the result proves the bulk write's values round-trip
+      expect(await driver.exec([['smembers', k('s')], ['zscore', k('z'), 'm'], ['get', k('n')], ['get', k('t')]])).toEqual([['a', 'b'], 2, '3', 'v'])
+      requests.length = 0
+      await driver.exec([['del', k('s'), k('z'), k('n'), k('t')]])
+      expect(requests).toEqual(['POST /bulk/delete'])
+    } finally {
+      await driver.exec([['del', k('s'), k('z'), k('n'), k('t')]]).catch(() => undefined)
     }
   }))
 })

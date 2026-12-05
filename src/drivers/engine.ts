@@ -17,8 +17,12 @@ export type StoredEntry =
 export type ValueStore = {
   delete(key: string): Promise<void>
   get(key: string): Promise<StoredEntry | undefined>
+  /** Optional bulk read (one entry per key, in order), used for a batch's up-front reads. */
+  getMany?(keys: string[]): Promise<(StoredEntry | undefined)[]>
   list(prefix: string): Promise<string[]>
   put(key: string, entry: StoredEntry): Promise<void>
+  /** Optional bulk write-back of a batch's changed keys: values to store and keys to delete. */
+  writeMany?(puts: [string, StoredEntry][], deletes: string[]): Promise<void>
 }
 
 class WrongTypeError extends Error {
@@ -509,7 +513,7 @@ export const createEngine = (store: ValueStore, now: () => number) => {
       const original = new Map<string, string | undefined>()
       const dirty = new Set<string>()
       const keys = [...new Set(commands.flatMap(keysOf))]
-      const fetched = await Promise.all(keys.map((k) => store.get(k)))
+      const fetched = store.getMany ? await store.getMany(keys) : await Promise.all(keys.map((k) => store.get(k)))
       keys.forEach((k, i) => {
         cache.set(k, fetched[i])
         original.set(k, JSON.stringify(fetched[i]))
@@ -541,26 +545,51 @@ export const createEngine = (store: ValueStore, now: () => number) => {
         }
       } finally {
         current = store
-        await Promise.all(
-          [...dirty]
-            .filter((k) => !original.has(k) || JSON.stringify(cache.get(k)) !== original.get(k))
-            .map((k) => {
+        const changed = [...dirty].filter((k) => !original.has(k) || JSON.stringify(cache.get(k)) !== original.get(k))
+        if (store.writeMany) {
+          const puts: [string, StoredEntry][] = []
+          const deletes: string[] = []
+          for (const k of changed) {
+            const entry = cache.get(k)
+            if (entry) {
+              puts.push([k, entry])
+            } else {
+              deletes.push(k)
+            }
+          }
+          if (puts.length || deletes.length) {
+            await store.writeMany(puts, deletes)
+          }
+        } else {
+          await Promise.all(
+            changed.map((k) => {
               const entry = cache.get(k)
               return entry ? store.put(k, entry) : store.delete(k)
             }),
-        )
+          )
+        }
       }
       return out
     },
     async keys(prefix: string): Promise<string[]> {
       const keys = await store.list(prefix)
-      const live: string[] = []
-      for (const key of keys) {
-        if (await read(key)) {
-          live.push(key)
+      if (!store.getMany) {
+        const live: string[] = []
+        for (const key of keys) {
+          if (await read(key)) {
+            live.push(key)
+          }
         }
+        return live
       }
-      return live
+      // listed keys can be expired (or already gone): read them in bulk and drop the dead ones
+      const entries = keys.length ? await store.getMany(keys) : []
+      const t = now()
+      const expired = keys.filter((_, i) => entries[i] && entries[i].e !== undefined && entries[i].e <= t)
+      if (expired.length) {
+        await (store.writeMany ? store.writeMany([], expired) : Promise.all(expired.map((k) => store.delete(k))))
+      }
+      return keys.filter((_, i) => entries[i] && !(entries[i].e !== undefined && entries[i].e <= t))
     },
   }
 }
