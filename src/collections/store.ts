@@ -3,7 +3,8 @@ import { ValidationError } from 'payload'
 
 import type { KVCommand, KVGuard, ScoreBound } from '../drivers/types.js'
 import { decodeValue, encodeValue, toNumber } from '../drivers/types.js'
-import { encodeIndexValue, MAX_KEY_VALUE_LENGTH } from '../keys.js'
+import { MAX_KEY_VALUE_LENGTH } from '../keys.js'
+export { encodeIndexValue } from '../keys.js'
 import type { KVService } from '../service.js'
 import type { ResolvedKVCollection } from '../types.js'
 import { ulid } from '../utils/ulid.js'
@@ -1257,5 +1258,3 @@ export class KVCollectionStore {
 		return this.keys.eq(this.slug, field, coerce(value, info.type))
 	}
 }
-
-export { encodeIndexValue }

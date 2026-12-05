@@ -1,6 +1,7 @@
 import type { Payload, PayloadRequest } from 'payload'
 
 import { ReadBatcher } from './batcher.js'
+export { ReadBatcher } from './batcher.js'
 import type { KVCommand, KVDriver } from './drivers/types.js'
 import { decodeValue, encodeValue, toNumber } from './drivers/types.js'
 import { isSynced, snapshotName } from './fields.js'
@@ -13,7 +14,6 @@ const OVERLAY = 'payloadKV:overlay'
 const SNAPSHOTS = 'payloadKV:snapshots'
 const READS = 'payloadKV:reads'
 
-export { ReadBatcher }
 export type FieldRegistry = Map<string, Map<string, KVFieldDef>>
 
 export class KVService {
