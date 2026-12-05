@@ -83,9 +83,9 @@ describe('Workers binding', () => {
 	test('a write rate-limited twice succeeds on the third attempt', async () => {
 		const kv = flakyBinding((op, _key, n) => (op === 'put' && n <= 2 ? rateLimited() : undefined))
 		const d = cloudflareKVDriver({ binding: kv.binding, ...fast })
-		await expect(d.exec([['set', 'k', 'v']])).resolves.toEqual(['OK'])
+		await expect(d.exec([['set', 'k', 'v']])).resolves.toStrictEqual(['OK'])
 		expect(kv.count('put', 'k')).toBe(3)
-		await expect(d.exec([['get', 'k']])).resolves.toEqual(['v'])
+		await expect(d.exec([['get', 'k']])).resolves.toStrictEqual(['v'])
 	})
 
 	test('reads, deletes and key listing are retried too', async () => {
@@ -95,8 +95,8 @@ describe('Workers binding', () => {
 			['set', 'p:a', 'x'],
 			['set', 'p:b', 'y'],
 		])
-		await expect(d.exec([['get', 'p:a']])).resolves.toEqual(['x'])
-		await expect(d.keys('p:')).resolves.toEqual(['p:a', 'p:b'])
+		await expect(d.exec([['get', 'p:a']])).resolves.toStrictEqual(['x'])
+		await expect(d.keys('p:')).resolves.toStrictEqual(['p:a', 'p:b'])
 		await d.exec([['del', 'p:a']])
 		expect(kv.count('delete', 'p:a')).toBe(2)
 		expect(kv.count('list')).toBe(2)
@@ -160,7 +160,7 @@ describe('Workers binding', () => {
 						[id, 1, 0, '', ''],
 					],
 				]),
-			).resolves.toEqual([String(Math.ceil(i / 2))])
+			).resolves.toStrictEqual([String(Math.ceil(i / 2))])
 		}
 		await expect(
 			d.exec([
@@ -169,7 +169,7 @@ describe('Workers binding', () => {
 				['zmscore', 'i:posts:views', '1', '0'],
 				['smembers', 'd:posts:views'],
 			]),
-		).resolves.toEqual(['3', '2', [3, 2], ['1', '0']])
+		).resolves.toStrictEqual(['3', '2', [3, 2], ['1', '0']])
 		expect(kv.calls.some((c) => !c.ok)).toBe(true) // The limit really was hit
 	})
 })
@@ -202,7 +202,7 @@ describe('REST API', () => {
 	test('429 and 5xx answers are retried, and succeed when the API recovers', async () => {
 		const { calls, ns } = rest([() => error(429), () => error(503), () => ok()])
 		await withKVRetries(ns, { retryDelayMs: 1 }).put('k', 'v')
-		expect(calls).toEqual(['PUT k', 'PUT k', 'PUT k'])
+		expect(calls).toStrictEqual(['PUT k', 'PUT k', 'PUT k'])
 	})
 
 	test('network failures are retried', async () => {
@@ -242,7 +242,7 @@ describe('REST API', () => {
 			() => ok(),
 		])
 		await withKVRetries(ns, { sleep }).put('k', 'v')
-		expect(waits).toEqual([2000, 10_000])
+		expect(waits).toStrictEqual([2000, 10_000])
 	})
 
 	test('a missing key is still a plain miss, not an error', async () => {
@@ -275,7 +275,7 @@ describe('REST API', () => {
 			namespaceId: 'ns',
 			...fast,
 		})
-		await expect(d.exec([['set', 'k', 'v']])).resolves.toEqual(['OK'])
+		await expect(d.exec([['set', 'k', 'v']])).resolves.toStrictEqual(['OK'])
 		expect(puts).toBe(2)
 	})
 })

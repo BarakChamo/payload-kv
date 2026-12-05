@@ -90,7 +90,7 @@ describe('where evaluator', () => {
 		expect(() => m({ nope: { equals: 1 } })).toThrow(/unknown field/)
 		expect(() => m({ 'post.title': { equals: 'x' } })).toThrow(/through relationship/)
 		expect(() => m({ seats: { near: '1,2' } })).toThrow(/not supported/)
-		expect(resolveFieldInfo(fields, 'createdAt')).toEqual({ hasMany: false, type: 'date' })
+		expect(resolveFieldInfo(fields, 'createdAt')).toStrictEqual({ hasMany: false, type: 'date' })
 	})
 })
 
@@ -102,19 +102,19 @@ describe('sorting and pagination', () => {
 	]
 
 	test('parseSort', () => {
-		expect(parseSort('-a,b')).toEqual([
+		expect(parseSort('-a,b')).toStrictEqual([
 			{ desc: true, path: 'a' },
 			{ desc: false, path: 'b' },
 		])
-		expect(parseSort(['x'])).toEqual([{ desc: false, path: 'x' }])
-		expect(parseSort(undefined)).toEqual([])
+		expect(parseSort(['x'])).toStrictEqual([{ desc: false, path: 'x' }])
+		expect(parseSort(undefined)).toStrictEqual([])
 	})
 
 	test('multi-key sort with nulls last and createdAt desc default', () => {
 		const ids = (s: unknown) => sortDocs(docs, s, fields).map((d) => d.id)
-		expect(ids(['seats', '-title'])).toEqual(['c', 'a', 'b'])
-		expect(ids('-seats')).toEqual(['c', 'a', 'b'])
-		expect(ids(undefined)).toEqual(['b', 'a', 'c'])
+		expect(ids(['seats', '-title'])).toStrictEqual(['c', 'a', 'b'])
+		expect(ids('-seats')).toStrictEqual(['c', 'a', 'b'])
+		expect(ids(undefined)).toStrictEqual(['b', 'a', 'c'])
 	})
 
 	test('paginate', () => {

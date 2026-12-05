@@ -140,23 +140,32 @@ describe('REST bulk calls', () => {
 			['get', 'keep'],
 			['get', 'missing'],
 		])
-		expect(out).toEqual([2, 1, 5, 'OK', 'OK', 1, 'y', null])
-		expect(api.routes().sort()).toEqual(['bulk delete', 'bulk get', 'bulk put'])
+		expect(out).toStrictEqual([2, 1, 5, 'OK', 'OK', 1, 'y', null])
+		expect(api.routes().sort()).toStrictEqual(['bulk delete', 'bulk get', 'bulk put'])
 		const read = api.calls.find((c) => c.route === 'bulk get')!.body as {
 			keys: string[]
 			type: string
 		}
 		expect(read.type).toBe('text')
-		expect(read.keys.sort()).toEqual(['doc', 'idx', 'keep', 'missing', 'n', 'old', 'tiny', 'z'])
+		expect(read.keys.sort()).toStrictEqual([
+			'doc',
+			'idx',
+			'keep',
+			'missing',
+			'n',
+			'old',
+			'tiny',
+			'z',
+		])
 		const written = api.calls.find((c) => c.route === 'bulk put')!.body as {
 			expiration_ttl?: number
 			key: string
 		}[]
-		expect(written.map((e) => e.key).sort()).toEqual(['doc', 'idx', 'n', 'tiny', 'z'])
+		expect(written.map((e) => e.key).sort()).toStrictEqual(['doc', 'idx', 'n', 'tiny', 'z'])
 		expect(written.find((e) => e.key === 'doc')!.expiration_ttl).toBeGreaterThanOrEqual(3599)
 		expect(written.find((e) => e.key === 'tiny')!.expiration_ttl).toBe(60) // Cloudflare's minimum
 		expect(written.find((e) => e.key === 'idx')!.expiration_ttl).toBeUndefined()
-		expect(api.calls.find((c) => c.route === 'bulk delete')!.body).toEqual(['old'])
+		expect(api.calls.find((c) => c.route === 'bulk delete')!.body).toStrictEqual(['old'])
 		expect(api.data.has('old')).toBe(false)
 	})
 
@@ -170,7 +179,7 @@ describe('REST bulk calls', () => {
 			['srem', 's', 'nope'],
 			['del', 'missing'],
 		])
-		expect(api.routes()).toEqual(['bulk get'])
+		expect(api.routes()).toStrictEqual(['bulk get'])
 	})
 
 	test("reads, writes and deletes are split to Cloudflare's per-request limits", async () => {
@@ -178,20 +187,20 @@ describe('REST bulk calls', () => {
 		const ns = withKVRetries(cloudflareKVRestNamespace({ ...opts, fetch: api.fetch }), opts)
 		const keys = Array.from({ length: 250 }, (_, i) => `k${i}`)
 		await ns.putMany(keys.map((key) => ({ key, value: key })))
-		await expect(ns.getMany(keys)).resolves.toEqual(keys)
+		await expect(ns.getMany(keys)).resolves.toStrictEqual(keys)
 		expect(
 			api.calls
 				.filter((c) => c.route === 'bulk get')
 				.map((c) => (c.body as { keys: string[] }).keys.length),
-		).toEqual([100, 100, 50])
+		).toStrictEqual([100, 100, 50])
 
 		const many = Array.from({ length: 25_000 }, (_, i) => ({ key: `m${i}`, value: '1' }))
 		api.calls.length = 0
 		await ns.putMany(many)
-		expect(api.calls.map((c) => (c.body as unknown[]).length)).toEqual([10_000, 10_000, 5000])
+		expect(api.calls.map((c) => (c.body as unknown[]).length)).toStrictEqual([10_000, 10_000, 5000])
 		api.calls.length = 0
 		await ns.deleteMany(many.map((e) => e.key))
-		expect(api.calls.map((c) => (c.body as unknown[]).length)).toEqual([10_000, 10_000, 5000])
+		expect(api.calls.map((c) => (c.body as unknown[]).length)).toStrictEqual([10_000, 10_000, 5000])
 		expect(api.data.size).toBe(250)
 	})
 
@@ -216,12 +225,12 @@ describe('REST bulk calls', () => {
 			{ key: 'b', value: '2' },
 			{ key: 'c', value: '3' },
 		])
-		expect(api.calls.map((c) => (c.body as { key: string }[]).map((e) => e.key))).toEqual([
+		expect(api.calls.map((c) => (c.body as { key: string }[]).map((e) => e.key))).toStrictEqual([
 			['a', 'b', 'c'],
 			['b'],
 			['b'],
 		])
-		expect([...api.data.keys()].sort()).toEqual(['a', 'b', 'c'])
+		expect([...api.data.keys()].sort()).toStrictEqual(['a', 'b', 'c'])
 	})
 
 	test('keys that keep failing end in an error naming them', async () => {
@@ -250,7 +259,7 @@ describe('REST bulk calls', () => {
 			}),
 			opts,
 		)
-		await expect(ns.getMany(['a', 'b'])).resolves.toEqual(['1', null])
+		await expect(ns.getMany(['a', 'b'])).resolves.toStrictEqual(['1', null])
 		expect(calls).toBe(2)
 	})
 
@@ -291,8 +300,10 @@ describe('REST bulk calls', () => {
 				['get', 'gone'],
 				['get', 'other'],
 			]),
-		).resolves.toEqual(['1', null, null])
-		expect(api.calls).toEqual([{ body: { keys: ['other'], type: 'text' }, route: 'bulk get' }])
+		).resolves.toStrictEqual(['1', null, null])
+		expect(api.calls).toStrictEqual([
+			{ body: { keys: ['other'], type: 'text' }, route: 'bulk get' },
+		])
 	})
 
 	test('when the bulk delete fails, the bulk write that succeeded is still remembered', async () => {
@@ -306,7 +317,7 @@ describe('REST bulk calls', () => {
 			]),
 		).rejects.toThrow(/bulk delete failed/)
 		api.data.set('new', { value: JSON.stringify({ t: 'str', v: 'stale edge copy' }) })
-		await expect(d.exec([['get', 'new']])).resolves.toEqual(['v'])
+		await expect(d.exec([['get', 'new']])).resolves.toStrictEqual(['v'])
 	})
 
 	test('key listing reads the listed keys in bulk and drops expired ones', async () => {
@@ -320,7 +331,7 @@ describe('REST bulk calls', () => {
 		])
 		t += 10_000
 		const before = ns.requests
-		expect((await d.keys('p:')).sort()).toEqual(['p:live', 'p:other'])
+		expect((await d.keys('p:')).sort()).toStrictEqual(['p:live', 'p:other'])
 		expect(ns.requests - before).toBe(3) // List, one multi-key get, delete of the expired key
 	})
 })
@@ -349,9 +360,9 @@ describe('Workers binding', () => {
 			put: async () => {},
 		}
 		const ns = bindingWithBulkGet(old)
-		await expect(ns.getMany(['a', 'b'])).resolves.toEqual(['1', null])
-		await expect(ns.getMany(['a'])).resolves.toEqual(['1'])
-		expect(seen).toEqual([['a', 'b'], 'a', 'b', 'a'])
+		await expect(ns.getMany(['a', 'b'])).resolves.toStrictEqual(['1', null])
+		await expect(ns.getMany(['a'])).resolves.toStrictEqual(['1'])
+		expect(seen).toStrictEqual([['a', 'b'], 'a', 'b', 'a'])
 	})
 
 	test('a binding that throws a TypeError for arrays falls back too', async () => {
@@ -366,7 +377,7 @@ describe('Workers binding', () => {
 			list: async () => ({ keys: [], list_complete: true }),
 			put: async () => {},
 		})
-		await expect(ns.getMany(['a', 'b'])).resolves.toEqual(['v', 'v'])
+		await expect(ns.getMany(['a', 'b'])).resolves.toStrictEqual(['v', 'v'])
 	})
 
 	test('a rate-limited multi-key get is retried', async () => {
@@ -385,7 +396,7 @@ describe('Workers binding', () => {
 			}),
 			{ retryDelayMs: 1 },
 		)
-		await expect(ns.getMany(['a', 'b'])).resolves.toEqual(['v', 'v'])
+		await expect(ns.getMany(['a', 'b'])).resolves.toStrictEqual(['v', 'v'])
 		expect(calls).toBe(2)
 	})
 })

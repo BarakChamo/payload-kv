@@ -37,9 +37,9 @@ describe.each([
 			['sunion', 'a', 'c'],
 			['sinter', 'a', 'missing'],
 		])) as string[][]
-		expect(inter).toEqual(['3'])
-		expect([...union!].sort()).toEqual(['1', '2', '3', '9'])
-		expect(empty).toEqual([])
+		expect(inter).toStrictEqual(['3'])
+		expect([...union!].sort()).toStrictEqual(['1', '2', '3', '9'])
+		expect(empty).toStrictEqual([])
 		const [popped] = (await d.exec([['spop', 'a', 2]])) as [string[]]
 		expect(popped).toHaveLength(2)
 		await expect(
@@ -47,48 +47,48 @@ describe.each([
 				['scard', 'a'],
 				['spop', 'missing', 5],
 			]),
-		).resolves.toEqual([1, []])
+		).resolves.toStrictEqual([1, []])
 	})
 
 	test('incr script: increments, clamps, sets an absolute index score, marks dirty', async () => {
 		const d = make()
 		await expect(
 			d.exec([['script', 'incr', ['v', 'idx', 'dirty'], ['doc1', 5, 0, '', '']]]),
-		).resolves.toEqual(['5'])
+		).resolves.toStrictEqual(['5'])
 		await expect(
 			d.exec([['script', 'incr', ['v', 'idx', 'dirty'], ['doc1', 200, 0, 0, 100]]]),
-		).resolves.toEqual(['100'])
+		).resolves.toStrictEqual(['100'])
 		await expect(
 			d.exec([['script', 'incr', ['v', 'idx', ''], ['doc1', -500, 0, 0, 100]]]),
-		).resolves.toEqual(['0'])
+		).resolves.toStrictEqual(['0'])
 		await expect(
 			d.exec([
 				['get', 'v'],
 				['zscore', 'idx', 'doc1'],
 				['smembers', 'dirty'],
 			]),
-		).resolves.toEqual(['0', 0, ['doc1']])
+		).resolves.toStrictEqual(['0', 0, ['doc1']])
 		await expect(
 			d.exec([['script', 'incr', ['f', '', ''], ['doc1', 1.5, 1, '', '']]]),
-		).resolves.toEqual(['1.5'])
+		).resolves.toStrictEqual(['1.5'])
 	})
 
 	test('set_member script: add / remove / toggle keep the count index in step', async () => {
 		const d = make()
 		const run = async (member: string, mode: string) =>
 			d.exec([['script', 'set_member', ['s', 'idx', 'dirty'], ['doc', member, mode]]])
-		await expect(run('u1', 'add')).resolves.toEqual([[1, 1]])
-		await expect(run('u1', 'add')).resolves.toEqual([[0, 1]])
-		await expect(run('u2', 'toggle')).resolves.toEqual([[1, 1]])
-		await expect(d.exec([['zscore', 'idx', 'doc']])).resolves.toEqual([2])
-		await expect(run('u2', 'toggle')).resolves.toEqual([[1, 0]])
-		await expect(run('u9', 'remove')).resolves.toEqual([[0, 0]])
+		await expect(run('u1', 'add')).resolves.toStrictEqual([[1, 1]])
+		await expect(run('u1', 'add')).resolves.toStrictEqual([[0, 1]])
+		await expect(run('u2', 'toggle')).resolves.toStrictEqual([[1, 1]])
+		await expect(d.exec([['zscore', 'idx', 'doc']])).resolves.toStrictEqual([2])
+		await expect(run('u2', 'toggle')).resolves.toStrictEqual([[1, 0]])
+		await expect(run('u9', 'remove')).resolves.toStrictEqual([[0, 0]])
 		await expect(
 			d.exec([
 				['zscore', 'idx', 'doc'],
 				['smembers', 's'],
 			]),
-		).resolves.toEqual([1, ['u1']])
+		).resolves.toStrictEqual([1, ['u1']])
 	})
 
 	test('list_remove script removes an item by id server-side', async () => {
@@ -104,16 +104,16 @@ describe.each([
 		])
 		await expect(
 			d.exec([['script', 'list_remove', ['l', 'dirty'], ['doc', 'b']]]),
-		).resolves.toEqual([1])
-		await expect(d.exec([['script', 'list_remove', ['l', ''], ['doc', 'zzz']]])).resolves.toEqual([
-			0,
-		])
+		).resolves.toStrictEqual([1])
+		await expect(
+			d.exec([['script', 'list_remove', ['l', ''], ['doc', 'zzz']]]),
+		).resolves.toStrictEqual([0])
 		await expect(
 			d.exec([
 				['lrange', 'l', 0, -1],
 				['smembers', 'dirty'],
 			]),
-		).resolves.toEqual([[JSON.stringify({ id: 'a', v: 1 }), 'not json'], ['doc']])
+		).resolves.toStrictEqual([[JSON.stringify({ id: 'a', v: 1 }), 'not json'], ['doc']])
 	})
 })
 
@@ -160,21 +160,24 @@ describe('upstash driver: scripts and read-your-writes', () => {
 		const server = mockServer()
 		const d = upstashDriver({ fetch: server.fetchMock, token: 't', url: 'https://r.example' })
 		const cmd: KVCommand = ['script', 'incr', ['a', '', ''], ['1', 1, 0, '', '']]
-		await expect(d.exec([cmd])).resolves.toEqual(['ok-eval'])
+		await expect(d.exec([cmd])).resolves.toStrictEqual(['ok-eval'])
 		expect(server.calls[0]!.body[0]![0]).toBe('EVAL')
 		expect(server.calls[0]!.body[0]![1]).toBe(LUA_SCRIPTS.incr)
-		await expect(d.exec([cmd])).resolves.toEqual(['ok-sha'])
+		await expect(d.exec([cmd])).resolves.toStrictEqual(['ok-sha'])
 		expect(server.calls[1]!.body[0]![0]).toBe('EVALSHA')
 
 		server.flushScripts()
-		await expect(d.exec([['get', 'x'], cmd])).resolves.toEqual(['OK', 'ok-eval'])
+		await expect(d.exec([['get', 'x'], cmd])).resolves.toStrictEqual(['OK', 'ok-eval'])
 		// The pipeline retried only the failed script
-		expect(server.calls.at(-1)!.body).toEqual([
+		expect(server.calls.at(-1)!.body).toStrictEqual([
 			['EVAL', LUA_SCRIPTS.incr, 3, 'a', '', '', '1', 1, 0, '', ''],
 		])
 
 		server.flushScripts()
-		await expect(d.exec([['get', 'x'], cmd], { atomic: true })).resolves.toEqual(['OK', 'ok-eval'])
+		await expect(d.exec([['get', 'x'], cmd], { atomic: true })).resolves.toStrictEqual([
+			'OK',
+			'ok-eval',
+		])
 		expect(server.calls.at(-1)!.path).toBe('/multi-exec')
 	})
 
@@ -184,7 +187,7 @@ describe('upstash driver: scripts and read-your-writes', () => {
 		await d.exec([['get', 'a']])
 		await d.exec([['get', 'a']])
 		await d.exec([['get', 'a']])
-		expect(server.calls.map((c) => c.headers['upstash-sync-token'])).toEqual([
+		expect(server.calls.map((c) => c.headers['upstash-sync-token'])).toStrictEqual([
 			undefined,
 			't1',
 			't2',
@@ -199,7 +202,10 @@ describe('upstash driver: scripts and read-your-writes', () => {
 		})
 		await d2.exec([['get', 'a']])
 		await d2.exec([['get', 'a']])
-		expect(off.calls.map((c) => c.headers['upstash-sync-token'])).toEqual([undefined, undefined])
+		expect(off.calls.map((c) => c.headers['upstash-sync-token'])).toStrictEqual([
+			undefined,
+			undefined,
+		])
 	})
 })
 
@@ -237,21 +243,20 @@ describe('read batcher: coalescing', () => {
 			b.load(['sismember', 's', 'm2']),
 			b.load(['scard', 's']),
 		])
-		expect(results).toEqual(['1', '2', null, 5, [7, 5, null], null, 1, 0, 1])
+		expect(results).toStrictEqual(['1', '2', null, 5, [7, 5, null], null, 1, 0, 1])
 		expect(sent).toHaveLength(1)
 		const ops = sent[0]!.map((c) => c[0]).sort()
-		expect(ops).toEqual(['mget', 'scard', 'smismember', 'zmscore'])
+		expect(ops).toStrictEqual(['mget', 'scard', 'smismember', 'zmscore'])
 		expect(b.stats).toMatchObject({ batches: 1, commandsIn: 9, commandsOut: 4 })
 	})
 
 	test('a single GET stays a GET; empty ZMSCORE resolves immediately', async () => {
 		const { d, sent } = recording()
 		const b = new ReadBatcher(d)
-		await expect(Promise.all([b.load(['get', 'a']), b.load(['zmscore', 'z'])])).resolves.toEqual([
-			null,
-			[],
-		])
-		expect(sent[0]!.map((c) => c[0])).toEqual(['get'])
+		await expect(
+			Promise.all([b.load(['get', 'a']), b.load(['zmscore', 'z'])]),
+		).resolves.toStrictEqual([null, []])
+		expect(sent[0]!.map((c) => c[0])).toStrictEqual(['get'])
 	})
 
 	test('huge batches are split into parallel requests of at most MAX_COMMANDS_PER_REQUEST', async () => {
@@ -262,7 +267,7 @@ describe('read batcher: coalescing', () => {
 			Array.from({ length: n }, async (_, i) => b.load(['llen', `l${i}`])),
 		)
 		expect(results.every((r) => r === 0)).toBe(true)
-		expect(sent.map((c) => c.length)).toEqual([
+		expect(sent.map((c) => c.length)).toStrictEqual([
 			MAX_COMMANDS_PER_REQUEST,
 			MAX_COMMANDS_PER_REQUEST,
 			10,
@@ -275,7 +280,7 @@ describe('read batcher: coalescing', () => {
 			waiters: [],
 		}))
 		const units = coalesce(entries)
-		expect(units.map((u) => [u.cmd[0], u.cmd.length - 1])).toEqual([
+		expect(units.map((u) => [u.cmd[0], u.cmd.length - 1])).toStrictEqual([
 			['mget', 1000],
 			['mget', 1000],
 			['mget', 500],
@@ -335,7 +340,7 @@ describe('KV condition semantics', () => {
 				// `not_in` is "everything stored minus its fail ranges"; every other operator is its pass ranges
 				const viaRanges =
 					s === null ? missing : op === 'not_in' ? !within(fail, s) : within(pass, s)
-				expect({ dflt, s, v: viaRanges }).toEqual({ dflt, s, v: direct })
+				expect({ dflt, s, v: viaRanges }).toStrictEqual({ dflt, s, v: direct })
 			}
 		}
 	})
@@ -359,7 +364,7 @@ describe('review regressions', () => {
 		expect([backwards, overflowed].toSorted()).toStrictEqual([overflowed, backwards])
 		expect(time(backwards)).toBe(t0 + 1)
 		const ids = Array.from({ length: 2000 }, () => ulid(t0 + 5))
-		expect([...ids].sort()).toEqual(ids)
+		expect([...ids].sort()).toStrictEqual(ids)
 		expect(new Set(ids).size).toBe(ids.length)
 	})
 })

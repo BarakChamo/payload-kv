@@ -199,7 +199,7 @@ describe('attached KV fields', () => {
 		})
 		await t.payload.delete({ collection: 'posts', id: post.id, ...O })
 		const keys = await t.driver.keys(`${t.prefix}:v1:f:posts:${post.id}:`)
-		expect(keys).toEqual([])
+		expect(keys).toStrictEqual([])
 		const [inIndex] = await t.driver.exec([
 			['zscore', `${t.prefix}:v1:i:posts:views`, String(post.id)],
 		])

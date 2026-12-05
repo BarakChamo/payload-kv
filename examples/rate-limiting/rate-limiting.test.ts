@@ -326,7 +326,7 @@ describe('example: rate limiting a Payload app', () => {
 
 		// Admins see the block in the admin panel / REST
 		const blocks = await api('GET', '/rate-limit-blocks', { token: adminToken })
-		expect(blocks.body.docs).toEqual([expect.objectContaining({ client: `ip:${ip}` })])
+		expect(blocks.body.docs).toStrictEqual([expect.objectContaining({ client: `ip:${ip}` })])
 		// Members don't
 		expect(
 			(await api('GET', '/rate-limit-blocks', { token: await signIn(user.email) })).status,

@@ -75,7 +75,7 @@ describe('KV collections', () => {
 			t.payload.findByID({ collection: 'reservations', id: created.id, ...O }),
 		).rejects.toThrow()
 		const keys = await t.driver.keys(`${t.prefix}:v1:c:reservations:d:${created.id}`)
-		expect(keys).toEqual([])
+		expect(keys).toStrictEqual([])
 	})
 
 	test('long indexed values (hashed index keys) still query and stay unique', async () => {
@@ -86,7 +86,7 @@ describe('KV collections', () => {
 			where: { code: { equals: long } },
 			...O,
 		})
-		expect(found.docs.map((d) => d.id)).toEqual([doc.id])
+		expect(found.docs.map((d) => d.id)).toStrictEqual([doc.id])
 		expect(
 			(
 				await t.payload.find({
@@ -136,7 +136,7 @@ describe('KV collections', () => {
 			where: { id: { in: [real.id, 'nope'] } },
 			...O,
 		})
-		expect(page.docs.map((d) => d.id)).toEqual([real.id])
+		expect(page.docs.map((d) => d.id)).toStrictEqual([real.id])
 		expect(page.totalDocs).toBe(1)
 
 		// Creating with an id that already exists fails instead of overwriting (and corrupting indexes)
@@ -234,32 +234,32 @@ describe('KV collections', () => {
 			and: [{ post: { equals: post.id } }, w],
 		})
 
-		expect((await codes({ where: scoped({ status: { equals: 'confirmed' } }) })).sort()).toEqual([
-			'F-5',
-			'F-6',
-			'F-7',
-		])
+		expect(
+			(await codes({ where: scoped({ status: { equals: 'confirmed' } }) })).sort(),
+		).toStrictEqual(['F-5', 'F-6', 'F-7'])
 		await expect(
 			codes({ sort: '-seats', where: scoped({ seats: { greater_than: 4 } }) }),
-		).resolves.toEqual(['F-7', 'F-6', 'F-5'])
+		).resolves.toStrictEqual(['F-7', 'F-6', 'F-5'])
 		await expect(
 			codes({ sort: 'seats', where: scoped({ seats: { less_than_equal: 2 } }) }),
-		).resolves.toEqual(['F-1', 'F-2'])
-		expect((await codes({ where: scoped({ 'meta.source': { equals: 'app' } }) })).sort()).toEqual([
-			'F-2',
-			'F-4',
-			'F-6',
+		).resolves.toStrictEqual(['F-1', 'F-2'])
+		expect(
+			(await codes({ where: scoped({ 'meta.source': { equals: 'app' } }) })).sort(),
+		).toStrictEqual(['F-2', 'F-4', 'F-6'])
+		await expect(codes({ where: scoped({ tags: { contains: 'vip' } }) })).resolves.toStrictEqual([
+			'F-3',
 		])
-		await expect(codes({ where: scoped({ tags: { contains: 'vip' } }) })).resolves.toEqual(['F-3'])
-		await expect(codes({ where: scoped({ code: { like: 'f-7' } }) })).resolves.toEqual(['F-7'])
+		await expect(codes({ where: scoped({ code: { like: 'f-7' } }) })).resolves.toStrictEqual([
+			'F-7',
+		])
 		expect(
 			(
 				await codes({
 					where: scoped({ or: [{ seats: { equals: 1 } }, { status: { equals: 'confirmed' } }] }),
 				})
 			).sort(),
-		).toEqual(['F-1', 'F-5', 'F-6', 'F-7'])
-		expect((await codes({ where: scoped({ seats: { in: '2,3' } }) })).sort()).toEqual([
+		).toStrictEqual(['F-1', 'F-5', 'F-6', 'F-7'])
+		expect((await codes({ where: scoped({ seats: { in: '2,3' } }) })).sort()).toStrictEqual([
 			'F-2',
 			'F-3',
 		])
@@ -271,7 +271,7 @@ describe('KV collections', () => {
 			sort: 'seats',
 			where: scoped({}),
 		})
-		expect(page.docs.map((d) => (d as unknown as { code: string }).code)).toEqual([
+		expect(page.docs.map((d) => (d as unknown as { code: string }).code)).toStrictEqual([
 			'F-4',
 			'F-5',
 			'F-6',
@@ -293,11 +293,14 @@ describe('KV collections', () => {
 		} as never)
 		expect(
 			(distinct as unknown as { values: { status: string }[] }).values.map((v) => v.status),
-		).toEqual(['confirmed', 'held'])
+		).toStrictEqual(['confirmed', 'held'])
 
 		// Default sort is newest first, paged directly from the sorted set
 		const newest = await t.payload.find({ collection: 'reservations', limit: 2, ...O })
-		expect(newest.docs.map((d) => (d as unknown as { code: string }).code)).toEqual(['F-7', 'F-6'])
+		expect(newest.docs.map((d) => (d as unknown as { code: string }).code)).toStrictEqual([
+			'F-7',
+			'F-6',
+		])
 	})
 
 	test('bulk update and delete by where', async () => {
@@ -397,7 +400,7 @@ describe('KV collections', () => {
 		})
 
 		const asAlice = await (await t.api('GET', '/reservations?limit=100', { as: 'alice' })).json()
-		expect(asAlice.docs.map((d: { code: string }) => d.code)).toEqual(['REST-ALICE'])
+		expect(asAlice.docs.map((d: { code: string }) => d.code)).toStrictEqual(['REST-ALICE'])
 		expect((await t.api('GET', `/reservations/${doc.id}`, { as: 'bob' })).status).toBe(404)
 		expect((await t.api('GET', `/reservations/${doc.id}`, { as: 'alice' })).status).toBe(200)
 		expect(
@@ -459,7 +462,7 @@ describe('relationships between database and KV documents', () => {
 			where: { pinnedReservation: { equals: r.id } },
 			...O,
 		})
-		expect(byRef.docs.map((d) => d.id)).toEqual([post.id])
+		expect(byRef.docs.map((d) => d.id)).toStrictEqual([post.id])
 		// The storage column is hidden
 		expect(deep).not.toHaveProperty('pinnedReservationKvRef')
 		// Clearing
@@ -494,7 +497,7 @@ describe('relationships between database and KV documents', () => {
 		).toHaveLength(2)
 		vi.setSystemTime(Date.now() + 121_000)
 		const after = await t.payload.findByID({ collection: 'posts', depth: 1, id: post.id, ...O })
-		expect((after.reservations as { code: string }[]).map((r) => r.code)).toEqual(['JT-LIVE'])
+		expect((after.reservations as { code: string }[]).map((r) => r.code)).toStrictEqual(['JT-LIVE'])
 	})
 
 	test('database → KV: kvJoin lists KV documents pointing at the document (one multi-level query)', async () => {
@@ -508,7 +511,7 @@ describe('relationships between database and KV documents', () => {
 		await reserve({ code: 'JOIN-OTHER' })
 
 		const ids = await t.payload.findByID({ collection: 'posts', depth: 0, id: post.id, ...O })
-		expect(ids.reservations).toEqual([r2.id, r1.id])
+		expect(ids.reservations).toStrictEqual([r2.id, r1.id])
 
 		// Users (Postgres/SQLite/Mongo) → reservations (KV) → post (database) → views (KV)
 		const user = await t.payload.findByID({
@@ -520,15 +523,18 @@ describe('relationships between database and KV documents', () => {
 		const codes = (user.reservations as { code: string; post?: { title: string } }[])
 			.filter((r) => r.code.startsWith('JOIN-'))
 			.map((r) => [r.code, r.post?.title])
-		expect(codes).toEqual([
+		expect(codes).toStrictEqual([
 			['JOIN-2', 'Joined'],
 			['JOIN-1', 'Joined'],
 		])
 
 		// Access control applies to the joined KV documents
 		const asAlice = await (await t.api('GET', `/posts/${post.id}?depth=1`, { as: 'alice' })).json()
-		expect(asAlice.reservations).toEqual([])
+		expect(asAlice.reservations).toStrictEqual([])
 		const asAdmin = await (await t.api('GET', `/posts/${post.id}?depth=1`, { as: 'admin' })).json()
-		expect(asAdmin.reservations.map((r: { code: string }) => r.code)).toEqual(['JOIN-2', 'JOIN-1'])
+		expect(asAdmin.reservations.map((r: { code: string }) => r.code)).toStrictEqual([
+			'JOIN-2',
+			'JOIN-1',
+		])
 	})
 })

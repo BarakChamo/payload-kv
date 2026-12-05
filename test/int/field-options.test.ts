@@ -68,7 +68,7 @@ test("a KV field's own afterRead hooks receive the KV value", async () => {
 		...O,
 	})) as Record<string, unknown>
 	expect(found.views).toBe(3)
-	expect(seen).toEqual([3])
+	expect(seen).toStrictEqual([3])
 })
 
 test('required and validate apply to KV values written through documents', async () => {
@@ -105,13 +105,13 @@ test('hasMany select values round-trip', async () => {
 		data: { status: 's', tags: ['a', 'c'], title: 't' } as never,
 		...O,
 	})) as Record<string, unknown>
-	expect(note.tags).toEqual(['a', 'c'])
+	expect(note.tags).toStrictEqual(['a', 'c'])
 	const found = (await t.payload.findByID({
 		collection: 'notes' as never,
 		id: note.id as string,
 		...O,
 	})) as Record<string, unknown>
-	expect(found.tags).toEqual(['a', 'c'])
+	expect(found.tags).toStrictEqual(['a', 'c'])
 })
 
 test('REST: validation errors come back as 400 with the field path', async () => {
@@ -137,7 +137,7 @@ test("values shown through the field's own afterRead hooks are not written back 
 		id: note.id as string,
 		...O,
 	})
-	expect(t.stats.commands.filter((c) => ['del', 'set'].includes(c[0]))).toEqual([])
+	expect(t.stats.commands.filter((c) => ['del', 'set'].includes(c[0]))).toStrictEqual([])
 	// REST, submitting the whole document as the admin form does
 	const doc = (await (
 		await t.api('GET', `/notes/${String(note.id)}`, { as: 'admin' })
@@ -151,5 +151,5 @@ test("values shown through the field's own afterRead hooks are not written back 
 			})
 		).status,
 	).toBe(200)
-	expect(t.stats.commands.filter((c) => ['del', 'set'].includes(c[0]))).toEqual([])
+	expect(t.stats.commands.filter((c) => ['del', 'set'].includes(c[0]))).toStrictEqual([])
 })

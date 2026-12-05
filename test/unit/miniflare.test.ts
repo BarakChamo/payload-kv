@@ -32,13 +32,13 @@ describe('cloudflare driver on Miniflare', () => {
 				['incrby', 'n', 4],
 				['incrby', 'n', 1],
 			]),
-		).resolves.toEqual(['OK', 'x', 4, 5])
+		).resolves.toStrictEqual(['OK', 'x', 4, 5])
 		await d.exec([['set', 't', 'v', { ex: 3600 }]])
 		const [pttl] = (await d.exec([['pttl', 't']])) as [number]
 		expect(pttl).toBeGreaterThan(3_590_000)
 		await d.exec([['set', 'short', 'v', { ex: 1 }]]) // Below Cloudflare's 60s minimum: enforced on read
 		await new Promise((r) => setTimeout(r, 1100))
-		await expect(d.exec([['get', 'short']])).resolves.toEqual([null])
+		await expect(d.exec([['get', 'short']])).resolves.toStrictEqual([null])
 	})
 
 	test('lists, sets, sorted sets and scripts', async () => {
@@ -54,7 +54,7 @@ describe('cloudflare driver on Miniflare', () => {
 				['smembers', 's'],
 				['zrange', 'z', 0, -1],
 			]),
-		).resolves.toEqual([
+		).resolves.toStrictEqual([
 			['b', 'a'],
 			['x', 'y'],
 			['k', 'm'],
@@ -64,11 +64,11 @@ describe('cloudflare driver on Miniflare', () => {
 				['script', 'set_member', ['s2', 'idx', ''], ['doc', 'u', 'toggle']],
 				['zscore', 'idx', 'doc'],
 			]),
-		).resolves.toEqual([[1, 1], 1])
+		).resolves.toStrictEqual([[1, 1], 1])
 		await expect(
 			d.exec([['script', 'incr', ['c', '', ''], ['doc', 7, 0, '', 5]]]),
-		).resolves.toEqual(['5'])
-		expect((await d.keys('s')).sort()).toEqual(['s', 's2'])
+		).resolves.toStrictEqual(['5'])
+		expect((await d.keys('s')).sort()).toStrictEqual(['s', 's2'])
 	})
 
 	test('a batch reads each key once and writes each changed key once', async () => {
@@ -82,7 +82,7 @@ describe('cloudflare driver on Miniflare', () => {
 			['set', 'doc', '{}'],
 			['get', 'doc'],
 		])
-		expect(ns.operations).toEqual({ reads: 3, writes: 3 })
+		expect(ns.operations).toStrictEqual({ reads: 3, writes: 3 })
 		expect(ns.requests).toBe(4) // The three reads go out as one multi-key get
 	})
 })

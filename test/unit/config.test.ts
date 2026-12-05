@@ -136,7 +136,7 @@ describe('plugin configuration', () => {
 
 		const config = apply([{ ...Res, custom: { kv: { ttl: '1h' } } }])
 		const service = config.custom!['payload-kv'] as { collections: Map<string, { ttl?: unknown }> }
-		expect(service.collections.get('res')!.ttl).toEqual({ field: 'expiresAt', seconds: 3600 })
+		expect(service.collections.get('res')!.ttl).toStrictEqual({ field: 'expiresAt', seconds: 3600 })
 		expect(() => apply([{ ...Res, custom: { kv: { ttl: '1y' as never } } }])).toThrow(/ttl must be/)
 		expect(() => apply([], { verifyDocuments: { cacheTTL: 'soon' as never } })).toThrow(
 			/verifyDocuments.cacheTTL/,
@@ -188,7 +188,7 @@ describe('plugin configuration', () => {
 			(kvList({ name: 'l', fields: [] }) as { fields: { name: string }[] }).fields.map(
 				(f) => f.name,
 			),
-		).toEqual(['createdAt'])
+		).toStrictEqual(['createdAt'])
 		expect(kvSet({ name: 's' })).toMatchObject({ type: 'number' })
 		expect(kvSet({ name: 's', expose: 'members' })).toMatchObject({ type: 'text', hasMany: true })
 		expect(kvSetHas({ name: 'h', set: 's' })).toMatchObject({ type: 'checkbox' })
@@ -206,7 +206,7 @@ describe('plugin configuration', () => {
 		])
 		const res = config.collections!.find((c) => c.slug === 'res')!
 		expect(res).toMatchObject({ lockDocuments: false, versions: false })
-		expect(res.fields.map((f) => (f as { name?: string }).name)).toEqual([
+		expect(res.fields.map((f) => (f as { name?: string }).name)).toStrictEqual([
 			'id',
 			'post',
 			'expiresAt',
@@ -315,10 +315,10 @@ describe('plugin configuration', () => {
 			db,
 		} as Config)
 		expect(config.db).toBe(db)
-		expect(config.collections![0]!.fields.map((f) => (f as { name?: string }).name)).toEqual([
+		expect(config.collections![0]!.fields.map((f) => (f as { name?: string }).name)).toStrictEqual([
 			'c',
 			'cSnapshot',
 		])
-		expect(config.endpoints ?? []).toEqual([])
+		expect(config.endpoints ?? []).toStrictEqual([])
 	})
 })

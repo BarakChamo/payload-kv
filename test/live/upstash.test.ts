@@ -24,7 +24,7 @@ describe.skipIf(!url || !token)('upstash driver (live)', () => {
 					['get', `${p}:a`],
 					['incrby', `${p}:n`, 4],
 				]),
-			).resolves.toEqual(['OK', 'x', 4])
+			).resolves.toStrictEqual(['OK', 'x', 4])
 			// Scripts: first EVAL, then EVALSHA (same results)
 			for (let i = 0; i < 2; i++) {
 				await d.exec([
@@ -37,14 +37,14 @@ describe.skipIf(!url || !token)('upstash driver (live)', () => {
 					['zscore', `${p}:idx`, 'doc'],
 					['smembers', `${p}:dirty`],
 				]),
-			).resolves.toEqual(['10', 10, ['doc']])
+			).resolves.toStrictEqual(['10', 10, ['doc']])
 			await expect(
 				d.exec([['script', 'set_member', [`${p}:s`, `${p}:si`, ''], ['doc', 'u1', 'toggle']]]),
-			).resolves.toEqual([[1, 1]])
+			).resolves.toStrictEqual([[1, 1]])
 			await d.exec([['rpush', `${p}:l`, JSON.stringify({ id: 'a' }), JSON.stringify({ id: 'b' })]])
 			await expect(
 				d.exec([['script', 'list_remove', [`${p}:l`, ''], ['doc', 'a']]]),
-			).resolves.toEqual([1]) // Cjson in Lua
+			).resolves.toStrictEqual([1]) // Cjson in Lua
 			// Atomic MULTI with a script
 			await expect(
 				d.exec(
@@ -54,7 +54,7 @@ describe.skipIf(!url || !token)('upstash driver (live)', () => {
 					],
 					{ atomic: true },
 				),
-			).resolves.toEqual(['1.5', '1.5'])
+			).resolves.toStrictEqual(['1.5', '1.5'])
 			// New set commands
 			await d.exec([
 				['sadd', `${p}:x`, '1', '2'],
@@ -64,8 +64,8 @@ describe.skipIf(!url || !token)('upstash driver (live)', () => {
 				['sinter', `${p}:x`, `${p}:y`],
 				['sunion', `${p}:x`, `${p}:y`],
 			])) as string[][]
-			expect(inter).toEqual(['2'])
-			expect([...union!].sort()).toEqual(['1', '2', '3'])
+			expect(inter).toStrictEqual(['2'])
+			expect([...union!].sort()).toStrictEqual(['1', '2', '3'])
 			expect((await d.keys(`${p}:`)).length).toBeGreaterThanOrEqual(10)
 			expect(seen.some((s) => s)).toBe(true) // Sync token round-trips
 		} finally {

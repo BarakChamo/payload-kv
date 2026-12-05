@@ -138,11 +138,11 @@ describe('write-behind sync', () => {
 describe("Payload's built-in KV (builtinKV: true)", () => {
 	test('payload.kv is stored in the KV driver instead of a database collection', async () => {
 		await t.payload.kv.set('greeting', { hello: 'world' })
-		await expect(t.payload.kv.get('greeting')).resolves.toEqual({ hello: 'world' })
+		await expect(t.payload.kv.get('greeting')).resolves.toStrictEqual({ hello: 'world' })
 		await expect(t.payload.kv.has('greeting')).resolves.toBe(true)
 		await expect(t.payload.kv.keys()).resolves.toContain('greeting')
 		const [stored] = await t.driver.exec([['get', `${t.prefix}:v1:kv:greeting`]])
-		expect(JSON.parse(stored as string)).toEqual({ hello: 'world' })
+		expect(JSON.parse(stored as string)).toStrictEqual({ hello: 'world' })
 		await t.payload.kv.delete('greeting')
 		await expect(t.payload.kv.get('greeting')).resolves.toBeNull()
 		expect(t.payload.collections).not.toHaveProperty('payload-kv')

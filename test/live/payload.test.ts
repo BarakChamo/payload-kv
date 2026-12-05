@@ -83,7 +83,7 @@ describe.skipIf(!configured)(`payload-kv on hosted ${kv}`, () => {
 
 			const found = await t.payload.findByID({ collection: 'posts', id: post.id, ...O })
 			expect(found).toMatchObject({ banner: 'Hello', likes: 1, score: 7, stock: 100, views: 4 })
-			expect((found.comments as { body: string }[]).map((c) => c.body)).toEqual(['second'])
+			expect((found.comments as { body: string }[]).map((c) => c.body)).toStrictEqual(['second'])
 
 			// Indexed query + sort through the hosted store
 			const other = await t.payload.create({
@@ -99,7 +99,7 @@ describe.skipIf(!configured)(`payload-kv on hosted ${kv}`, () => {
 				where: { views: { greater_than: 0 } },
 				...O,
 			})
-			expect(top.docs.map((d) => d.title)).toEqual(['Live 2', 'Live'])
+			expect(top.docs.map((d) => d.title)).toStrictEqual(['Live 2', 'Live'])
 		}),
 	)
 
@@ -128,13 +128,15 @@ describe.skipIf(!configured)(`payload-kv on hosted ${kv}`, () => {
 				where: { status: { equals: 'held' } },
 				...O,
 			})
-			expect(held.docs.map((d) => (d as unknown as { code: string }).code)).toEqual(['LIVE-A'])
+			expect(held.docs.map((d) => (d as unknown as { code: string }).code)).toStrictEqual([
+				'LIVE-A',
+			])
 			const big = await t.payload.find({
 				collection: 'reservations',
 				where: { seats: { greater_than: 3 } },
 				...O,
 			})
-			expect(big.docs.map((d) => (d as unknown as { code: string }).code)).toEqual(['LIVE-B'])
+			expect(big.docs.map((d) => (d as unknown as { code: string }).code)).toStrictEqual(['LIVE-B'])
 			expect((await t.payload.count({ collection: 'reservations', ...O })).totalDocs).toBe(2)
 
 			const updated = await t.payload.update({
@@ -160,7 +162,7 @@ describe.skipIf(!configured)(`payload-kv on hosted ${kv}`, () => {
 				id: post.id,
 				...O,
 			})
-			expect((withJoin.reservations as { code: string }[]).map((r) => r.code)).toEqual([
+			expect((withJoin.reservations as { code: string }[]).map((r) => r.code)).toStrictEqual([
 				'LIVE-B',
 				'LIVE-A',
 			])
@@ -202,9 +204,9 @@ describe.skipIf(!configured)(`payload-kv on hosted ${kv}`, () => {
 			})
 			t.resetStats()
 			await t.payload.update({ collection: 'posts', data: { title: 'Renamed' }, id: post.id, ...O })
-			expect(t.stats.commands.filter((c) => ['del', 'set', 'zadd', 'zrem'].includes(c[0]))).toEqual(
-				[],
-			)
+			expect(
+				t.stats.commands.filter((c) => ['del', 'set', 'zadd', 'zrem'].includes(c[0])),
+			).toStrictEqual([])
 			const found = (await t.payload.findByID({
 				collection: 'posts',
 				id: post.id,

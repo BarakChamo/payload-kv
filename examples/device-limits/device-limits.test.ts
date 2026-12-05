@@ -129,7 +129,7 @@ describe('example: last login + device limits', () => {
 			sort: '-lastLoginAt',
 			where: { lastLoginAt: { greater_than: new Date(clock - 20 * MINUTE).toISOString() } },
 		})
-		expect(recent.docs.map((u) => u.email).slice(0, 2)).toEqual([a.email, b.email])
+		expect(recent.docs.map((u) => u.email).slice(0, 2)).toStrictEqual([a.email, b.email])
 
 		// Clients cannot write it themselves
 		const token = await signIn(a.email, 'device-a1')
@@ -162,7 +162,7 @@ describe('example: last login + device limits', () => {
 			id: u.id,
 			overrideAccess: true,
 		})) as unknown as KVUser
-		expect(user.devices.map((d) => d.deviceId).sort()).toEqual([
+		expect(user.devices.map((d) => d.deviceId).sort()).toStrictEqual([
 			'laptop-0001',
 			'phone-0001',
 			'tv-000001',
@@ -208,7 +208,7 @@ describe('example: last login + device limits', () => {
 		expect(list.status).toBe(200)
 		expect(
 			list.body.devices.map((d: { current: boolean; deviceId: string }) => [d.deviceId, d.current]),
-		).toEqual([
+		).toStrictEqual([
 			['tablet-0003', true],
 			['phone-0003', false],
 		])
@@ -243,7 +243,7 @@ describe('example: last login + device limits', () => {
 			device: 'phone-0005',
 			token: phone,
 		})
-		expect(kick).toEqual({ body: { removed: true }, status: 200 })
+		expect(kick).toStrictEqual({ body: { removed: true }, status: 200 })
 		expect((await api('POST', '/play', { device: 'laptop-0005', token: laptop })).status).toBe(401)
 		await signIn(u.email, 'tablet-0005')
 
@@ -267,6 +267,8 @@ describe('example: last login + device limits', () => {
 		const bobToken = await signIn(bob.email, 'bob-phone1')
 		const seen = await api('GET', '/device-sessions', { device: 'bob-phone1', token: bobToken })
 		expect(seen.status).toBe(200)
-		expect(seen.body.docs.map((d: { deviceId: string }) => d.deviceId)).toEqual(['bob-phone1'])
+		expect(seen.body.docs.map((d: { deviceId: string }) => d.deviceId)).toStrictEqual([
+			'bob-phone1',
+		])
 	})
 })

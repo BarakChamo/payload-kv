@@ -74,7 +74,7 @@ describe('reading KV fields on database documents', () => {
 		})
 		expect(res.docs).toHaveLength(30)
 		expect(t.stats.trips).toBe(1)
-		expect(t.stats.byOp).toEqual({ mget: 1, zmscore: 1 })
+		expect(t.stats.byOp).toStrictEqual({ mget: 1, zmscore: 1 })
 		expect(mgetKeys()).toBe(90) // Views, score, banner × 30
 		expect(res.docs.filter((d) => (d as unknown as { likes: number }).likes === 1)).toHaveLength(15)
 	})
@@ -254,9 +254,9 @@ describe('queries on KV fields', () => {
 		for (let i = 0; i < queries.length; i++) {
 			const got = await titles(queries[i]!)
 			if (queries[i]!.sort) {
-				expect(got).toEqual(expected[i])
+				expect(got).toStrictEqual(expected[i])
 			} else {
-				expect([...got].sort()).toEqual([...expected[i]!].sort())
+				expect([...got].sort()).toStrictEqual([...expected[i]!].sort())
 			}
 		}
 		const { totalDocs } = await t.payload.count({
@@ -300,7 +300,7 @@ describe('queries on KV fields', () => {
 				...O,
 			})
 		})()
-		expect(result.docs.map((d) => d.id)).toEqual(general.docs.map((d) => d.id))
+		expect(result.docs.map((d) => d.id)).toStrictEqual(general.docs.map((d) => d.id))
 		expect(result.totalDocs).toBe(general.totalDocs)
 		const page2 = await t.payload.find({
 			collection: 'posts',
@@ -317,7 +317,7 @@ describe('queries on KV fields', () => {
 			where: { title: { exists: true } },
 			...O,
 		})
-		expect(page2.docs.map((d) => d.id)).toEqual(page2General.docs.map((d) => d.id))
+		expect(page2.docs.map((d) => d.id)).toStrictEqual(page2General.docs.map((d) => d.id))
 	})
 
 	test('leaderboard falls back correctly on ties and beyond the stored region', async () => {
@@ -333,7 +333,7 @@ describe('queries on KV fields', () => {
 					where: { title: { exists: true } },
 					...O,
 				})
-				expect(fast.docs.map((d) => d.id)).toEqual(general.docs.map((d) => d.id))
+				expect(fast.docs.map((d) => d.id)).toStrictEqual(general.docs.map((d) => d.id))
 				expect(fast.totalDocs).toBe(general.totalDocs)
 			}
 		}
@@ -372,7 +372,7 @@ describe('KV collections', () => {
 		expect(res.docs).toHaveLength(5)
 		expect(res.totalDocs).toBeGreaterThanOrEqual(80)
 		expect(mgetKeys()).toBe(5)
-		expect(res.docs.map((d) => (d as unknown as { seats: number }).seats)).toEqual(
+		expect(res.docs.map((d) => (d as unknown as { seats: number }).seats)).toStrictEqual(
 			res.docs.map((d) => (d as unknown as { seats: number }).seats).sort((a, b) => a - b),
 		)
 	})
@@ -466,7 +466,7 @@ describe('KV collections', () => {
 		const writes = t.stats.commands
 			.filter((c) => c[0] !== 'mget')
 			.map((c) => `${c[0]} ${String(c[1]).split(':v1:')[1]}`)
-		expect(writes).toEqual([`set c:reservations:d:${ids[0]}`, 'zadd c:reservations:z:seats'])
+		expect(writes).toStrictEqual([`set c:reservations:d:${ids[0]}`, 'zadd c:reservations:z:seats'])
 	})
 
 	test('kvJoin with index-answerable access intersects in Redis (no document loads)', async () => {
@@ -523,7 +523,7 @@ describe('KV collections', () => {
 				where: { status: { equals: 'held' } },
 				...O,
 			}),
-		).resolves.toEqual(before)
+		).resolves.toStrictEqual(before)
 	})
 })
 
@@ -591,7 +591,7 @@ describe('document updates', () => {
 			})
 			t.resetStats()
 			await t.payload.update({ collection: 'posts', data: { title: 'renamed' }, id: post.id, ...O })
-			expect(writes()).toEqual([])
+			expect(writes()).toStrictEqual([])
 			await expect(
 				getKV(t.payload).ttl({ collection: 'posts', field: 'banner', id: post.id, ...O }),
 			).resolves.toBeLessThanOrEqual(before!)
@@ -607,7 +607,7 @@ describe('document updates', () => {
 				body: { ...doc, title: 'form save' },
 			})
 			expect(res.status).toBe(200)
-			expect(writes()).toEqual([])
+			expect(writes()).toStrictEqual([])
 
 			// A changed value is still written, with its index entry
 			t.resetStats()
@@ -617,7 +617,7 @@ describe('document updates', () => {
 				id: post.id,
 				...O,
 			})
-			expect(writes().map((c) => c[0])).toEqual(['set', 'zadd'])
+			expect(writes().map((c) => c[0])).toStrictEqual(['set', 'zadd'])
 		} finally {
 			vi.useRealTimers()
 		}
@@ -673,7 +673,7 @@ describe('access-checked atomic operations', () => {
 			Object.keys(calls)
 				.filter((k) => k.endsWith(':posts'))
 				.sort(),
-		).toEqual(['count:posts'])
+		).toStrictEqual(['count:posts'])
 		expect(calls['count:posts']).toHaveLength(2)
 	})
 
@@ -691,7 +691,7 @@ describe('access-checked atomic operations', () => {
 		)
 		expect(result.data.a).toBe(1)
 		expect(result.data.b).toBeNull()
-		expect(result.errors?.map((e: { path: string[] }) => e.path[0])).toEqual(['b'])
+		expect(result.errors?.map((e: { path: string[] }) => e.path[0])).toStrictEqual(['b'])
 	})
 
 	test('a missing document is a 404 before a custom writeAccess runs', async () => {

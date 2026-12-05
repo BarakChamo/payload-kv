@@ -74,7 +74,11 @@ describe('Local API', () => {
 		})
 		// Max: 50 → oldest trimmed; readLimit: 3 → document shows the newest 3
 		const found = await t.payload.findByID({ collection: 'posts', id: post.id, ...O })
-		expect((found.comments as { body: string }[]).map((c) => c.body)).toEqual(['c54', 'c53', 'c52'])
+		expect((found.comments as { body: string }[]).map((c) => c.body)).toStrictEqual([
+			'c54',
+			'c53',
+			'c52',
+		])
 		const page = await kv.list({
 			collection: 'posts',
 			field: 'comments',
@@ -113,7 +117,7 @@ describe('Local API', () => {
 		await expect(kv.add({ ...base, member: 'x' })).resolves.toBe(true)
 		await expect(kv.add({ ...base, member: 'x' })).resolves.toBe(false)
 		await expect(kv.toggle({ ...base, member: String(t.users.alice.id) })).resolves.toBe(true)
-		await expect(kv.members(base)).resolves.toEqual([String(t.users.alice.id), 'x'].sort())
+		await expect(kv.members(base)).resolves.toStrictEqual([String(t.users.alice.id), 'x'].sort())
 		await expect(kv.has({ ...base, member: 'x' })).resolves.toBe(true)
 		const asAlice = await (await t.api('GET', `/posts/${post.id}`, { as: 'alice' })).json()
 		expect(asAlice).toMatchObject({ likedByMe: true, likes: 2 })
@@ -193,7 +197,7 @@ describe('REST', () => {
 			body: { by: 2 },
 		})
 		expect(res.status).toBe(200)
-		await expect(res.json()).resolves.toEqual({ value: 2 })
+		await expect(res.json()).resolves.toStrictEqual({ value: 2 })
 
 		res = await t.api('POST', `/posts/${post.id}/kv/views/incr`, { as: 'alice', body: { by: 2 } })
 		expect(res.status).toBe(403)
@@ -201,7 +205,7 @@ describe('REST', () => {
 		expect([401, 403]).toContain(res.status)
 
 		res = await t.api('GET', `/posts/${post.id}/kv/views`, { as: 'alice' })
-		await expect(res.json()).resolves.toEqual({ value: 2 })
+		await expect(res.json()).resolves.toStrictEqual({ value: 2 })
 
 		res = await t.api('POST', `/posts/${post.id}/kv/comments/push`, {
 			as: 'alice',
@@ -213,7 +217,7 @@ describe('REST', () => {
 		await expect(res.json()).resolves.toMatchObject({ hasMore: false, total: 1 })
 
 		res = await t.api('POST', `/posts/${post.id}/kv/likes/toggle`, { as: 'alice' })
-		await expect(res.json()).resolves.toEqual({ value: true })
+		await expect(res.json()).resolves.toStrictEqual({ value: true })
 		res = await t.api('GET', `/posts/${post.id}/kv/likes?member=${t.users.alice.id}`, {
 			as: 'alice',
 		})

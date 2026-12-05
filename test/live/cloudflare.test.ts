@@ -37,20 +37,20 @@ describe.skipIf(!accountId || !apiToken || !namespaceId)(
 							['sadd', `${p}:s`, 'u1', 'u2'],
 							['zadd', `${p}:z`, 3, 'm'],
 						]),
-					).resolves.toEqual(['OK', 4, 2, 1])
+					).resolves.toStrictEqual(['OK', 4, 2, 1])
 					await expect(
 						d.exec([
 							['get', `${p}:a`],
 							['scard', `${p}:s`],
 							['zscore', `${p}:z`, 'm'],
 						]),
-					).resolves.toEqual(['x', 2, 3])
+					).resolves.toStrictEqual(['x', 2, 3])
 					await expect(
 						d.exec([['script', 'incr', [`${p}:c`, `${p}:idx`, ''], ['doc', 7, 0, 0, 5]]]),
-					).resolves.toEqual(['5'])
+					).resolves.toStrictEqual(['5'])
 					await expect(
 						d.exec([['script', 'set_member', [`${p}:s`, '', ''], ['doc', 'u1', 'toggle']]]),
-					).resolves.toEqual([[1, 0]])
+					).resolves.toStrictEqual([[1, 0]])
 					await d.exec([['set', `${p}:ttl`, 'v', { ex: 3600 }]])
 					const [pttl] = (await d.exec([['pttl', `${p}:ttl`]])) as [number]
 					expect(pttl).toBeGreaterThan(3_500_000)
@@ -94,7 +94,7 @@ describe.skipIf(!accountId || !apiToken || !namespaceId)(
 						}
 						await new Promise((r) => setTimeout(r, 1500))
 					}
-					expect(values).toEqual([...keys.map((_, i) => `v${i}`), null])
+					expect(values).toStrictEqual([...keys.map((_, i) => `v${i}`), null])
 				} finally {
 					await ns.deleteMany(keys)
 				}
@@ -129,8 +129,8 @@ describe.skipIf(!accountId || !apiToken || !namespaceId)(
 							['set', k('t'), 'v', { ex: 120 }],
 							['get', k('none')],
 						]),
-					).resolves.toEqual([2, 1, 3, 'OK', null])
-					expect(requests).toEqual(['POST /bulk/get', 'PUT /bulk'])
+					).resolves.toStrictEqual([2, 1, 3, 'OK', null])
+					expect(requests).toStrictEqual(['POST /bulk/get', 'PUT /bulk'])
 					// Read-your-writes serves these locally; the result proves the bulk write's values round-trip
 					await expect(
 						driver.exec([
@@ -139,10 +139,10 @@ describe.skipIf(!accountId || !apiToken || !namespaceId)(
 							['get', k('n')],
 							['get', k('t')],
 						]),
-					).resolves.toEqual([['a', 'b'], 2, '3', 'v'])
+					).resolves.toStrictEqual([['a', 'b'], 2, '3', 'v'])
 					requests.length = 0
 					await driver.exec([['del', k('s'), k('z'), k('n'), k('t')]])
-					expect(requests).toEqual(['POST /bulk/delete'])
+					expect(requests).toStrictEqual(['POST /bulk/delete'])
 				} finally {
 					await driver.exec([['del', k('s'), k('z'), k('n'), k('t')]]).catch(() => {})
 				}

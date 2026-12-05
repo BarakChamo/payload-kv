@@ -44,20 +44,20 @@ describe('guarded writes (engine)', () => {
 					],
 				],
 			]),
-		).resolves.toEqual([[]])
+		).resolves.toStrictEqual([[]])
 		// Stale expectation: nothing is written
 		await expect(
 			d.exec([
 				['guarded', [{ key: 'doc:1', type: 'equals', value: 'v0' }], [['set', 'doc:1', 'v2']]],
 			]),
-		).resolves.toEqual([[0]])
-		await expect(d.exec([['get', 'doc:1']])).resolves.toEqual(['v1'])
+		).resolves.toStrictEqual([[0]])
+		await expect(d.exec([['get', 'doc:1']])).resolves.toStrictEqual(['v1'])
 		// Current value: passes
 		await expect(
 			d.exec([
 				['guarded', [{ key: 'doc:1', type: 'equals', value: 'v1' }], [['set', 'doc:1', 'v2']]],
 			]),
-		).resolves.toEqual([[]])
+		).resolves.toStrictEqual([[]])
 	})
 
 	test('unique guards ignore the document itself and members whose document is gone', async () => {
@@ -72,19 +72,19 @@ describe('guarded writes (engine)', () => {
 			key: 'e:code:A',
 			type: 'unique' as const,
 		})
-		await expect(d.exec([['guarded', [unique('1')], []]])).resolves.toEqual([[]]) // Itself + a stale entry
-		await expect(d.exec([['guarded', [unique('2')], []]])).resolves.toEqual([[0]]) // Taken by doc 1
+		await expect(d.exec([['guarded', [unique('1')], []]])).resolves.toStrictEqual([[]]) // Itself + a stale entry
+		await expect(d.exec([['guarded', [unique('2')], []]])).resolves.toStrictEqual([[0]]) // Taken by doc 1
 		await d.exec([['zadd', 'z:seq', 7, '1']])
 		await expect(
 			d.exec([
 				['guarded', [{ docPrefix: 'doc:', id: '2', key: 'z:seq', score: 7, type: 'unique' }], []],
 			]),
-		).resolves.toEqual([[0]])
+		).resolves.toStrictEqual([[0]])
 		await expect(
 			d.exec([
 				['guarded', [{ docPrefix: 'doc:', id: '2', key: 'z:seq', score: 8, type: 'unique' }], []],
 			]),
-		).resolves.toEqual([[]])
+		).resolves.toStrictEqual([[]])
 	})
 })
 
@@ -145,7 +145,7 @@ describe('upstash driver', () => {
 			token: 't',
 			url: 'http://upstash.test',
 		})
-		await expect(d.exec([['get', 'k']])).resolves.toEqual(['v'])
+		await expect(d.exec([['get', 'k']])).resolves.toStrictEqual(['v'])
 		expect(calls).toBe(3)
 	})
 
@@ -203,14 +203,14 @@ describe('upstash driver', () => {
 					[['zadd', 'z', 0.30000000000000004, '1']],
 				],
 			]),
-		).resolves.toEqual([[]])
+		).resolves.toStrictEqual([[]])
 		const [[op, , numKeys, guards, commands]] = body as [[string, string, number, string, string]]
 		expect(op).toBe('EVAL')
 		expect(numKeys).toBe(0)
-		expect(JSON.parse(guards)).toEqual([
+		expect(JSON.parse(guards)).toStrictEqual([
 			{ docPrefix: 'd:', id: '1', key: 'z', score: '0.1', type: 'unique' },
 		])
-		expect(JSON.parse(commands)).toEqual([['ZADD', 'z', '0.30000000000000004', '1']])
+		expect(JSON.parse(commands)).toStrictEqual([['ZADD', 'z', '0.30000000000000004', '1']])
 	})
 })
 

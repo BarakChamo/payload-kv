@@ -48,47 +48,61 @@ const titles = async (args: Record<string, unknown>) => {
 
 describe('where on KV fields', () => {
 	test('range operators, including documents without KV data (counter default 0)', async () => {
-		expect((await titles({ where: { views: { greater_than: 5 } } })).sort()).toEqual(['a', 'd'])
-		expect((await titles({ where: { views: { greater_than_equal: 5 } } })).sort()).toEqual([
+		expect((await titles({ where: { views: { greater_than: 5 } } })).sort()).toStrictEqual([
+			'a',
+			'd',
+		])
+		expect((await titles({ where: { views: { greater_than_equal: 5 } } })).sort()).toStrictEqual([
 			'a',
 			'b',
 			'd',
 			'e',
 		])
-		expect((await titles({ where: { views: { less_than: 5 } } })).sort()).toEqual(['c'])
-		expect((await titles({ where: { views: { less_than_equal: 5 } } })).sort()).toEqual([
+		expect((await titles({ where: { views: { less_than: 5 } } })).sort()).toStrictEqual(['c'])
+		expect((await titles({ where: { views: { less_than_equal: 5 } } })).sort()).toStrictEqual([
 			'b',
 			'c',
 			'e',
 		])
-		expect((await titles({ where: { views: { equals: 0 } } })).sort()).toEqual(['c'])
-		expect((await titles({ where: { views: { not_equals: 5 } } })).sort()).toEqual(['a', 'c', 'd'])
-		expect((await titles({ where: { views: { in: [5, 20] } } })).sort()).toEqual(['b', 'd', 'e'])
-		expect((await titles({ where: { views: { in: [0, 10] } } })).sort()).toEqual(['a', 'c'])
-		expect((await titles({ where: { views: { not_in: [5, 0] } } })).sort()).toEqual(['a', 'd'])
+		expect((await titles({ where: { views: { equals: 0 } } })).sort()).toStrictEqual(['c'])
+		expect((await titles({ where: { views: { not_equals: 5 } } })).sort()).toStrictEqual([
+			'a',
+			'c',
+			'd',
+		])
+		expect((await titles({ where: { views: { in: [5, 20] } } })).sort()).toStrictEqual([
+			'b',
+			'd',
+			'e',
+		])
+		expect((await titles({ where: { views: { in: [0, 10] } } })).sort()).toStrictEqual(['a', 'c'])
+		expect((await titles({ where: { views: { not_in: [5, 0] } } })).sort()).toStrictEqual([
+			'a',
+			'd',
+		])
 	})
 
 	test('values without a default: missing values never match comparisons', async () => {
-		expect((await titles({ where: { score: { greater_than: 0 } } })).sort()).toEqual([
+		expect((await titles({ where: { score: { greater_than: 0 } } })).sort()).toStrictEqual([
 			'a',
 			'c',
 			'e',
 		])
-		expect((await titles({ where: { score: { exists: false } } })).sort()).toEqual(['b'])
-		expect((await titles({ where: { score: { exists: true } } })).sort()).toEqual([
+		expect((await titles({ where: { score: { exists: false } } })).sort()).toStrictEqual(['b'])
+		expect((await titles({ where: { score: { exists: true } } })).sort()).toStrictEqual([
 			'a',
 			'c',
 			'd',
 			'e',
 		])
-		expect((await titles({ where: { score: { less_than: 0 } } })).sort()).toEqual(['d'])
+		expect((await titles({ where: { score: { less_than: 0 } } })).sort()).toStrictEqual(['d'])
 	})
 
 	test('REST query strings are coerced', async () => {
 		const res = await t.api('GET', '/posts?where[views][greater_than]=5&limit=100', { as: 'admin' })
 		const body = await res.json()
 		expect(res.status).toBe(200)
-		expect(body.docs.map((d: { title: string }) => d.title).sort()).toEqual(['a', 'd'])
+		expect(body.docs.map((d: { title: string }) => d.title).sort()).toStrictEqual(['a', 'd'])
 	})
 
 	test('combined with SQL conditions, and/or, and access control', async () => {
@@ -96,24 +110,24 @@ describe('where on KV fields', () => {
 			(
 				await titles({ where: { category: { equals: 'news' }, views: { greater_than: 5 } } })
 			).sort(),
-		).toEqual(['a'])
+		).toStrictEqual(['a'])
 		expect(
 			(
 				await titles({
 					where: { or: [{ views: { greater_than: 15 } }, { category: { equals: 'life' } }] },
 				})
 			).sort(),
-		).toEqual(['d', 'e'])
+		).toStrictEqual(['d', 'e'])
 		expect(
 			(
 				await titles({
 					where: { and: [{ views: { greater_than: 1 } }, { likes: { greater_than_equal: 1 } }] },
 				})
 			).sort(),
-		).toEqual(['a', 'e'])
+		).toStrictEqual(['a', 'e'])
 		// Viewers can't read unpublished d
 		const res = await t.api('GET', '/posts?where[views][greater_than]=5', { as: 'alice' })
-		expect((await res.json()).docs.map((d: { title: string }) => d.title)).toEqual(['a'])
+		expect((await res.json()).docs.map((d: { title: string }) => d.title)).toStrictEqual(['a'])
 	})
 
 	test('count respects KV conditions', async () => {
@@ -138,8 +152,14 @@ describe('sort by KV fields', () => {
 	test('desc / asc with pagination', async () => {
 		await expect(
 			titles({ sort: '-views', where: { title: { in: ['a', 'b', 'c', 'd', 'e'] } } }),
-		).resolves.toEqual(['d', 'a', 'b', 'e', 'c'])
-		await expect(titles({ sort: ['views', 'title'] })).resolves.toEqual(['c', 'b', 'e', 'a', 'd'])
+		).resolves.toStrictEqual(['d', 'a', 'b', 'e', 'c'])
+		await expect(titles({ sort: ['views', 'title'] })).resolves.toStrictEqual([
+			'c',
+			'b',
+			'e',
+			'a',
+			'd',
+		])
 		const page2 = await t.payload.find({
 			collection: 'posts',
 			limit: 2,
@@ -147,7 +167,7 @@ describe('sort by KV fields', () => {
 			sort: '-views',
 			...O,
 		})
-		expect(page2.docs.map((d) => d.title)).toEqual(['b', 'e'])
+		expect(page2.docs.map((d) => d.title)).toStrictEqual(['b', 'e'])
 		expect(page2).toMatchObject({
 			hasNextPage: true,
 			hasPrevPage: true,
@@ -162,21 +182,21 @@ describe('sort by KV fields', () => {
 	test('tie-break by the following sort keys', async () => {
 		await expect(
 			titles({ sort: ['-views', '-title'], where: { views: { equals: 5 } } }),
-		).resolves.toEqual(['e', 'b'])
+		).resolves.toStrictEqual(['e', 'b'])
 		await expect(
 			titles({ sort: ['-views', 'title'], where: { views: { equals: 5 } } }),
-		).resolves.toEqual(['b', 'e'])
+		).resolves.toStrictEqual(['b', 'e'])
 	})
 
 	test('sort by likes (set count) and by values without default (nulls last)', async () => {
-		expect((await titles({ sort: '-likes' })).slice(0, 2)).toEqual(['a', 'e'])
-		await expect(titles({ sort: 'score' })).resolves.toEqual(['d', 'a', 'e', 'c', 'b'])
+		expect((await titles({ sort: '-likes' })).slice(0, 2)).toStrictEqual(['a', 'e'])
+		await expect(titles({ sort: 'score' })).resolves.toStrictEqual(['d', 'a', 'e', 'c', 'b'])
 	})
 
 	test('sort with filters and access control over REST', async () => {
 		const res = await t.api('GET', '/posts?sort=-views&limit=2', { as: 'alice' })
 		const body = await res.json()
-		expect(body.docs.map((d: { title: string }) => d.title)).toEqual(['a', 'b'])
+		expect(body.docs.map((d: { title: string }) => d.title)).toStrictEqual(['a', 'b'])
 		expect(body.totalDocs).toBe(4)
 	})
 
@@ -195,9 +215,9 @@ describe('sort by KV fields', () => {
 
 	test('reindex rebuilds an index from KV values', async () => {
 		await t.driver.exec([['del', `${t.prefix}:v1:i:posts:views`]])
-		await expect(titles({ where: { views: { greater_than: 15 } } })).resolves.toEqual([])
+		await expect(titles({ where: { views: { greater_than: 15 } } })).resolves.toStrictEqual([])
 		const { indexed } = await getKV(t.payload).reindex({ collection: 'posts', field: 'views' })
 		expect(indexed).toBe(5) // C now has a stored 0
-		await expect(titles({ where: { views: { greater_than: 15 } } })).resolves.toEqual(['d'])
+		await expect(titles({ where: { views: { greater_than: 15 } } })).resolves.toStrictEqual(['d'])
 	})
 })
