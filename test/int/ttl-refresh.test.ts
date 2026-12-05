@@ -40,7 +40,7 @@ test('refreshTTLOnUpdate restarts the TTL on payload.update (which passes the wh
 		id: doc.id,
 		...O,
 	})
-	expect(Date.parse(updated.expiresAt as string) - Date.now()).toBeGreaterThan(890_000)
+	expect(Date.parse(updated.expiresAt!) - Date.now()).toBeGreaterThan(890_000)
 
 	vi.setSystemTime(Date.now() + 600_000) // 20 minutes after creation, 10 after the update
 	const found = await t.payload.findByID({ collection: 'reservations', id: doc.id, ...O })

@@ -121,7 +121,7 @@ describe.skipIf(!configured)(`payload-kv on hosted ${kv}`, () => {
 				data: { code: 'LIVE-B', post: post.id, seats: 5, status: 'confirmed' } as never,
 				...O,
 			})
-			expect(Date.parse(a.expiresAt as string)).toBeGreaterThan(Date.now())
+			expect(Date.parse(a.expiresAt!)).toBeGreaterThan(Date.now())
 
 			const held = await t.payload.find({
 				collection: 'reservations',

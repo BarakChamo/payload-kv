@@ -56,7 +56,7 @@ describe('KV collections', () => {
 			status: 'held',
 			tags: ['vip', 'early'],
 		})
-		expect(Date.parse(created.expiresAt as string) - Date.now()).toBeGreaterThan(890_000)
+		expect(Date.parse(created.expiresAt!) - Date.now()).toBeGreaterThan(890_000)
 
 		const found = await t.payload.findByID({ collection: 'reservations', id: created.id, ...O })
 		expect(found).toMatchObject({ code: 'CRUD-1', seats: 2 })

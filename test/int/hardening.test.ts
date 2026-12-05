@@ -259,7 +259,7 @@ describe('KV collections under concurrent writes', () => {
 		])
 		expect(sameID.filter((r) => r.status === 'fulfilled')).toHaveLength(1)
 		// The failure is a validation error on the right field, like a database unique constraint
-		const failed = sameCode.find((r) => r.status === 'rejected') as PromiseRejectedResult
+		const failed = sameCode.find((r) => r.status === 'rejected')!
 		expect(JSON.stringify((failed.reason as { data?: unknown }).data)).toContain('code')
 	})
 
