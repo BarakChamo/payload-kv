@@ -2,7 +2,7 @@
 
 1. Make sure `main` is green in CI (including the **Live (hosted KV)** job).
 2. Update `version` in `package.json` and add a `## x.y.z (date)` section at the top of `CHANGELOG.md`.
-3. Run the local checks: `npm run release:check`. It runs typecheck, lint, unit tests and the build, then `npm pack --dry-run`; check that the file list contains only `dist`, `README.md`, `CHANGELOG.md`, `LICENSE` and `package.json`.
+3. Run the local checks: `npm run release:check`. It runs `npm run check` (format, lint, Markdown, knip, typecheck, unit and integration tests, build), then `npm pack --dry-run`; check that the file list contains only `dist`, `README.md`, `CHANGELOG.md`, `LICENSE` and `package.json`.
 4. Optionally run the full suites: `npm test`, `scripts/test-payload3.sh all`, and with credentials in `.env`, `npm run test:live` plus `TEST_KV=upstash|cloudflare npm run test:live`.
 5. Merge to `main`, then tag and push:
 

@@ -28,7 +28,7 @@ Payload 4 = 4.0.0-beta.12; Payload 3 = 3.94.2 (via `scripts/test-payload3.sh`).
 
 |                                           | Payload 4  | Payload 3        |
 | ----------------------------------------- | ---------- | ---------------- |
-| typecheck + lint + build                  | ✅         | ✅ (typecheck)   |
+| format + lint + knip + typecheck + build  | ✅         | ✅ (typecheck)   |
 | unit                                      | ✅ 110/110 | ✅ 95/95 (0.1.6) |
 | int · SQLite · memory                     | ✅ 121/121 | ✅ 121/121       |
 | int · Postgres · memory                   | ✅ 121/121 | ✅ 121/121       |

@@ -6,6 +6,31 @@ on:
   pull_request:
 
 jobs:
+  quality:
+    name: Format, lint, knip, types
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: npm run check:static
+
+  node22:
+    # The package supports Node 22; the rest of CI runs on 26.
+    name: Unit tests (Node 22)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: npm run test:unit
+
   test:
     name: Payload ${{ matrix.payload }} · ${{ matrix.db }} · ${{ matrix.kv }}
     runs-on: ubuntu-latest
@@ -43,8 +68,6 @@ jobs:
       - name: Payload 4
         if: matrix.payload == '4'
         run: |
-          npm run typecheck
-          npm run lint
           npm run test:unit
           npm run test:int
       - name: Payload 3
