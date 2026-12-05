@@ -28,7 +28,7 @@ const restAPI = (options: { reject?: (key: string, attempt: number) => boolean }
 	const data = new Map<string, Stored>()
 	const calls: Call[] = []
 	const attempts = new Map<string, number>()
-	const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
+	const json = (body: unknown, status = 200) => Response.json(body, { status })
 	const rejected = (key: string) => {
 		const n = (attempts.get(key) ?? 0) + 1
 		attempts.set(key, n)
@@ -253,9 +253,7 @@ describe('REST bulk calls', () => {
 				fetch: async () =>
 					++calls === 1
 						? new Response('slow down', { status: 429 })
-						: new Response(
-								JSON.stringify({ result: { values: { a: '1', b: null } }, success: true }),
-							),
+						: Response.json({ result: { values: { a: '1', b: null } }, success: true }),
 			}),
 			opts,
 		)

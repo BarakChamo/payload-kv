@@ -228,7 +228,7 @@ describe('upstash protocol', () => {
 		const fetchMock = (async (url: string, init: RequestInit) => {
 			calls.push({ body: JSON.parse(String(init.body)), url })
 			expect((init.headers as Record<string, string>).authorization).toBe('Bearer tok')
-			return new Response(JSON.stringify([{ result: 'OK' }, { result: '7' }]))
+			return Response.json([{ result: 'OK' }, { result: '7' }])
 		}) as unknown as typeof fetch
 		const d = upstashDriver({ fetch: fetchMock, token: 'tok', url: 'https://redis.example/' })
 		await d.exec([
@@ -255,8 +255,7 @@ describe('upstash protocol', () => {
 	test('surfaces Redis errors', async () => {
 		const { upstashDriver } = await import('../../src/drivers/upstash.js')
 		const d = upstashDriver({
-			fetch: (async () =>
-				new Response(JSON.stringify([{ error: 'WRONGTYPE' }]))) as unknown as typeof fetch,
+			fetch: (async () => Response.json([{ error: 'WRONGTYPE' }])) as unknown as typeof fetch,
 			token: 't',
 			url: 'https://x',
 		})

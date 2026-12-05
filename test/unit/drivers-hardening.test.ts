@@ -127,7 +127,10 @@ describe('cloudflare driver', () => {
 
 describe('upstash driver', () => {
 	const ok = (results: unknown[]) =>
-		new Response(JSON.stringify(results.map((result) => ({ result }))), { status: 200 })
+		Response.json(
+			results.map((result) => ({ result })),
+			{ status: 200 },
+		)
 
 	test('retries a failed request when the batch is safe to repeat', async () => {
 		let calls = 0

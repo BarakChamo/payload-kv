@@ -143,7 +143,7 @@ describe('upstash driver: scripts and read-your-writes', () => {
 					return { result: 'OK' }
 				}),
 			)
-			return new Response(JSON.stringify(results), {
+			return Response.json(results, {
 				headers: { 'upstash-sync-token': `t${++token}` },
 			})
 		}) as unknown as typeof fetch
