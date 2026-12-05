@@ -18,7 +18,7 @@ export function expectKind<K extends KVFieldDef['kind']>(
 
 /** @description The set member an operation targets: `args.member`, or the current user's id. */
 export const memberOf = (
-	args: { member?: null | number | string },
+	args: { member?: null | number | string | undefined },
 	req: PayloadRequest,
 ): string => {
 	if (args.member !== undefined && args.member !== null && args.member !== '') {

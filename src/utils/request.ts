@@ -12,7 +12,7 @@ export const errorResponse = (
 ): Response => Response.json({ errors: [{ message }], ...extra }, { status })
 
 /** @description Reads the raw request body as text (needed for webhook signature verification). */
-export const readRawBody = async (req: PayloadRequest): Promise<string> => {
+const readRawBody = async (req: PayloadRequest): Promise<string> => {
 	const r = req as unknown as { text?: () => Promise<string> }
 	if (typeof r.text === 'function') {
 		return r.text()

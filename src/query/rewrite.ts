@@ -90,7 +90,7 @@ export const databaseFirst = async (
 		next: NextArgs
 		operation: string
 		req: PayloadRequest
-		sort: { kv?: KVSort; rest: string[] }
+		sort: { kv?: KVSort | undefined; rest: string[] }
 	},
 ): Promise<OperationArgs> => {
 	const usePagination = a.pagination !== false && a.limit !== 0

@@ -47,7 +47,7 @@ export class KVApi {
 	}
 
 	/** @description Atomically increments a counter. Returns the new value. */
-	public async incr(args: KVOpArgs & { by?: number }): Promise<number> {
+	public async incr(args: KVOpArgs & { by?: number | undefined }): Promise<number> {
 		const by = args.by ?? 1
 		if (typeof by !== 'number' || !Number.isFinite(by)) {
 			throw new KVError('"by" must be a finite number')
@@ -138,7 +138,7 @@ export class KVApi {
 
 	/** @description Pages through a list (newest first). */
 	public async list<T = Record<string, unknown>>(
-		args: KVOpArgs & { limit?: number; offset?: number },
+		args: KVOpArgs & { limit?: number | undefined; offset?: number | undefined },
 	): Promise<KVListResult<T>> {
 		const r = await resolveTarget(this.ctx, args, 'read')
 		expectKind(r, 'list')
@@ -160,7 +160,7 @@ export class KVApi {
 	 * @description Adds a member to a set. Returns `true` if it was added. Defaults to the current
 	 * user's id.
 	 */
-	public async add(args: KVOpArgs & { member?: number | string }): Promise<boolean> {
+	public async add(args: KVOpArgs & { member?: number | string | undefined }): Promise<boolean> {
 		const { changed } = await this.setMembership(args, 'add')
 		return changed
 	}
@@ -169,7 +169,7 @@ export class KVApi {
 	 * @description Removes a member (list item id for lists). Returns `true` if something was
 	 * removed.
 	 */
-	public async remove(args: KVOpArgs & { member?: number | string }): Promise<boolean> {
+	public async remove(args: KVOpArgs & { member?: number | string | undefined }): Promise<boolean> {
 		const def = this.service.fieldDef(args.collection, args.field)
 		if (def?.kind === 'list') {
 			const r = await resolveTarget(this.ctx, args, 'remove', args.member)
@@ -196,13 +196,13 @@ export class KVApi {
 	 * @description Adds the member if absent, removes it otherwise (one atomic call). Returns
 	 * membership after the toggle.
 	 */
-	public async toggle(args: KVOpArgs & { member?: number | string }): Promise<boolean> {
+	public async toggle(args: KVOpArgs & { member?: number | string | undefined }): Promise<boolean> {
 		const { isMember } = await this.setMembership(args, 'toggle')
 		return isMember
 	}
 
 	/** @description Whether `member` (default: current user) is in the set. */
-	public async has(args: KVOpArgs & { member?: number | string }): Promise<boolean> {
+	public async has(args: KVOpArgs & { member?: number | string | undefined }): Promise<boolean> {
 		const r = await resolveTarget(this.ctx, args, 'read')
 		expectKind(r, 'set')
 		const [isMember] = (await this.service.driver.exec([
@@ -231,7 +231,7 @@ export class KVApi {
 	 * atomic script.
 	 */
 	private async setMembership(
-		args: KVOpArgs & { member?: number | string },
+		args: KVOpArgs & { member?: number | string | undefined },
 		op: 'add' | 'remove' | 'toggle',
 	): Promise<{ changed: boolean; isMember: boolean }> {
 		const r = await resolveTarget(this.ctx, args, op, args.member)

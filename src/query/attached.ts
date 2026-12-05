@@ -14,7 +14,7 @@ import { resolveConditions } from './index-lookup.js'
 import type { NextArgs, OperationArgs } from './rewrite.js'
 import { databaseFirst } from './rewrite.js'
 
-export { defaultOf, ranges, testScore } from './conditions.js'
+export { ranges, testScore } from './conditions.js'
 export type { SortState } from './database-first.js'
 export type { CountState } from './rewrite.js'
 export { applyQueryState, SORT_STATE } from './rewrite.js'
@@ -150,7 +150,7 @@ export class AttachedQuery {
 	 * @description Splits a sort into a leading KV key (if any) and the rest (kvRef keys mapped to
 	 * storage).
 	 */
-	public sortSplit(sort: unknown): { kv?: KVSort; rest: string[] } {
+	public sortSplit(sort: unknown): { kv?: KVSort | undefined; rest: string[] } {
 		const keys = parseSort(sort)
 		const rest: string[] = []
 		let kv: KVSort | undefined

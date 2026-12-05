@@ -5,7 +5,7 @@ export type KVNamespaceLike = {
 	delete: (key: string) => Promise<void>
 	get: (key: string, type: 'text') => Promise<null | string>
 	list: (options: { cursor?: string; limit?: number; prefix?: string }) => Promise<{
-		cursor?: string
+		cursor?: string | undefined
 		keys: { name: string }[]
 		list_complete: boolean
 	}>
@@ -18,7 +18,7 @@ export type KVNamespaceLike = {
 
 /** @description One write in a bulk put. */
 export type KVBulkPut = {
-	expirationTtl?: number
+	expirationTtl?: number | undefined
 	key: string
 	value: string
 }
@@ -51,7 +51,7 @@ export type RetryingKVNamespace = KVNamespaceLike & {
  * response).
  */
 export class CloudflareKVError extends Error {
-	public readonly retryAfterMs?: number
+	public readonly retryAfterMs?: number | undefined
 	public readonly status: number
 
 	public constructor(message: string, status: number, retryAfterMs?: number) {

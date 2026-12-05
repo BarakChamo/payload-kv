@@ -195,7 +195,7 @@ const update = async (
  */
 export const current = async (
 	ctx: StoreContext,
-	args: { id?: number | string; req?: Req; where?: Where },
+	args: { id?: number | string; req?: Req | undefined; where?: Where | undefined },
 ): Promise<Doc | null> => {
 	if (args.id !== undefined) {
 		const id = String(args.id)
@@ -211,7 +211,12 @@ export const current = async (
 
 export const updateOne = async (
 	ctx: StoreContext,
-	args: { data: Record<string, unknown>; id?: number | string; req?: Req; where?: Where },
+	args: {
+		data: Record<string, unknown>
+		id?: number | string
+		req?: Req | undefined
+		where?: Where | undefined
+	},
 ): Promise<Doc | null> => {
 	const previous = await current(ctx, args)
 	if (!previous) {

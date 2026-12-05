@@ -11,10 +11,10 @@ export type KVOpArgs = {
 	 * @description Defaults to the installed Payload's Local API default (v3: `true`, v4: `false`).
 	 * Endpoints pass `false`.
 	 */
-	overrideAccess?: boolean
-	req?: Partial<PayloadRequest>
+	overrideAccess?: boolean | undefined
+	req?: Partial<PayloadRequest> | undefined
 	/** @description Run as this user (Local API). */
-	user?: PayloadRequest['user']
+	user?: PayloadRequest['user'] | undefined
 }
 
 export type KVListResult<T = Record<string, unknown>> = {

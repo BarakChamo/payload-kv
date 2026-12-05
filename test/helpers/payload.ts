@@ -11,24 +11,24 @@ import type { TestDB } from './db.js'
 import { createTestDriver } from './driver.js'
 import type { TestKV } from './driver.js'
 
-export const SERVER_URL = 'http://localhost:3000'
+const SERVER_URL = 'http://localhost:3000'
 
-export const USERS = {
+const USERS = {
 	admin: { email: 'admin@example.com', password: 'password-admin', role: 'admin' },
 	alice: { email: 'alice@example.com', password: 'password-alice', role: 'viewer' },
 	bob: { email: 'bob@example.com', password: 'password-bob', role: 'viewer' },
 	editor: { email: 'editor@example.com', password: 'password-editor', role: 'editor' },
 } as const
 
-export type Role = keyof typeof USERS
+type Role = keyof typeof USERS
 
 type KVCommandLike = [string, ...unknown[]]
 
 /** @description A GraphQL error as Payload returns it. */
-export type GraphQLError = { message: string; path?: (number | string)[] }
+type GraphQLError = { message: string; path?: (number | string)[] }
 
 /** @description A GraphQL response; `T` is the shape of `data` the query selects. */
-export type GraphQLResult<T = Record<string, unknown>> = { data?: T; errors?: GraphQLError[] }
+type GraphQLResult<T = Record<string, unknown>> = { data?: T; errors?: GraphQLError[] }
 
 export type TestContext = {
 	/** @description Calls the REST / GraphQL API through Payload's real request pipeline. */
@@ -180,7 +180,11 @@ export const setupTestPayload = async ({
 		if (options.as) {
 			headers.authorization = `JWT ${tokens[options.as]}`
 		}
-		const request = new Request(`${SERVER_URL}/api${path}`, { body, headers, method })
+		const request = new Request(`${SERVER_URL}/api${path}`, {
+			...(body === undefined ? {} : { body }),
+			headers,
+			method,
+		})
 		return handleEndpoints({ config: payload.config, request })
 	}
 

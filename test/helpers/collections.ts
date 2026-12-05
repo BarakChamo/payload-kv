@@ -3,7 +3,7 @@ import type { CollectionConfig } from 'payload'
 import { kvCounter, kvJoin, kvList, kvRef, kvSet, kvSetHas, kvValue } from '../../src/index.js'
 
 const role = (req: { user?: unknown }) => String((req.user as { role?: string } | null)?.role)
-export const isRole =
+const isRole =
 	(...roles: string[]) =>
 	({ req }: { req: { user?: unknown } }) =>
 		roles.includes(role(req))

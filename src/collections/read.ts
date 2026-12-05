@@ -12,12 +12,12 @@ import { prune } from './prune.js'
 import { matchesWhere, parseSort, resolveFieldInfo, sortDocs, valuesAt } from './where.js'
 
 export type FindArgs = {
-	limit?: number
+	limit?: number | undefined
 	page?: number
 	pagination?: boolean
-	req?: Req
+	req?: Req | undefined
 	sort?: unknown
-	where?: Where
+	where?: Where | undefined
 }
 
 const countAll = async (ctx: StoreContext): Promise<number> => {
@@ -140,7 +140,7 @@ export const find = async (ctx: StoreContext, args: FindArgs): Promise<Paginated
 
 export const findOne = async (
 	ctx: StoreContext,
-	args: { req?: Req; where?: Where },
+	args: { req?: Req | undefined; where?: Where | undefined },
 ): Promise<Doc | null> => {
 	const planned = await plan(ctx, args.where)
 	if (planned.ids && directLoad(planned.ids.length, 1)) {

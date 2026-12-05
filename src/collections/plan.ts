@@ -15,7 +15,7 @@ import { resolveFieldInfo } from './where.js'
  */
 export type Plan = {
 	exact: boolean
-	ids?: string[]
+	ids?: string[] | undefined
 }
 
 /** @description The conditions of one conjunction, flattened out of nested `and`s. */

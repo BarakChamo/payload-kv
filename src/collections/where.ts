@@ -6,7 +6,6 @@ import { KVQueryError } from './errors.js'
 import { isOperator, matchOperator } from './operators.js'
 
 export type { FieldInfo } from './coerce.js'
-export { coerce } from './coerce.js'
 export { KVQueryError } from './errors.js'
 
 /**

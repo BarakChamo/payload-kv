@@ -28,7 +28,7 @@ export type KVCommand =
 	| ['sadd', string, ...string[]]
 	| ['scard', string]
 	| ['script', ScriptName, string[], (number | string)[]]
-	| ['set', string, string, SetOptions?]
+	| ['set', string, string, (SetOptions | undefined)?]
 	| ['sinter', ...string[]]
 	| ['sismember', string, string]
 	| ['smembers', string]
@@ -64,7 +64,7 @@ export type KVGuard =
 	| { key: string; type: 'equals'; value: null | string }
 	| { docPrefix: string; id: string; key: string; score?: number; type: 'unique' }
 
-export type SetOptions = {
+type SetOptions = {
 	/** @description TTL in seconds. */
 	ex?: number
 	/** @description Only set when the key does not exist. */
@@ -73,7 +73,7 @@ export type SetOptions = {
 	pxat?: number
 }
 
-export type ZRangeByScoreOptions = {
+type ZRangeByScoreOptions = {
 	count?: number
 	offset?: number
 	/**
@@ -106,8 +106,6 @@ export type KVDriver = {
 	keys: (prefix: string) => Promise<string[]>
 	readonly name: string
 }
-
-export type KVDriverFactory = () => KVDriver
 
 /**
  * @description Decodes a stored value: strings that look like JSON are parsed, everything else is

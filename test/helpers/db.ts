@@ -7,7 +7,7 @@ import type { DatabaseAdapterObj } from 'payload'
 
 export type TestDB = 'mongodb' | 'postgres' | 'sqlite'
 
-export const testDB = (): TestDB => {
+const testDB = (): TestDB => {
 	const value = (process.env.TEST_DB ?? 'sqlite').toLowerCase()
 	if (value === 'mongodb' || value === 'mongo') {
 		return 'mongodb'

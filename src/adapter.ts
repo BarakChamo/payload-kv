@@ -139,7 +139,7 @@ const hideKVCollections = (
 			} finally {
 				payload.config.collections = all
 			}
-		} as typeof adapter.init
+		}
 	}
 }
 
