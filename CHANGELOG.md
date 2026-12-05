@@ -1,5 +1,33 @@
 # Changelog
 
+## Unreleased
+
+### Changes you might notice
+
+- **Error names.** Errors now carry their own `name`, as Payload asks of `APIError` subclasses: `KVError` (was `APIError`), `KVQueryError` (was `APIError`), `CloudflareKVError` and the memory and Cloudflare drivers' `WrongTypeError` (both were `Error`). `instanceof` checks are unaffected. GraphQL clients can see the new names in error extensions.
+- **The in-memory fallback warning goes through Payload's logger** once Payload starts, instead of `console.warn` while the config is built. It appears when no `driver` is passed and no Upstash or Vercel KV credentials are set, in development and tests.
+- **`kvCounter` with a non-integer `min`, `max` or `defaultValue`** (without `float: true`) throws a `TypeError` instead of an `Error`, with the same message.
+
+### Development
+
+- **Tooling, from the shared boilerplate:**
+  - [oxfmt](https://oxc.rs/docs/guide/usage/formatter) formats the repo (tabs, 100 columns).
+  - [oxlint](https://oxc.rs/docs/guide/usage/linter) replaces ESLint, with type-aware rules and the boilerplate's strict preset. Every finding was fixed. The few rules that don't fit are turned off in `.oxlintrc.json` with the reason, and three single lines carry a disable comment explaining why.
+  - [rumdl](https://github.com/rvben/rumdl) lints the Markdown.
+  - [knip](https://knip.dev) finds unused files, exports and dependencies.
+  - TypeScript 7 typechecks and builds. The published type declarations are equivalent, and the exported API is unchanged.
+- **One command for everything:** `npm run check` runs format, lint, Markdown, knip, typecheck, unit and integration tests and the build. `npm run check:static` runs the static checks alone, and is what CI's new quality job runs. `npm run fix` applies every fixer.
+- **Pre-commit hook:** `npm run setup:hooks` turns on format, lint and Markdown checks for staged files.
+- **CI:** a quality job, and unit tests on Node 22.
+- **Large modules split by responsibility.** These now stay under 300 lines and a complexity of 20:
+  - the plugin setup;
+  - the KV collection store;
+  - the query rewriting;
+  - the atomic API;
+  - the Redis command engine;
+  - the Cloudflare and Upstash drivers;
+  - the biggest test files.
+
 ## 0.1.7 (2026-12-05)
 
 ### Improvements
