@@ -408,7 +408,7 @@ export const createEngine = (store: ValueStore, now: () => number) => {
 				const [, key, start, stop, options = {}] = cmd
 				let items = sortedZ((await typed(key, 'zset'))?.v ?? {})
 				if (options.rev) {
-					items = items.reverse()
+					items = items.toReversed()
 				}
 				const [s, e] = normRange(items.length, start, stop)
 				return s > e ? [] : items.slice(s, e + 1).map(([m]) => m)
@@ -423,7 +423,7 @@ export const createEngine = (store: ValueStore, now: () => number) => {
 						(max.exclusive ? s < max.value : s <= max.value),
 				)
 				if (options.rev) {
-					items = items.reverse()
+					items = items.toReversed()
 				}
 				const offset = options.offset ?? 0
 				const sliced =
