@@ -1,7 +1,7 @@
 {
   "name": "payload-kv",
-  "version": "0.1.6",
-  "description": "Redis / KV-backed fields and collections for Payload CMS (v3 and v4): counters, feeds, TTL data \u2014 queryable, access-controlled and populated alongside your SQL data",
+  "version": "0.1.7",
+  "description": "Redis / KV-backed fields and collections for Payload CMS (v3 and v4): counters, feeds, TTL data — queryable, access-controlled and populated alongside your SQL data",
   "keywords": [
     "payload",
     "payloadcms",
