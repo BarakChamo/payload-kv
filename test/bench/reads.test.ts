@@ -1,7 +1,10 @@
+import { writeFile } from 'node:fs/promises'
+
 import { afterAll, beforeAll, expect, test } from 'vitest'
 
 import type { KVDriver } from '../../src/drivers/types.js'
 import { getKV } from '../../src/index.js'
+import { defined } from '../../src/utils/invariant.js'
 import { setupTestPayload } from '../helpers/payload.js'
 import type { TestContext } from '../helpers/payload.js'
 
@@ -33,28 +36,29 @@ const measure = async (label: string, fn: () => Promise<unknown>) => {
 
 beforeAll(async () => {
 	t = await setupTestPayload()
-	const d = t.driver as KVDriver & { exec: KVDriver['exec'] }
+	const d = t.driver as { exec: KVDriver['exec'] }
 	const exec = d.exec.bind(d)
-	;(d as any).exec = async (cmds: any[], o: any) => {
-		stats.trips++
+	d.exec = async (cmds, o) => {
+		stats.trips += 1
 		stats.cmds += cmds.length
 		for (const c of cmds) {
 			stats.byOp[c[0]] = (stats.byOp[c[0]] ?? 0) + 1
 		}
 		return exec(cmds, o)
 	}
-	const db = t.payload.db as any
+	type DBMethod = (args: { collection?: string } | undefined) => Promise<unknown>
+	const db = t.payload.db as unknown as Record<string, DBMethod>
 	for (const m of ['find', 'findOne', 'count', 'updateOne', 'create']) {
-		const orig = db[m]
-		db[m] = function (a: any) {
-			if (!a?.collection?.startsWith?.('payload-')) {
-				stats.db[`${m}:${a.collection}`] = (stats.db[`${m}:${a.collection}`] ?? 0) + 1
+		const orig = defined(db[m], `db.${m}`).bind(db)
+		db[m] = async (a) => {
+			if (!a?.collection?.startsWith('payload-')) {
+				stats.db[`${m}:${a?.collection}`] = (stats.db[`${m}:${a?.collection}`] ?? 0) + 1
 			}
-			return orig.call(this, a)
+			return orig(a)
 		}
 	}
 	const kv = getKV(t.payload)
-	for (let i = 0; i < 100; i++) {
+	for (let i = 0; i < 100; i += 1) {
 		const p = await t.payload.create({
 			collection: 'posts',
 			data: { title: `P${i}`, score: i },
@@ -65,7 +69,7 @@ beforeAll(async () => {
 			await kv.add({ collection: 'posts', field: 'likes', id: p.id, member: 'u1', ...O })
 		}
 	}
-	for (let i = 0; i < 2000; i++) {
+	for (let i = 0; i < 2000; i += 1) {
 		await t.payload.create({
 			collection: 'reservations',
 			data: {
@@ -77,14 +81,12 @@ beforeAll(async () => {
 			...O,
 		})
 	}
+	// Torn down only when setup succeeded
+	return async () => t.cleanup()
 }, 600_000)
 
 afterAll(async () => {
-	;(await import('node:fs')).writeFileSync(
-		process.env.BENCH_OUT ?? 'bench-results.txt',
-		`${out.join('\n')}\n`,
-	)
-	await t?.cleanup()
+	await writeFile(process.env.BENCH_OUT ?? 'bench-results.txt', `${out.join('\n')}\n`)
 })
 
 test('bench', async () => {
@@ -130,9 +132,10 @@ test('bench', async () => {
 	await measure('users find depth 1 (kvJoin, overrideAccess)', async () =>
 		t.payload.find({ collection: 'users', depth: 1, limit: 10, ...O }),
 	)
-	await measure('users find depth 0 as alice (kvJoin + Where access)', async () =>
-		(await t.api('GET', '/users?depth=0&limit=10', { as: 'alice' })).json(),
-	)
+	await measure('users find depth 0 as alice (kvJoin + Where access)', async () => {
+		const res = await t.api('GET', '/users?depth=0&limit=10', { as: 'alice' })
+		return res.json()
+	})
 	await measure('reservations list default (2000 docs)', async () =>
 		t.payload.find({ collection: 'reservations', limit: 10, ...O }),
 	)
@@ -155,17 +158,20 @@ test('bench', async () => {
 			...O,
 		}),
 	)
-	await measure('reservations list as alice (Where access) limit 10', async () =>
-		(await t.api('GET', '/reservations?limit=10', { as: 'alice' })).json(),
-	)
-	const r = (await t.payload.find({ collection: 'reservations', limit: 1, ...O })).docs[0]!
+	await measure('reservations list as alice (Where access) limit 10', async () => {
+		const res = await t.api('GET', '/reservations?limit=10', { as: 'alice' })
+		return res.json()
+	})
+	const firstReservation = await t.payload.find({ collection: 'reservations', limit: 1, ...O })
+	const r = defined(firstReservation.docs[0], 'a seeded reservation')
 	await measure('reservations findByID', async () =>
 		t.payload.findByID({ collection: 'reservations', id: r.id, ...O }),
 	)
 	await measure('reservations update by id', async () =>
 		t.payload.update({ collection: 'reservations', id: r.id, data: { seats: 9 }, ...O }),
 	)
-	const p = (await t.payload.find({ collection: 'posts', limit: 1, ...O })).docs[0]!
+	const firstPost = await t.payload.find({ collection: 'posts', limit: 1, ...O })
+	const p = defined(firstPost.docs[0], 'a seeded post')
 	await measure('kv.incr local (overrideAccess)', async () =>
 		kv.incr({ collection: 'posts', field: 'views', id: p.id, ...O }),
 	)

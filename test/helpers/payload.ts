@@ -4,6 +4,7 @@ import { buildConfig, getPayload, handleEndpoints } from 'payload'
 import type { KVCommand, KVDriver } from '../../src/drivers/types.js'
 import { kvPlugin } from '../../src/index.js'
 import type { KVPluginOptions } from '../../src/types.js'
+import { defined } from '../../src/utils/invariant.js'
 import { Posts, Presence, Reservations, Users } from './collections.js'
 import { createTestDatabase } from './db.js'
 import type { TestDB } from './db.js'
@@ -23,6 +24,12 @@ export type Role = keyof typeof USERS
 
 type KVCommandLike = [string, ...unknown[]]
 
+/** @description A GraphQL error as Payload returns it. */
+export type GraphQLError = { message: string; path?: (number | string)[] }
+
+/** @description A GraphQL response; `T` is the shape of `data` the query selects. */
+export type GraphQLResult<T = Record<string, unknown>> = { data?: T; errors?: GraphQLError[] }
+
 export type TestContext = {
 	/** @description Calls the REST / GraphQL API through Payload's real request pipeline. */
 	api: (
@@ -40,10 +47,10 @@ export type TestContext = {
 	 */
 	stats: { byOp: Record<string, number>; commands: KVCommandLike[]; trips: number }
 	resetStats: () => void
-	graphql: (
+	graphql: <T = Record<string, unknown>>(
 		query: string,
 		options?: { as?: Role; variables?: Record<string, unknown> },
-	) => Promise<{ data?: any; errors?: any[] }>
+	) => Promise<GraphQLResult<T>>
 	kv: TestKV
 	payload: Payload
 	prefix: string
@@ -60,20 +67,36 @@ export const destroyPayload = async (payload: Payload): Promise<void> => {
 		on?: (e: string, fn: () => void) => void
 	}
 	type Pool = {
-		_clients?: PgClient[]
 		end?: () => Promise<void>
 		on?: (e: string, fn: () => void) => void
 		totalCount?: number
 	}
 	const pool = (payload.db as { pool?: Pool }).pool
 	pool?.on?.('error', () => {})
-	for (const client of pool?._clients ?? []) {
+	// Pg keeps its connected clients in a private `_clients` array
+	const clients = (pool ? Reflect.get(pool, '_clients') : undefined) as PgClient[] | undefined
+	for (const client of clients ?? []) {
 		client.on?.('error', () => {})
 	}
 	await payload.destroy().catch(() => {})
 	await pool?.end?.().catch(() => {})
-	for (let i = 0; i < 100 && (pool?.totalCount ?? 0) > 0; i++) {
-		await new Promise((r) => setTimeout(r, 20))
+	const drained = () => (pool?.totalCount ?? 0) === 0
+	for (let i = 0; i < 100 && !drained(); i += 1) {
+		await new Promise((resolve) => {
+			setTimeout(resolve, 20)
+		})
+	}
+}
+
+const recordCommands = (stats: TestContext['stats'], commands: readonly KVCommand[]): void => {
+	for (const cmd of commands) {
+		stats.byOp[cmd[0]] = (stats.byOp[cmd[0]] ?? 0) + 1
+		if (cmd[0] === 'guarded') {
+			// Count the writes inside a guarded batch like any others
+			recordCommands(stats, cmd[2])
+		} else {
+			stats.commands.push(cmd)
+		}
 	}
 }
 
@@ -96,17 +119,8 @@ export const setupTestPayload = async ({
 	const stats: TestContext['stats'] = { byOp: {}, commands: [], trips: 0 }
 	const rawExec = testDriver.driver.exec.bind(testDriver.driver)
 	;(testDriver.driver as { exec: KVDriver['exec'] }).exec = async (commands, options) => {
-		stats.trips++
-		const record = (cmd: KVCommand) => {
-			stats.byOp[cmd[0]] = (stats.byOp[cmd[0]] ?? 0) + 1
-			if (cmd[0] === 'guarded') {
-				// Count the writes inside a guarded batch like any others
-				cmd[2].forEach(record)
-			} else {
-				stats.commands.push(cmd)
-			}
-		}
-		commands.forEach(record)
+		stats.trips += 1
+		recordCommands(stats, commands)
 		return rawExec(commands, options)
 	}
 
@@ -122,7 +136,7 @@ export const setupTestPayload = async ({
 				...pluginOptions,
 			}),
 		],
-		secret: process.env.PAYLOAD_SECRET || 'test-secret',
+		secret: process.env.PAYLOAD_SECRET ?? 'test-secret',
 		serverURL: SERVER_URL,
 		telemetry: false,
 		typescript: { autoGenerate: false },
@@ -145,7 +159,7 @@ export const setupTestPayload = async ({
 			data: { email: user.email, password: user.password },
 			overrideAccess: true,
 		})
-		tokens[role] = result.token!
+		tokens[role] = defined(result.token, `${role}'s login token`)
 	}
 
 	const api: TestContext['api'] = async (method, path, options = {}) => {
@@ -170,7 +184,10 @@ export const setupTestPayload = async ({
 		return handleEndpoints({ config: payload.config, request })
 	}
 
-	const graphql: TestContext['graphql'] = async (query, options = {}) => {
+	const graphql: TestContext['graphql'] = async <T>(
+		query: string,
+		options: { as?: Role; variables?: Record<string, unknown> } = {},
+	) => {
 		const { GRAPHQL_POST } = await import('@payloadcms/next/routes')
 		const headers: Record<string, string> = { 'content-type': 'application/json' }
 		if (options.as) {
@@ -182,7 +199,8 @@ export const setupTestPayload = async ({
 			method: 'POST',
 		})
 		const res = await GRAPHQL_POST(Promise.resolve(payload.config))(request)
-		return (await res.json()) as { data?: any; errors?: any[] }
+		const result = (await res.json()) as GraphQLResult<T>
+		return result
 	}
 
 	return {

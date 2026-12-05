@@ -1,5 +1,5 @@
 import type { CollectionConfig } from 'payload'
-import { afterAll, beforeAll, expect, test } from 'vitest'
+import { beforeAll, expect, test } from 'vitest'
 
 import { getKV, kvCounter, kvValue } from '../../src/index.js'
 import { setupTestPayload } from '../helpers/payload.js'
@@ -19,7 +19,7 @@ const Notes: CollectionConfig = {
 			name: 'views',
 			hooks: {
 				afterRead: [
-					({ value }) => {
+					({ value }: { value?: unknown }) => {
 						seen.push(value)
 						return value
 					},
@@ -48,10 +48,8 @@ const Notes: CollectionConfig = {
 
 beforeAll(async () => {
 	t = await setupTestPayload({ collections: (collections) => [...collections, Notes] })
-})
-
-afterAll(async () => {
-	await t?.cleanup()
+	// Torn down only when setup succeeded
+	return async () => t.cleanup()
 })
 
 test("a KV field's own afterRead hooks receive the KV value", async () => {
@@ -74,14 +72,14 @@ test("a KV field's own afterRead hooks receive the KV value", async () => {
 test('required and validate apply to KV values written through documents', async () => {
 	await expect(
 		t.payload.create({ collection: 'notes' as never, data: { title: 'no status' } as never, ...O }),
-	).rejects.toThrow(/status/i)
+	).rejects.toThrow(/status/iu)
 	await expect(
 		t.payload.create({
 			collection: 'notes' as never,
 			data: { mood: 'banned', status: 'x', title: 'x' } as never,
 			...O,
 		}),
-	).rejects.toThrow(/mood/i)
+	).rejects.toThrow(/mood/iu)
 	const ok = (await t.payload.create({
 		collection: 'notes' as never,
 		data: { status: 'live', title: 'y' } as never,
@@ -139,17 +137,13 @@ test("values shown through the field's own afterRead hooks are not written back 
 	})
 	expect(t.stats.commands.filter((c) => ['del', 'set'].includes(c[0]))).toStrictEqual([])
 	// REST, submitting the whole document as the admin form does
-	const doc = (await (
-		await t.api('GET', `/notes/${String(note.id)}`, { as: 'admin' })
-	).json()) as Record<string, unknown>
+	const current = await t.api('GET', `/notes/${String(note.id)}`, { as: 'admin' })
+	const doc = (await current.json()) as Record<string, unknown>
 	t.resetStats()
-	expect(
-		(
-			await t.api('PATCH', `/notes/${String(note.id)}`, {
-				as: 'admin',
-				body: { ...doc, title: 'form' },
-			})
-		).status,
-	).toBe(200)
+	const patched = await t.api('PATCH', `/notes/${String(note.id)}`, {
+		as: 'admin',
+		body: { ...doc, title: 'form' },
+	})
+	expect(patched.status).toBe(200)
 	expect(t.stats.commands.filter((c) => ['del', 'set'].includes(c[0]))).toStrictEqual([])
 })
