@@ -9,7 +9,7 @@ export type MemoryDriverOptions = {
 
 export type MemoryDriver = KVDriver & {
 	/** @description Removes every key. */
-	flush(): void
+	flush: () => void
 	/** @description Number of `exec` round trips performed (useful to assert batching). */
 	readonly roundTrips: number
 }
@@ -45,9 +45,9 @@ export const memoryDriver = (options: MemoryDriverOptions = {}): MemoryDriver =>
 	const driver: MemoryDriver = {
 		capabilities: { atomic: true, consistency: 'strong', minTTLSeconds: 0 },
 		async exec(commands) {
-			roundTrips++
+			roundTrips += 1
 			const result = queue.then(async () => engine.exec(commands))
-			queue = result.catch(() => {})
+			queue = result.catch(() => null)
 			return result
 		},
 		flush() {
@@ -55,7 +55,7 @@ export const memoryDriver = (options: MemoryDriverOptions = {}): MemoryDriver =>
 		},
 		async keys(prefix) {
 			const result = queue.then(async () => engine.keys(prefix))
-			queue = result.catch(() => {})
+			queue = result.catch(() => null)
 			return result
 		},
 		name: 'memory',

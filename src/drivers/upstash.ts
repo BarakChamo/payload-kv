@@ -1,5 +1,9 @@
+import { defined } from '../utils/invariant.js'
 import { LUA_SCRIPTS, sha1 } from './scripts.js'
 import type { KVCommand, KVDriver, ScriptName } from './types.js'
+import { NOT_REPEATABLE, normalizeReply, scriptCall, toRedisArgs } from './upstash-commands.js'
+
+export { normalizeReply, toRedisArgs } from './upstash-commands.js'
 
 export type UpstashDriverOptions = {
 	/** @description Custom fetch (e.g. for instrumentation). Defaults to the global `fetch`. */
@@ -33,126 +37,30 @@ type RestResult = {
 	result?: unknown
 }
 
+/** @description One entry of a pipeline reply, as sent (Upstash may send null or fewer entries). */
+type RestReply = null | RestResult | undefined
+
+/** @description A response as the client reads it; test doubles may omit headers. */
+type LooseHeaders = { headers?: { get?: (name: string) => null | string } }
+
 /** @description A request failure that a retry may fix (network error, timeout, 429, 5xx). */
-class Retryable extends Error {}
-
-const env = (name: string): string | undefined =>
-	typeof process !== 'undefined' && process.env ? process.env[name] : undefined
-
-/** @description Translates a payload-kv command into raw Redis arguments. */
-export const toRedisArgs = (cmd: KVCommand): (number | string)[] => {
-	switch (cmd[0]) {
-		case 'set': {
-			const [, key, value, options] = cmd
-			const args: (number | string)[] = ['SET', key, value]
-			if (options?.pxat !== undefined) {
-				args.push('PXAT', Math.round(options.pxat))
-			} else if (options?.ex !== undefined) {
-				args.push('EX', Math.max(1, Math.round(options.ex)))
-			}
-			if (options?.nx) {
-				args.push('NX')
-			}
-			return args
-		}
-		case 'zrange': {
-			const [, key, start, stop, options] = cmd
-			return options?.rev ? ['ZRANGE', key, start, stop, 'REV'] : ['ZRANGE', key, start, stop]
-		}
-		case 'zrangebyscore': {
-			const [, key, min, max, options] = cmd
-			const args: (number | string)[] = options?.rev
-				? ['ZREVRANGEBYSCORE', key, max, min]
-				: ['ZRANGEBYSCORE', key, min, max]
-			if (options?.offset !== undefined || options?.count !== undefined) {
-				args.push('LIMIT', options.offset ?? 0, options.count ?? -1)
-			}
-			return args
-		}
-		case 'zadd': {
-			const [, key, score, member] = cmd
-			return ['ZADD', key, score, member]
-		}
-		case 'sscan': {
-			return ['SMEMBERS', cmd[1]]
-		}
-		case 'guarded':
-		case 'script': {
-			const { args, keys, name } = scriptCall(cmd)!
-			return ['EVAL', LUA_SCRIPTS[name], keys.length, ...keys, ...args]
-		}
-		default: {
-			const [op, ...rest] = cmd as [string, ...(number | string)[]]
-			return [op.toUpperCase(), ...rest]
-		}
+class RetryableError extends Error {
+	public constructor(message: string) {
+		super(message)
+		this.name = 'RetryableError'
 	}
 }
 
-/**
- * @description The Lua script behind a command, if any. A `guarded` batch is sent as `guarded_write` with its
- * guards and commands as JSON (every argument as a string: Lua would round numbers to 14 digits).
- */
-const scriptCall = (
-	cmd: KVCommand,
-): undefined | { args: (number | string)[]; keys: string[]; name: ScriptName } => {
-	if (cmd[0] === 'script') {
-		return { args: cmd[3], keys: cmd[2], name: cmd[1] }
-	}
-	if (cmd[0] === 'guarded') {
-		const guards = cmd[1].map((g) =>
-			g.type === 'unique' && g.score !== undefined ? { ...g, score: String(g.score) } : g,
-		)
-		const commands = cmd[2].map((c) => toRedisArgs(c).map(String))
-		return {
-			args: [JSON.stringify(guards), JSON.stringify(commands)],
-			keys: [],
-			name: 'guarded_write',
-		}
-	}
-	return undefined
-}
+/** @description The process environment, where the runtime has one. */
+const processEnv = (): Record<string, string | undefined> | undefined =>
+	typeof process === 'undefined' ? undefined : process.env
 
-/**
- * @description Commands that change state differently when applied twice: batches holding them are
- * never retried.
- */
-const NOT_REPEATABLE = new Set<KVCommand[0]>([
-	'guarded',
-	'incrby',
-	'incrbyfloat',
-	'lpush',
-	'rpush',
-	'script',
-	'spop',
-	'zincrby',
-])
+const env = (name: string): string | undefined => processEnv()?.[name]
 
-const sleep = async (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
-
-const num = (v: unknown): null | number => (v === null || v === undefined ? null : Number(v))
-
-/** @description Normalizes Redis replies so every driver returns the same shapes. */
-export const normalizeReply = (cmd: KVCommand, reply: unknown): unknown => {
-	switch (cmd[0]) {
-		case 'incrbyfloat':
-		case 'zincrby':
-		case 'zscore': {
-			return num(reply)
-		}
-		case 'zmscore': {
-			return Array.isArray(reply) ? reply.map(num) : reply
-		}
-		case 'smismember': {
-			return Array.isArray(reply) ? reply.map(Number) : reply
-		}
-		case 'guarded': {
-			return Array.isArray(reply) ? reply.map(Number) : []
-		}
-		default: {
-			return reply
-		}
-	}
-}
+const sleep = async (ms: number) =>
+	new Promise((resolve) => {
+		setTimeout(resolve, ms)
+	})
 
 /**
  * @description Upstash Redis over its REST API (edge/serverless safe, no SDK needed).
@@ -165,7 +73,7 @@ export const upstashDriver = (options: UpstashDriverOptions = {}): KVDriver => {
 	const complete = (prefix: string) => Boolean(env(`${prefix}_URL`) && env(`${prefix}_TOKEN`))
 	const vercel = !complete('UPSTASH_REDIS_REST') && complete('KV_REST_API')
 	const url = (options.url ?? env(vercel ? 'KV_REST_API_URL' : 'UPSTASH_REDIS_REST_URL'))?.replace(
-		/\/+$/,
+		/\/+$/u,
 		'',
 	)
 	const token = options.token ?? env(vercel ? 'KV_REST_API_TOKEN' : 'UPSTASH_REDIS_REST_TOKEN')
@@ -180,7 +88,7 @@ export const upstashDriver = (options: UpstashDriverOptions = {}): KVDriver => {
 	const retries = Math.max(0, options.retries ?? 2)
 	let syncToken = ''
 
-	/** @description POSTs once; throws `Retryable` for failures a retry may fix. */
+	/** @description POSTs once; throws `RetryableError` for failures a retry may fix. */
 	const postOnce = async (path: string, body: string): Promise<unknown> => {
 		const headers: Record<string, string> = {
 			authorization: `Bearer ${token}`,
@@ -198,18 +106,17 @@ export const upstashDriver = (options: UpstashDriverOptions = {}): KVDriver => {
 				...(timeout > 0 ? { signal: AbortSignal.timeout(timeout) } : {}),
 			})
 		} catch (error) {
-			throw new Retryable(
-				`[payload-kv] Upstash ${path} request failed: ${(error as Error)?.message ?? error}`,
-			)
+			const reason = (error as null | undefined | { message?: unknown })?.message ?? error
+			throw new RetryableError(`[payload-kv] Upstash ${path} request failed: ${String(reason)}`)
 		}
 		if (res.status === 429 || res.status >= 500) {
 			const text = await res.text().catch(() => '')
-			throw new Retryable(
+			throw new RetryableError(
 				`[payload-kv] Upstash ${path} failed (${res.status}): ${text.slice(0, 200)}`,
 			)
 		}
 		if (readYourWrites) {
-			syncToken = res.headers?.get?.('upstash-sync-token') ?? syncToken
+			syncToken = (res as LooseHeaders).headers?.get?.('upstash-sync-token') ?? syncToken
 		}
 		const text = await res.text()
 		let parsed: unknown
@@ -219,7 +126,7 @@ export const upstashDriver = (options: UpstashDriverOptions = {}): KVDriver => {
 			throw new Error(`[payload-kv] Upstash ${path} failed (${res.status}): ${text.slice(0, 200)}`)
 		}
 		if (!res.ok && !Array.isArray(parsed)) {
-			const message = (parsed as RestResult)?.error ?? text
+			const message = (parsed as RestReply)?.error ?? text
 			throw new Error(`[payload-kv] Upstash ${path} failed (${res.status}): ${message}`)
 		}
 		return parsed
@@ -227,12 +134,12 @@ export const upstashDriver = (options: UpstashDriverOptions = {}): KVDriver => {
 
 	const post = async (path: string, body: unknown, repeatable: boolean): Promise<unknown> => {
 		const text = JSON.stringify(body)
-		for (let attempt = 0; ; attempt++) {
+		for (let attempt = 0; ; attempt += 1) {
 			try {
 				return await postOnce(path, text)
 			} catch (error) {
-				if (!(error instanceof Retryable) || !repeatable || attempt >= retries) {
-					throw error instanceof Retryable ? new Error(error.message) : error
+				if (!(error instanceof RetryableError) || !repeatable || attempt >= retries) {
+					throw error instanceof RetryableError ? new Error(error.message) : error
 				}
 				await sleep(Math.min(1000, 50 * 2 ** attempt) * (0.5 + Math.random()))
 			}
@@ -255,7 +162,7 @@ export const upstashDriver = (options: UpstashDriverOptions = {}): KVDriver => {
 		commands: KVCommand[],
 		atomic: boolean,
 		useSha: boolean,
-	): Promise<RestResult[]> => {
+	): Promise<RestReply[]> => {
 		const body = await Promise.all(
 			commands.map(async (cmd) => {
 				const script = scriptCall(cmd)
@@ -276,11 +183,34 @@ export const upstashDriver = (options: UpstashDriverOptions = {}): KVDriver => {
 			atomic && commands.length > 1 ? '/multi-exec' : '/pipeline',
 			body,
 			repeatable,
-		)) as RestResult[]
+		)) as RestReply[]
 		if (!Array.isArray(results)) {
 			throw new TypeError('[payload-kv] Upstash returned an unexpected response')
 		}
 		return results
+	}
+
+	/**
+	 * @description Pipelines are not transactional: only re-run the script commands that hit
+	 * NOSCRIPT.
+	 */
+	const retryScripts = async (
+		commands: KVCommand[],
+		results: RestReply[],
+	): Promise<RestReply[]> => {
+		const failed = results
+			.map((r, i) => (typeof r?.error === 'string' && r.error.includes('NOSCRIPT') ? i : -1))
+			.filter((i) => i >= 0)
+		const retried = await send(
+			failed.map((i) => defined(commands[i], 'a failed script command')),
+			false,
+			false,
+		)
+		const out = [...results]
+		for (const [j, index] of failed.entries()) {
+			out[index] = retried[j]
+		}
+		return out
 	}
 
 	const exec: KVDriver['exec'] = async (commands, { atomic = false } = {}) => {
@@ -300,10 +230,10 @@ export const upstashDriver = (options: UpstashDriverOptions = {}): KVDriver => {
 			results = atomic ? await send(commands, atomic, false) : await retryScripts(commands, results)
 		}
 		return results.map((r, i) => {
+			const cmd = defined(commands[i], 'the command for a reply')
 			if (r?.error) {
-				throw new Error(`[payload-kv] Redis error for ${commands[i]![0]}: ${r.error}`)
+				throw new Error(`[payload-kv] Redis error for ${cmd[0]}: ${r.error}`)
 			}
-			const cmd = commands[i]!
 			const script = scriptCall(cmd)
 			if (script) {
 				loaded.add(script.name)
@@ -312,46 +242,23 @@ export const upstashDriver = (options: UpstashDriverOptions = {}): KVDriver => {
 		})
 	}
 
-	/**
-	 * @description Pipelines are not transactional: only re-run the script commands that hit
-	 * NOSCRIPT.
-	 */
-	const retryScripts = async (
-		commands: KVCommand[],
-		results: RestResult[],
-	): Promise<RestResult[]> => {
-		const failed = results
-			.map((r, i) => (typeof r?.error === 'string' && r.error.includes('NOSCRIPT') ? i : -1))
-			.filter((i) => i >= 0)
-		const retried = await send(
-			failed.map((i) => commands[i]!),
-			false,
-			false,
-		)
-		const out = [...results]
-		failed.forEach((index, j) => {
-			out[index] = retried[j]!
-		})
-		return out
-	}
-
 	return {
 		capabilities: { atomic: true, consistency: 'strong', minTTLSeconds: 1 },
 		exec,
 		async keys(prefix) {
 			const out: string[] = []
 			let cursor = '0'
-			const pattern = `${prefix.replaceAll(/[*?[\]\\]/g, (c) => `\\${c}`)}*`
+			const pattern = `${prefix.replaceAll(/[*?[\]\\]/gu, (c) => `\\${c}`)}*`
 			do {
 				const [r] = (await post(
 					'/pipeline',
 					[['SCAN', cursor, 'MATCH', pattern, 'COUNT', 1000]],
 					true,
-				)) as RestResult[]
+				)) as RestReply[]
 				if (r?.error) {
 					throw new Error(`[payload-kv] Redis SCAN failed: ${r.error}`)
 				}
-				const [next, keys] = r!.result as [string, string[]]
+				const [next, keys] = defined(r, 'the SCAN reply').result as [string, string[]]
 				cursor = next
 				out.push(...keys)
 			} while (cursor !== '0')

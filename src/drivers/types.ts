@@ -101,9 +101,9 @@ export type KVDriver = {
 	 * @description Runs commands in one round trip. With `atomic: true` they run as a transaction
 	 * (MULTI) when supported.
 	 */
-	exec(commands: KVCommand[], options?: { atomic?: boolean }): Promise<unknown[]>
+	exec: (commands: KVCommand[], options?: { atomic?: boolean }) => Promise<unknown[]>
 	/** @description Lists keys that start with `prefix` (SCAN). */
-	keys(prefix: string): Promise<string[]>
+	keys: (prefix: string) => Promise<string[]>
 	readonly name: string
 }
 
