@@ -20,12 +20,12 @@ What works as usual: the admin UI, hooks, access control (including Where result
 
 ## Options
 
-| Option | Default | |
-|---|---|---|
-| `ttl` | — | A [duration](fields.md#durations) (`900`, `'15m'`, `'7d'`) counted from creation, which adds an editable `expiresAt` field. Or `{ field: 'someDate' }` to expire at a date of your own |
-| `refreshTTLOnUpdate` | `false` | Restart a duration TTL on every update (sessions, presence) |
-| `indexes` | fields with `index` or `unique` | Equality index for text/select/checkbox/relationship fields, range index for number/date fields |
-| `maxScan` | 10,000 | Refuse queries that would scan more unindexed documents than this |
+| Option               | Default                         |                                                                                                                                                                                        |
+| -------------------- | ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ttl`                | —                               | A [duration](fields.md#durations) (`900`, `'15m'`, `'7d'`) counted from creation, which adds an editable `expiresAt` field. Or `{ field: 'someDate' }` to expire at a date of your own |
+| `refreshTTLOnUpdate` | `false`                         | Restart a duration TTL on every update (sessions, presence)                                                                                                                            |
+| `indexes`            | fields with `index` or `unique` | Equality index for text/select/checkbox/relationship fields, range index for number/date fields                                                                                        |
+| `maxScan`            | 10,000                          | Refuse queries that would scan more unindexed documents than this                                                                                                                      |
 
 Expired documents disappear immediately. Their index entries are cleaned up lazily, or by `getKV(payload).prune()`, the `payload-kv-prune` job task, or `/api/_kv/prune`. Cleanup works 500 documents at a time, and a page load that runs into expired documents only cleans up one such chunk.
 
@@ -45,11 +45,13 @@ The plugin wraps your database adapter. KV collections are left out of the SQL/M
 - sorted-set and set indexes, and an expiry index.
 
 Queries are planned against the indexes:
+
 - Equality conditions are intersected in Redis (`SINTER`), and `in` lists are unioned (`SUNION`).
 - Ranges use `ZRANGEBYSCORE`. `or` branches made only of indexed conditions are unioned.
 - All lookups of a query go out in one pipeline.
 
 Then the plan picks the cheapest way to answer:
+
 - **Index-only plans.** When the indexes answer the whole filter (including access rules like `user = me`) and the sort key is indexed (`createdAt`, `id`, or a range-indexed field), ids are ordered by their index scores and **only the requested page is loaded**. `count` loads no documents at all.
 - **Small candidate sets** are loaded in one `MGET`.
 - **Anything else** loads the candidates and evaluates Payload's full `where` semantics in memory, guarded by `maxScan`.
@@ -58,6 +60,7 @@ Then the plan picks the cheapest way to answer:
 Within one request, an update or delete reuses the document Payload just read instead of reading it again. Unchanged `unique` values aren't re-checked, and only changed index entries are written.
 
 **Concurrent writes.** Every write is checked and applied in one atomic step:
+
 - A create only lands if the id is free and no other live document holds its `unique` values, so two concurrent creates can't both claim one (the loser gets a validation error, as with a database constraint).
 - An update or delete only lands if the document is still stored as it was read, so its index entries stay right. If another request changed it in between, the write is re-applied to the latest version (last writer wins, as in a database).
 

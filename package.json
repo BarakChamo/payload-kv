@@ -1,140 +1,152 @@
 {
-  "name": "payload-kv",
-  "version": "0.1.7",
-  "description": "Redis / KV-backed fields and collections for Payload CMS (v3 and v4): counters, feeds, TTL data — queryable, access-controlled and populated alongside your SQL data",
-  "keywords": [
-    "payload",
-    "payloadcms",
-    "payload-plugin",
-    "redis",
-    "upstash",
-    "vercel-kv",
-    "cloudflare-kv",
-    "kv",
-    "counters",
-    "ttl"
-  ],
-  "license": "MIT",
-  "author": "Barak Chamo",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/BarakChamo/payload-kv.git"
-  },
-  "homepage": "https://github.com/BarakChamo/payload-kv#readme",
-  "bugs": {
-    "url": "https://github.com/BarakChamo/payload-kv/issues"
-  },
-  "type": "module",
-  "sideEffects": false,
-  "exports": {
-    ".": {
-      "import": "./dist/index.js",
-      "types": "./dist/index.d.ts",
-      "default": "./dist/index.js"
-    },
-    "./upstash": {
-      "import": "./dist/exports/upstash.js",
-      "types": "./dist/exports/upstash.d.ts",
-      "default": "./dist/exports/upstash.js"
-    },
-    "./vercel": {
-      "import": "./dist/exports/vercel.js",
-      "types": "./dist/exports/vercel.d.ts",
-      "default": "./dist/exports/vercel.js"
-    },
-    "./cloudflare": {
-      "import": "./dist/exports/cloudflare.js",
-      "types": "./dist/exports/cloudflare.d.ts",
-      "default": "./dist/exports/cloudflare.js"
-    },
-    "./memory": {
-      "import": "./dist/exports/memory.js",
-      "types": "./dist/exports/memory.d.ts",
-      "default": "./dist/exports/memory.js"
-    }
-  },
-  "main": "./dist/index.js",
-  "types": "./dist/index.d.ts",
-  "files": [
-    "dist",
-    "README.md",
-    "CHANGELOG.md",
-    "LICENSE"
-  ],
-  "scripts": {
-    "build": "npm run clean && npm run build:types && npm run build:swc",
-    "build:swc": "swc ./src -d ./dist --config-file .swcrc --strip-leading-paths",
-    "build:types": "tsc -p tsconfig.build.json",
-    "clean": "rimraf dist *.tsbuildinfo",
-    "dev": "portless payload-kv tsx scripts/dev.ts",
-    "dev:payload": "cross-env PAYLOAD_CONFIG_PATH=./dev/payload.config.ts payload",
-    "generate:importmap": "npm run dev:payload generate:importmap",
-    "generate:types": "npm run dev:payload generate:types",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
-    "lint": "eslint src test dev scripts examples",
-    "test": "npm run test:unit && npm run test:int",
-    "test:unit": "vitest run --project unit",
-    "test:int": "vitest run --project int",
-    "test:live": "vitest run --project live",
-    "test:e2e": "playwright test",
-    "test:payload3": "scripts/test-payload3.sh",
-    "redis:up": "portless compose -p payload-kv -f scripts/docker-compose.redis.yml up -d",
-    "redis:down": "portless compose -p payload-kv -f scripts/docker-compose.redis.yml down",
-    "prepublishOnly": "npm run build",
-    "dev:direct": "tsx scripts/dev.ts",
-    "test:bench": "vitest run --project bench",
-    "release:check": "npm run typecheck && npm run lint && npm run test:unit && npm run build && npm pack --dry-run"
-  },
-  "peerDependencies": {
-    "payload": "^3.94.0 || ^4.0.0-beta.12"
-  },
-  "devDependencies": {
-    "@payloadcms/db-mongodb": "4.0.0-beta.12",
-    "@payloadcms/db-postgres": "4.0.0-beta.12",
-    "@payloadcms/db-sqlite": "4.0.0-beta.12",
-    "@payloadcms/next": "4.0.0-beta.12",
-    "@payloadcms/ui": "4.0.0-beta.12",
-    "@playwright/test": "1.63.0",
-    "@swc/cli": "0.6.0",
-    "@swc/core": "^1.11.0",
-    "@types/node": "24.12.3",
-    "@types/react": "19.3.0",
-    "@types/react-dom": "19.3.0",
-    "cross-env": "10.1.0",
-    "embedded-postgres": "^19.0.0-beta.20",
-    "eslint": "^9.23.0",
-    "graphql": "^16.8.1",
-    "miniflare": "4.20260730.0",
-    "mongodb-memory-server": "^11.4.0",
-    "next": "16.4.6",
-    "payload": "4.0.0-beta.12",
-    "portless": "0.18.1",
-    "react": "19.3.1",
-    "react-dom": "19.3.1",
-    "rimraf": "^6.0.1",
-    "tsx": "^4.23.15",
-    "typescript": "6.0.3",
-    "typescript-eslint": "^8.30.0",
-    "vitest": "5.0.1"
-  },
-  "engines": {
-    "node": "^22.23.5 || ^24.22.3 || >=26.13.1"
-  },
-  "trustedDependencies": [
-    "sharp",
-    "esbuild",
-    "@swc/core",
-    "better-sqlite3",
-    "unrs-resolver",
-    "mongodb-memory-server",
-    "workerd",
-    "@embedded-postgres/darwin-arm64",
-    "@embedded-postgres/darwin-x64",
-    "@embedded-postgres/linux-x64",
-    "@embedded-postgres/linux-arm64"
-  ],
-  "publishConfig": {
-    "access": "public",
-    "provenance": true
-  }
+	"name": "payload-kv",
+	"version": "0.1.7",
+	"description": "Redis / KV-backed fields and collections for Payload CMS (v3 and v4): counters, feeds, TTL data — queryable, access-controlled and populated alongside your SQL data",
+	"keywords": [
+		"cloudflare-kv",
+		"counters",
+		"kv",
+		"payload",
+		"payload-plugin",
+		"payloadcms",
+		"redis",
+		"ttl",
+		"upstash",
+		"vercel-kv"
+	],
+	"homepage": "https://github.com/BarakChamo/payload-kv#readme",
+	"bugs": {
+		"url": "https://github.com/BarakChamo/payload-kv/issues"
+	},
+	"license": "MIT",
+	"author": "Barak Chamo",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/BarakChamo/payload-kv.git"
+	},
+	"files": [
+		"dist",
+		"README.md",
+		"CHANGELOG.md",
+		"LICENSE"
+	],
+	"type": "module",
+	"sideEffects": false,
+	"main": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"exports": {
+		".": {
+			"import": "./dist/index.js",
+			"types": "./dist/index.d.ts",
+			"default": "./dist/index.js"
+		},
+		"./upstash": {
+			"import": "./dist/exports/upstash.js",
+			"types": "./dist/exports/upstash.d.ts",
+			"default": "./dist/exports/upstash.js"
+		},
+		"./vercel": {
+			"import": "./dist/exports/vercel.js",
+			"types": "./dist/exports/vercel.d.ts",
+			"default": "./dist/exports/vercel.js"
+		},
+		"./cloudflare": {
+			"import": "./dist/exports/cloudflare.js",
+			"types": "./dist/exports/cloudflare.d.ts",
+			"default": "./dist/exports/cloudflare.js"
+		},
+		"./memory": {
+			"import": "./dist/exports/memory.js",
+			"types": "./dist/exports/memory.d.ts",
+			"default": "./dist/exports/memory.js"
+		}
+	},
+	"publishConfig": {
+		"access": "public",
+		"provenance": true
+	},
+	"scripts": {
+		"build": "npm run clean && npm run build:types && npm run build:swc",
+		"build:swc": "swc ./src -d ./dist --config-file .swcrc --strip-leading-paths",
+		"build:types": "tsc -p tsconfig.build.json",
+		"clean": "rimraf dist *.tsbuildinfo",
+		"dev": "portless payload-kv tsx scripts/dev.ts",
+		"dev:payload": "cross-env PAYLOAD_CONFIG_PATH=./dev/payload.config.ts payload",
+		"generate:importmap": "npm run dev:payload generate:importmap",
+		"generate:types": "npm run dev:payload generate:types",
+		"typecheck": "tsc -p tsconfig.json --noEmit",
+		"format": "oxfmt .",
+		"format:check": "oxfmt --check .",
+		"lint": "oxlint",
+		"lint:fix": "oxlint --fix",
+		"lint:md": "rumdl check .",
+		"knip": "knip",
+		"fix": "oxfmt . && oxlint --fix && rumdl check --fix . && oxfmt .",
+		"check:static": "npm run generate:types && npm run format:check && npm run lint && npm run lint:md && npm run knip && npm run typecheck",
+		"check": "npm run check:static && npm run test:unit && npm run test:int && npm run build",
+		"setup:hooks": "git config core.hooksPath .config/githooks",
+		"test": "npm run test:unit && npm run test:int",
+		"test:unit": "vitest run --project unit",
+		"test:int": "vitest run --project int",
+		"test:live": "vitest run --project live",
+		"test:e2e": "playwright test",
+		"test:payload3": "scripts/test-payload3.sh",
+		"redis:up": "portless compose -p payload-kv -f scripts/docker-compose.redis.yml up -d",
+		"redis:down": "portless compose -p payload-kv -f scripts/docker-compose.redis.yml down",
+		"prepublishOnly": "npm run build",
+		"dev:direct": "tsx scripts/dev.ts",
+		"test:bench": "vitest run --project bench",
+		"release:check": "npm run check && npm pack --dry-run"
+	},
+	"devDependencies": {
+		"@payloadcms/db-mongodb": "4.0.0-beta.12",
+		"@payloadcms/db-postgres": "4.0.0-beta.12",
+		"@payloadcms/db-sqlite": "4.0.0-beta.12",
+		"@payloadcms/next": "4.0.0-beta.12",
+		"@payloadcms/ui": "4.0.0-beta.12",
+		"@playwright/test": "1.63.0",
+		"@swc/cli": "0.6.0",
+		"@swc/core": "^1.11.0",
+		"@types/node": "24.12.3",
+		"@types/react": "19.3.0",
+		"@types/react-dom": "19.3.0",
+		"cross-env": "10.1.0",
+		"embedded-postgres": "^19.0.0-beta.20",
+		"graphql": "^16.8.1",
+		"knip": "6.45.1",
+		"miniflare": "4.20260730.0",
+		"mongodb-memory-server": "^11.4.0",
+		"next": "16.4.6",
+		"oxfmt": "0.79.0",
+		"oxlint": "1.94.0",
+		"oxlint-tsgolint": "7.0.2007",
+		"payload": "4.0.0-beta.12",
+		"portless": "0.18.1",
+		"react": "19.3.1",
+		"react-dom": "19.3.1",
+		"rimraf": "^6.0.1",
+		"rumdl": "0.3.4",
+		"tsx": "^4.23.15",
+		"typescript": "7.0.2",
+		"vitest": "5.0.1"
+	},
+	"peerDependencies": {
+		"payload": "^3.94.0 || ^4.0.0-beta.12"
+	},
+	"engines": {
+		"node": "^22.23.5 || ^24.22.3 || >=26.13.1"
+	},
+	"trustedDependencies": [
+		"sharp",
+		"esbuild",
+		"@swc/core",
+		"better-sqlite3",
+		"unrs-resolver",
+		"mongodb-memory-server",
+		"workerd",
+		"@embedded-postgres/darwin-arm64",
+		"@embedded-postgres/darwin-x64",
+		"@embedded-postgres/linux-x64",
+		"@embedded-postgres/linux-arm64"
+	]
 }

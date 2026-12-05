@@ -6,12 +6,12 @@ KV fields hang Redis-backed data off your ordinary database documents. A post st
 import { kvCounter, kvJoin, kvList, kvRef, kvSet, kvSetHas, kvValue } from 'payload-kv'
 
 fields: [
-  { name: 'title', type: 'text' },
-  kvCounter({ name: 'views', index: true }),
-  kvSet({ name: 'likes', index: true, writeAccess: ({ req }) => Boolean(req.user) }),
-  kvSetHas({ name: 'likedByMe', set: 'likes' }),
-  kvList({ name: 'comments', fields: [{ name: 'body', type: 'textarea' }], max: 500 }),
-  kvValue({ name: 'banner', type: 'text', ttl: '1h' }),
+	{ name: 'title', type: 'text' },
+	kvCounter({ name: 'views', index: true }),
+	kvSet({ name: 'likes', index: true, writeAccess: ({ req }) => Boolean(req.user) }),
+	kvSetHas({ name: 'likedByMe', set: 'likes' }),
+	kvList({ name: 'comments', fields: [{ name: 'body', type: 'textarea' }], max: 500 }),
+	kvValue({ name: 'banner', type: 'text', ttl: '1h' }),
 ]
 ```
 
@@ -19,15 +19,15 @@ Every KV field is a Payload `virtual` field: no database column, a normal field 
 
 ## Field types
 
-| Factory | Reads as | Change it with |
-|---|---|---|
-| `kvCounter({ name, index?, sync?, float?, min?, max?, defaultValue?, cacheTTL? })` | `number` | `incr`, `set`, `clear` |
-| `kvValue({ name, type, ttl?, index?, options? })` | the field type (`text`, `number`, `date`, `checkbox`, `select`, `json`, …) | document create/update (`data.banner = '…'`), or `set`/`clear` |
-| `kvList({ name, fields, max?, readLimit? })` | the newest `readLimit` items (default 10), each with `id` and `createdAt` | `push`, `remove`; page through it with `list` |
-| `kvSet({ name, expose?: 'count' \| 'members', index? })` | the member count (or the members) | `add`, `remove`, `toggle`, `has`, `members` |
-| `kvSetHas({ name, set })` | `true` when the current user is in the set | — |
-| `kvRef({ name, relationTo, hasMany? })` | a relationship to a [KV collection](kv-collections.md) document (populates with `depth`) | document create/update |
-| `kvJoin({ name, collection, on, limit?, sort? })` | KV collection documents whose `on` field points here (populates with `depth`, read access applied) | — |
+| Factory                                                                            | Reads as                                                                                           | Change it with                                                 |
+| ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `kvCounter({ name, index?, sync?, float?, min?, max?, defaultValue?, cacheTTL? })` | `number`                                                                                           | `incr`, `set`, `clear`                                         |
+| `kvValue({ name, type, ttl?, index?, options? })`                                  | the field type (`text`, `number`, `date`, `checkbox`, `select`, `json`, …)                         | document create/update (`data.banner = '…'`), or `set`/`clear` |
+| `kvList({ name, fields, max?, readLimit? })`                                       | the newest `readLimit` items (default 10), each with `id` and `createdAt`                          | `push`, `remove`; page through it with `list`                  |
+| `kvSet({ name, expose?: 'count' \| 'members', index? })`                           | the member count (or the members)                                                                  | `add`, `remove`, `toggle`, `has`, `members`                    |
+| `kvSetHas({ name, set })`                                                          | `true` when the current user is in the set                                                         | —                                                              |
+| `kvRef({ name, relationTo, hasMany? })`                                            | a relationship to a [KV collection](kv-collections.md) document (populates with `depth`)           | document create/update                                         |
+| `kvJoin({ name, collection, on, limit?, sort? })`                                  | KV collection documents whose `on` field points here (populates with `depth`, read access applied) | —                                                              |
 
 Counters, lists and sets change through the [atomic API](atomic-api.md), never through document saves: the admin form re-submits every field, and a stale count would overwrite a live one. `kvValue` is the one KV field you write through documents.
 

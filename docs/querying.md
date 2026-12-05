@@ -7,9 +7,9 @@ kvCounter({ name: 'views', index: true })
 kvSet({ name: 'likes', index: true })
 
 await payload.find({
-  collection: 'posts',
-  where: { category: { equals: 'news' }, likes: { greater_than: 10 } },
-  sort: '-views',
+	collection: 'posts',
+	where: { category: { equals: 'news' }, likes: { greater_than: 10 } },
+	sort: '-views',
 })
 ```
 
@@ -28,6 +28,7 @@ The plugin picks a strategy for each condition:
   - filtering and paging happen in memory.
 
   `count` is answered the same way, without any id list. Bounded by `query.maxSortCandidates` (default 10,000).
+
 - **Conditions inside `or`** always become id constraints, guarded by `query.maxIndexIds` (default 10,000).
 
 ## Sort
@@ -41,11 +42,11 @@ A KV field must be the first sort key; the remaining keys break ties.
 
 ## Limits and maintenance
 
-| Option | Default | |
-|---|---|---|
-| `query.inListThreshold` | 1000 | Above this many matches, answer database-first instead of with an id list |
-| `query.maxSortCandidates` | 10,000 | Most candidates a database-first filter or sort will rank |
-| `query.maxIndexIds` | 10,000 | Most ids an index condition may resolve to |
+| Option                    | Default |                                                                           |
+| ------------------------- | ------- | ------------------------------------------------------------------------- |
+| `query.inListThreshold`   | 1000    | Above this many matches, answer database-first instead of with an id list |
+| `query.maxSortCandidates` | 10,000  | Most candidates a database-first filter or sort will rank                 |
+| `query.maxIndexIds`       | 10,000  | Most ids an index condition may resolve to                                |
 
 Queries over the limits fail with a clear error rather than slowing down.
 

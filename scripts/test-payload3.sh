@@ -32,15 +32,17 @@ bun install >/dev/null
 node -e 'const v=(n)=>JSON.parse(require("fs").readFileSync("node_modules/"+n+"/package.json","utf8")).version; console.log("[matrix] payload", v("payload"), "| @payloadcms/ui", v("@payloadcms/ui"), "| next", v("next"))'
 
 run() { echo "[matrix] $*"; "$@"; }
+# Typecheck against Payload 3's own generated types (dev/payload-types.ts is git-ignored)
+gen_types() { npx cross-env PAYLOAD_CONFIG_PATH=./dev/payload.config.ts payload generate:types >/dev/null; }
 case "$WHAT" in
-  typecheck) run npx tsc --noEmit -p tsconfig.json ;;
+  typecheck) gen_types && run npx tsc --noEmit -p tsconfig.json ;;
   unit) run npx vitest run --project unit ;;
   int) run npx vitest run --project int ;;
   e2e)
     npx cross-env PAYLOAD_CONFIG_PATH=./dev/payload.config.ts payload generate:importmap >/dev/null
     E2E_PORT=3200 run npx playwright test ;;
   all)
-    run npx tsc --noEmit -p tsconfig.json
+    gen_types && run npx tsc --noEmit -p tsconfig.json
     run npx vitest run --project unit
     for db in sqlite mongodb postgres; do TEST_DB=$db run npx vitest run --project int; done
     npx cross-env PAYLOAD_CONFIG_PATH=./dev/payload.config.ts payload generate:importmap >/dev/null

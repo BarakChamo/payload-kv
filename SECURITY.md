@@ -4,10 +4,10 @@
 
 Fixes go into the latest release. payload-kv is pre-1.0, so upgrade to the newest `0.x` to get them.
 
-| Version | Supported |
-|---|---|
-| latest `0.1.x` | ✅ |
-| older | ❌ |
+| Version        | Supported |
+| -------------- | --------- |
+| latest `0.1.x` | ✅        |
+| older          | ❌        |
 
 ## Reporting a vulnerability
 

@@ -30,10 +30,10 @@ Pick whichever fits your hosting:
 
 ## Options
 
-| Option | Default | |
-|---|---|---|
-| `sync.schedule` | — | Cron expression for the `payload-kv-sync` job task |
-| `sync.queue` | `'default'` | Job queue the scheduled task runs on |
-| `sync.batchSize` | 500 | Documents per batch |
-| `sync.concurrency` | 10 | Parallel database updates |
-| `sync.secret` | `process.env.CRON_SECRET` | Bearer secret accepted by `/api/_kv/sync` and `/api/_kv/prune` |
+| Option             | Default                   |                                                                |
+| ------------------ | ------------------------- | -------------------------------------------------------------- |
+| `sync.schedule`    | —                         | Cron expression for the `payload-kv-sync` job task             |
+| `sync.queue`       | `'default'`               | Job queue the scheduled task runs on                           |
+| `sync.batchSize`   | 500                       | Documents per batch                                            |
+| `sync.concurrency` | 10                        | Parallel database updates                                      |
+| `sync.secret`      | `process.env.CRON_SECRET` | Bearer secret accepted by `/api/_kv/sync` and `/api/_kv/prune` |
