@@ -8,7 +8,7 @@ import type { KVService } from '../service.js'
 import type { KVFieldDef } from '../types.js'
 import { resolveCollectionAccess } from '../utils/access.js'
 
-export const SORT_STATE: string = '__payloadKVSort'
+export const SORT_STATE = '__payloadKVSort'
 
 export type SortState = {
 	ids: string[]
