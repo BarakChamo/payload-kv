@@ -30,8 +30,8 @@ jobs:
             echo "Tag $GITHUB_REF_NAME does not match package.json version $version" >&2
             exit 1
           fi
-      - run: npm run typecheck
-      - run: npm run lint
+      # The same static checks as CI (it generates Payload's types first), then unit tests
+      - run: npm run check:static
       - run: npm run test:unit
       - run: npm run build
       - name: Publish to npm (trusted publishing)
