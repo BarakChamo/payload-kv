@@ -1,3 +1,5 @@
+import { defined } from './invariant.js'
+
 /**
  * @description A length of time: seconds as a number, or a string with a unit (`'90s'`, `'15m'`,
  * `'2h'`, `'7d'`, `'1w'`).
@@ -20,9 +22,11 @@ export function toSeconds(value: Duration | undefined, what: string): number | u
 	if (typeof value === 'number') {
 		seconds = value
 	} else if (typeof value === 'string') {
-		const match = /^\s*(\d+(?:\.\d+)?)\s*([dhmsw])\s*$/.exec(value)
-		if (match) {
-			seconds = Number(match[1]) * UNITS[match[2]!]!
+		const groups = /^\s*(?<amount>\d+(?:\.\d+)?)\s*(?<unit>[dhmsw])\s*$/u.exec(value)?.groups
+		if (groups) {
+			seconds =
+				Number(defined(groups.amount, 'duration amount')) *
+				defined(UNITS[defined(groups.unit, 'duration unit')], 'duration unit size')
 		}
 	}
 	if (!Number.isFinite(seconds) || seconds < 0) {

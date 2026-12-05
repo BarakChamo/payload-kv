@@ -1,7 +1,8 @@
+import { defined } from './invariant.js'
+
 const ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 
-let lastTime = -1
-let lastRandom: number[] = []
+const state: { lastRandom: number[]; lastTime: number } = { lastRandom: [], lastTime: -1 }
 
 const freshRandom = (): number[] => {
 	const bytes = new Uint8Array(16)
@@ -12,9 +13,10 @@ const freshRandom = (): number[] => {
 /** @description Increments a base-32 digit array; returns undefined when it overflows. */
 const increment = (digits: number[]): number[] | undefined => {
 	const next = [...digits]
-	for (let i = next.length - 1; i >= 0; i--) {
-		if (next[i]! < 31) {
-			next[i]!++
+	for (let i = next.length - 1; i >= 0; i -= 1) {
+		const digit = defined(next[i], 'ULID digit')
+		if (digit < 31) {
+			next[i] = digit + 1
 			return next
 		}
 		next[i] = 0
@@ -28,20 +30,20 @@ const increment = (digits: number[]): number[] | undefined => {
  * timestamp moves forward instead).
  */
 export const ulid = (nowArg: number = Date.now()): string => {
-	let now = Math.max(nowArg, lastTime)
+	let now = Math.max(nowArg, state.lastTime)
 	let random: number[] | undefined
-	if (now === lastTime) {
-		random = increment(lastRandom)
+	if (now === state.lastTime) {
+		random = increment(state.lastRandom)
 		if (!random) {
-			now = lastTime + 1
+			now = state.lastTime + 1
 		}
 	}
 	random ??= freshRandom()
-	lastTime = now
-	lastRandom = random
+	state.lastTime = now
+	state.lastRandom = random
 	let time = ''
 	let t = now
-	for (let i = 0; i < 10; i++) {
+	for (let i = 0; i < 10; i += 1) {
 		time = ALPHABET[t % 32] + time
 		t = Math.floor(t / 32)
 	}
@@ -50,6 +52,6 @@ export const ulid = (nowArg: number = Date.now()): string => {
 
 /** @description Test hook: sets the generator state. */
 export const __setULIDState = (time: number, random: number[]): void => {
-	lastTime = time
-	lastRandom = random
+	state.lastTime = time
+	state.lastRandom = random
 }

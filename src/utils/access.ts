@@ -1,4 +1,4 @@
-import type { PayloadRequest, Where } from 'payload'
+import type { Collection, PayloadRequest, Where } from 'payload'
 
 export type CollectionOperation = 'create' | 'delete' | 'read' | 'update'
 
@@ -17,19 +17,22 @@ export const resolveCollectionAccess = async ({
 	operation: CollectionOperation
 	req: PayloadRequest
 }): Promise<boolean | Where> => {
-	const collection = req.payload.collections[collectionSlug as keyof typeof req.payload.collections]
+	const collection = (req.payload.collections as Record<string, Collection | undefined>)[
+		collectionSlug
+	]
 	if (!collection) {
 		throw new Error(`[payload-kv] collection "${collectionSlug}" not found`)
 	}
-	const accessFn = collection.config.access?.[operation] as
-		| ((args: Record<string, unknown>) => boolean | Promise<boolean | Where> | Where)
+	const accessFn = collection.config.access[operation] as
+		| ((args: Record<string, unknown>) => unknown)
 		| undefined
 	if (!accessFn) {
 		return Boolean(req.user)
 	}
-	const result = await accessFn(id === undefined ? { req } : { id, req })
+	// A misbehaving access function can return anything; only booleans and objects count.
+	const result: unknown = await accessFn(id === undefined ? { req } : { id, req })
 	if (typeof result === 'boolean') {
 		return result
 	}
-	return result && typeof result === 'object' ? result : false
+	return result !== null && typeof result === 'object' ? (result as Where) : false
 }

@@ -1,249 +1,31 @@
-import type { CollectionSlug, Payload, PayloadRequest, Where } from 'payload'
-import { APIError, Forbidden, isolateObjectProperty, NotFound } from 'payload'
+import type { Payload, PayloadRequest } from 'payload'
+import { Forbidden } from 'payload'
 
-import type { KVCollectionStore } from '../collections/store.js'
 import type { KVCommand } from '../drivers/types.js'
 import { decodeValue, encodeValue, toNumber } from '../drivers/types.js'
-import { isSynced } from '../fields.js'
 import type { KVService } from '../service.js'
 import { getService } from '../service.js'
-import type { KVFieldDef, KVWriteOp } from '../types.js'
-import { resolveCollectionAccess } from '../utils/access.js'
-import { toSeconds } from '../utils/duration.js'
-import { createLocalRequest } from '../utils/localReq.js'
+import type { KVFieldDef } from '../types.js'
 import { ulid } from '../utils/ulid.js'
-import { payloadMajorVersion } from '../utils/version.js'
+import { KVError } from './errors.js'
+import { assertAtomic, dirtyKeyOf, expectKind, indexKeyOf, memberOf } from './guards.js'
+import { pruneStores, reindexField, reindexStore } from './maintenance.js'
+import type { ResolveContext } from './resolve.js'
+import { resolveTarget } from './resolve.js'
+import type { KVListResult, KVOpArgs } from './types.js'
 
-export type KVOpArgs = {
-	/** @description Collection slug (autocompleted from your generated Payload types). */
-	collection: (string & {}) | CollectionSlug
-	field: string
-	id: number | string
-	/**
-	 * @description Defaults to the installed Payload's Local API default (v3: `true`, v4: `false`).
-	 * Endpoints pass `false`.
-	 */
-	overrideAccess?: boolean
-	req?: Partial<PayloadRequest>
-	/** @description Run as this user (Local API). */
-	user?: PayloadRequest['user']
-}
-
-export type KVListResult<T = Record<string, unknown>> = {
-	hasMore: boolean
-	items: T[]
-	offset: number
-	total: number
-}
-
-class KVError extends APIError {
-	public constructor(message: string, status = 400) {
-		super(`[payload-kv] ${message}`, status, undefined, true)
-	}
-}
-
-type Resolved = {
-	def: KVFieldDef
-	id: number | string
-	key: string
-	req: PayloadRequest
-	slug: string
-}
+export type { KVListResult, KVOpArgs } from './types.js'
 
 /** @description The Local API for KV fields. Get it with `getKV(payload)`. */
 export class KVApi {
-	public constructor(
-		private readonly payload: Payload,
-		private readonly service: KVService,
-	) {}
+	private readonly payload: Payload
+	private readonly service: KVService
+	private readonly ctx: ResolveContext
 
-	/**
-	 * @description The request an operation runs with. A full `req` is reused (same transaction and context); a
-	 * `user` given alongside applies to this operation only, never to the caller's request. A
-	 * partial `req` (e.g. `{ transactionID }`) is completed into a local request that keeps it.
-	 */
-	private async request(args: KVOpArgs): Promise<PayloadRequest> {
-		if (args.req && (args.req as PayloadRequest).payload) {
-			const req = args.req as PayloadRequest
-			if (args.user === undefined) {
-				return req
-			}
-			const own = isolateObjectProperty(req, 'user')
-			own.user = args.user
-			return own
-		}
-		return createLocalRequest(this.payload, {
-			context: {},
-			...(args.req ? { req: args.req } : {}),
-			user: args.user ?? args.req?.user ?? null,
-		})
-	}
-
-	private async resolve(
-		args: KVOpArgs,
-		mode: 'read' | KVWriteOp,
-		value?: unknown,
-	): Promise<Resolved> {
-		const def = this.service.fieldDef(args.collection, args.field)
-		if (!def || !['counter', 'list', 'set', 'value'].includes(def.kind)) {
-			throw new KVError(`"${args.field}" is not a KV field of "${args.collection}"`, 404)
-		}
-		const req = await this.request(args)
-		// Same default as the installed Payload's Local API (v3: true, v4: false)
-		const overrideAccess = args.overrideAccess ?? payloadMajorVersion() === 3
-		const id = this.service.castID(args.collection, String(args.id))
-
-		if (!overrideAccess) {
-			const custom =
-				mode !== 'read' && def.kind !== 'join' && def.kind !== 'ref' && def.kind !== 'setHas'
-					? def.writeAccess
-					: undefined
-			// The document must exist and be readable (and, for writes without `writeAccess`, updatable)
-			await this.checkDocumentAccess(
-				args.collection,
-				id,
-				mode === 'read' || custom ? 'read' : 'update',
-				req,
-			)
-			if (
-				custom &&
-				!(await custom({
-					id,
-					collection: args.collection,
-					field: args.field,
-					op: mode as KVWriteOp,
-					req,
-					value,
-				}))
-			) {
-				throw new Forbidden(req.t)
-			}
-			if (mode === 'read') {
-				const readAccess = (def as { access?: { read?: (a: unknown) => unknown } }).access?.read
-				if (readAccess) {
-					// Field access gets the document, as it does in Payload (only loaded when there is a rule)
-					const doc = await this.payload.db.findOne({
-						collection: args.collection as CollectionSlug,
-						req,
-						where: { id: { equals: id } },
-					})
-					if (
-						!(await readAccess({
-							id,
-							data: doc ?? undefined,
-							doc: doc ?? undefined,
-							req,
-							siblingData: doc ?? undefined,
-						}))
-					) {
-						throw new Forbidden(req.t)
-					}
-				}
-			}
-		} else if (this.service.options.verifyDocuments !== false) {
-			await this.assertExists(args.collection, id, req)
-		}
-		return {
-			id,
-			def,
-			key: this.service.keys.field(args.collection, id, def.name),
-			req,
-			slug: args.collection,
-		}
-	}
-
-	/**
-	 * @description One count of the document under the collection's read access (and update access
-	 * for writes), remembered for the request so several operations on one document (e.g. GraphQL
-	 * aliases) share it. No read access → 403, missing or filtered out by a read Where → 404,
-	 * readable but not updatable → 403.
-	 */
-	private async checkDocumentAccess(
-		slug: string,
-		id: number | string,
-		need: 'read' | 'update',
-		req: PayloadRequest,
-	): Promise<void> {
-		const checks = this.service.accessChecksFor(req)
-		const key = `${String(req.user?.collection)}:${String(req.user?.id)}:${slug}:${String(id)}:${need}`
-		let check = checks.get(key)
-		if (!check) {
-			check = (async () => {
-				const read = await resolveCollectionAccess({
-					id,
-					collectionSlug: slug,
-					operation: 'read',
-					req,
-				})
-				if (read === false) {
-					throw new Forbidden(req.t)
-				}
-				const update =
-					need === 'update'
-						? await resolveCollectionAccess({ id, collectionSlug: slug, operation: 'update', req })
-						: true
-				if (update === false) {
-					throw new Forbidden(req.t)
-				}
-				const count = async (constraints: (boolean | Where)[]) =>
-					(
-						await this.payload.count({
-							collection: slug as never,
-							overrideAccess: true,
-							req,
-							where: {
-								and: [
-									{ id: { equals: id } },
-									...constraints.filter((c): c is Where => typeof c === 'object'),
-								],
-							},
-						})
-					).totalDocs
-				if (await count([read, update])) {
-					return
-				}
-				throw typeof update === 'object' && (await count([read]))
-					? new Forbidden(req.t)
-					: new NotFound(req.t)
-			})()
-			checks.set(key, check)
-			check.catch(() => checks.delete(key))
-		}
-		return check
-	}
-
-	/**
-	 * @description Existence check for `overrideAccess` calls: a cheap id-only count, remembered for
-	 * `verifyDocuments.cacheTTL` seconds (default 30) so high-volume writes skip the database.
-	 */
-	private async assertExists(slug: string, id: number | string, req: PayloadRequest) {
-		const verify = this.service.options.verifyDocuments
-		const ttl =
-			typeof verify === 'object'
-				? (toSeconds(verify.cacheTTL, 'verifyDocuments.cacheTTL') ?? 30)
-				: 30
-		const key = `${slug}:${String(id)}`
-		const now = Date.now()
-		if (ttl > 0 && (this.service.existing.get(key) ?? 0) > now) {
-			return
-		}
-		const { totalDocs } = await this.payload.db.count({
-			collection: slug as never,
-			req,
-			where: { id: { equals: id } },
-		})
-		if (!totalDocs) {
-			this.service.existing.delete(key)
-			throw new NotFound(req.t)
-		}
-		if (ttl > 0) {
-			this.service.existing.set(key, now + ttl * 1000)
-			if (this.service.existing.size > 50_000) {
-				for (const k of [...this.service.existing.keys()].slice(0, 5000)) {
-					this.service.existing.delete(k)
-				}
-			}
-		}
+	public constructor(payload: Payload, service: KVService) {
+		this.payload = payload
+		this.service = service
+		this.ctx = { payload, service }
 	}
 
 	/** @description Runs write commands atomically and drops cached reads of the written keys. */
@@ -253,23 +35,6 @@ export class KVApi {
 		return results
 	}
 
-	private expect<K extends KVFieldDef['kind']>(
-		r: Resolved,
-		...kinds: K[]
-	): asserts r is Resolved & { def: Extract<KVFieldDef, { kind: K }> } {
-		if (!kinds.includes(r.def.kind as K)) {
-			throw new KVError(`operation not supported on ${r.def.kind} field "${r.def.name}"`)
-		}
-	}
-
-	private nonAtomic(def: KVFieldDef) {
-		if (!this.service.driver.capabilities.atomic && !this.service.options.allowNonAtomic) {
-			throw new KVError(
-				`the ${this.service.driver.name} driver has no atomic operations; set allowNonAtomic: true to use ${def.kind} fields`,
-			)
-		}
-	}
-
 	/** @description The kind of a KV field (`counter`, `list`, `set`, `value`, ...), or undefined. */
 	public kind(collection: string, field: string): KVFieldDef['kind'] | undefined {
 		return this.service.fieldDef(collection, field)?.kind
@@ -277,7 +42,7 @@ export class KVApi {
 
 	/** @description Reads the field value (same as it appears on the document). */
 	public async get(args: KVOpArgs): Promise<unknown> {
-		const r = await this.resolve(args, 'read')
+		const r = await resolveTarget(this.ctx, args, 'read')
 		return this.service.readField(r.slug, r.id, r.def, r.req)
 	}
 
@@ -287,9 +52,9 @@ export class KVApi {
 		if (typeof by !== 'number' || !Number.isFinite(by)) {
 			throw new KVError('"by" must be a finite number')
 		}
-		const r = await this.resolve(args, 'incr', by)
-		this.expect(r, 'counter')
-		this.nonAtomic(r.def)
+		const r = await resolveTarget(this.ctx, args, 'incr', by)
+		expectKind(r, 'counter')
+		assertAtomic(this.service, r.def)
 		if (!r.def.float && !Number.isInteger(by)) {
 			throw new KVError(`"${r.def.name}" only accepts integer increments (set float: true)`)
 		}
@@ -298,25 +63,17 @@ export class KVApi {
 			[
 				'script',
 				'incr',
-				[r.key, r.def.index ? this.indexKey(r) : '', this.dirtyKey(r)],
+				[r.key, r.def.index ? indexKeyOf(this.service, r) : '', dirtyKeyOf(this.service, r)],
 				[String(r.id), by, r.def.float ? 1 : 0, r.def.min ?? '', r.def.max ?? ''],
 			],
 		])
 		return toNumber(result) ?? 0
 	}
 
-	private indexKey(r: Resolved): string {
-		return this.service.keys.fieldIndex(r.slug, r.def.name)
-	}
-
-	private dirtyKey(r: Resolved): string {
-		return isSynced(r.def) ? this.service.keys.dirty(r.slug, r.def.name) : ''
-	}
-
 	/** @description Sets a counter or value field. */
 	public async set(args: KVOpArgs & { value: unknown }): Promise<unknown> {
-		const r = await this.resolve(args, 'set', args.value)
-		this.expect(r, 'counter', 'value')
+		const r = await resolveTarget(this.ctx, args, 'set', args.value)
+		expectKind(r, 'counter', 'value')
 		if (args.value === null || args.value === undefined) {
 			await this.clear(args)
 			return null
@@ -347,7 +104,7 @@ export class KVApi {
 
 	/** @description Removes the stored value (the field reads as its default). */
 	public async clear(args: KVOpArgs): Promise<void> {
-		const r = await this.resolve(args, 'clear')
+		const r = await resolveTarget(this.ctx, args, 'clear')
 		await this.write([
 			['del', r.key],
 			...this.service.sideEffects(r.slug, r.id, r.def, r.def.kind === 'set' ? 0 : null),
@@ -361,12 +118,14 @@ export class KVApi {
 	public async push<T extends Record<string, unknown>>(
 		args: KVOpArgs & { item: T },
 	): Promise<T & { createdAt: string; id: string }> {
-		if (!args.item || typeof args.item !== 'object' || Array.isArray(args.item)) {
+		// Callers outside TypeScript (REST, GraphQL) can send anything
+		const candidate: unknown = args.item
+		if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) {
 			throw new KVError('"item" must be an object')
 		}
-		const r = await this.resolve(args, 'push', args.item)
-		this.expect(r, 'list')
-		this.nonAtomic(r.def)
+		const r = await resolveTarget(this.ctx, args, 'push', args.item)
+		expectKind(r, 'list')
+		assertAtomic(this.service, r.def)
 		const item = { ...args.item, id: ulid(), createdAt: new Date().toISOString() }
 		const max = r.def.max ?? 1000
 		await this.write([
@@ -381,8 +140,8 @@ export class KVApi {
 	public async list<T = Record<string, unknown>>(
 		args: KVOpArgs & { limit?: number; offset?: number },
 	): Promise<KVListResult<T>> {
-		const r = await this.resolve(args, 'read')
-		this.expect(r, 'list')
+		const r = await resolveTarget(this.ctx, args, 'read')
+		expectKind(r, 'list')
 		const offset = Math.max(0, args.offset ?? 0)
 		const limit = Math.min(1000, Math.max(1, args.limit ?? 10))
 		const [items, total] = (await this.service.driver.exec([
@@ -391,7 +150,7 @@ export class KVApi {
 		])) as [string[], number]
 		return {
 			hasMore: offset + items.length < total,
-			items: items.map(decodeValue) as T[],
+			items: items.map((item) => decodeValue(item)) as T[],
 			offset,
 			total,
 		}
@@ -402,7 +161,8 @@ export class KVApi {
 	 * user's id.
 	 */
 	public async add(args: KVOpArgs & { member?: number | string }): Promise<boolean> {
-		return (await this.setMembership(args, 'add')).changed
+		const { changed } = await this.setMembership(args, 'add')
+		return changed
 	}
 
 	/**
@@ -412,18 +172,24 @@ export class KVApi {
 	public async remove(args: KVOpArgs & { member?: number | string }): Promise<boolean> {
 		const def = this.service.fieldDef(args.collection, args.field)
 		if (def?.kind === 'list') {
-			const r = await this.resolve(args, 'remove', args.member)
-			this.nonAtomic(r.def)
+			const r = await resolveTarget(this.ctx, args, 'remove', args.member)
+			assertAtomic(this.service, r.def)
 			if (args.member === undefined) {
 				throw new KVError('"member" (the item id) is required to remove a list item')
 			}
 			// Found and removed server-side: the list never travels to the application
 			const [removed] = await this.write([
-				['script', 'list_remove', [r.key, this.dirtyKey(r)], [String(r.id), String(args.member)]],
+				[
+					'script',
+					'list_remove',
+					[r.key, dirtyKeyOf(this.service, r)],
+					[String(r.id), String(args.member)],
+				],
 			])
 			return Number(removed) > 0
 		}
-		return (await this.setMembership(args, 'remove')).changed
+		const { changed } = await this.setMembership(args, 'remove')
+		return changed
 	}
 
 	/**
@@ -431,42 +197,33 @@ export class KVApi {
 	 * membership after the toggle.
 	 */
 	public async toggle(args: KVOpArgs & { member?: number | string }): Promise<boolean> {
-		return (await this.setMembership(args, 'toggle')).isMember
+		const { isMember } = await this.setMembership(args, 'toggle')
+		return isMember
 	}
 
 	/** @description Whether `member` (default: current user) is in the set. */
 	public async has(args: KVOpArgs & { member?: number | string }): Promise<boolean> {
-		const r = await this.resolve(args, 'read')
-		this.expect(r, 'set')
+		const r = await resolveTarget(this.ctx, args, 'read')
+		expectKind(r, 'set')
 		const [isMember] = (await this.service.driver.exec([
-			['sismember', r.key, this.member(args, r.req)],
+			['sismember', r.key, memberOf(args, r.req)],
 		])) as [number]
 		return Boolean(isMember)
 	}
 
 	/** @description All members of a set. */
 	public async members(args: KVOpArgs): Promise<string[]> {
-		const r = await this.resolve(args, 'read')
-		this.expect(r, 'set')
+		const r = await resolveTarget(this.ctx, args, 'read')
+		expectKind(r, 'set')
 		const [members] = (await this.service.driver.exec([['smembers', r.key]])) as [string[]]
 		return [...members].toSorted()
 	}
 
 	/** @description Remaining time to live of a value field in seconds (`null` = no expiry / missing). */
 	public async ttl(args: KVOpArgs): Promise<null | number> {
-		const r = await this.resolve(args, 'read')
+		const r = await resolveTarget(this.ctx, args, 'read')
 		const [ms] = (await this.service.driver.exec([['pttl', r.key]])) as [number]
 		return ms >= 0 ? Math.ceil(ms / 1000) : null
-	}
-
-	private member(args: { member?: number | string }, req: PayloadRequest): string {
-		if (args.member !== undefined && args.member !== null && args.member !== '') {
-			return String(args.member)
-		}
-		if (!req.user) {
-			throw new KVError('a member is required (no user on the request)', 401)
-		}
-		return String(req.user.id)
 	}
 
 	/**
@@ -477,9 +234,9 @@ export class KVApi {
 		args: KVOpArgs & { member?: number | string },
 		op: 'add' | 'remove' | 'toggle',
 	): Promise<{ changed: boolean; isMember: boolean }> {
-		const r = await this.resolve(args, op, args.member)
-		this.expect(r, 'set')
-		this.nonAtomic(r.def)
+		const r = await resolveTarget(this.ctx, args, op, args.member)
+		expectKind(r, 'set')
+		assertAtomic(this.service, r.def)
 		if (
 			args.member !== undefined &&
 			args.overrideAccess === false &&
@@ -489,16 +246,16 @@ export class KVApi {
 			// Users acting through the API may only add/remove themselves
 			throw new Forbidden(r.req.t)
 		}
-		const member = this.member(args, r.req)
+		const member = memberOf(args, r.req)
 		const [result] = await this.write([
 			[
 				'script',
 				'set_member',
-				[r.key, r.def.index ? this.indexKey(r) : '', this.dirtyKey(r)],
+				[r.key, r.def.index ? indexKeyOf(this.service, r) : '', dirtyKeyOf(this.service, r)],
 				[String(r.id), member, op],
 			],
 		])
-		const [changed, isMember] = (result as [number, number]) ?? [0, 0]
+		const [changed, isMember] = (result as [number, number] | undefined) ?? [0, 0]
 		return { changed: Boolean(changed), isMember: Boolean(isMember) }
 	}
 
@@ -516,12 +273,7 @@ export class KVApi {
 
 	/** @description Removes index entries of expired KV-collection documents. */
 	public async prune(): Promise<{ removed: number }> {
-		let removed = 0
-		const stores = (this.service as unknown as { stores?: Map<string, KVCollectionStore> }).stores
-		for (const store of stores?.values() ?? []) {
-			removed += await store.prune()
-		}
-		return { removed }
+		return pruneStores(this.service)
 	}
 
 	/**
@@ -529,42 +281,12 @@ export class KVApi {
 	 * kvJoin to existing data).
 	 */
 	public async reindexCollection(collection: string): Promise<{ documents: number }> {
-		const store = (
-			this.service as unknown as { stores?: Map<string, KVCollectionStore> }
-		).stores?.get(collection)
-		if (!store) {
-			throw new KVError(`"${collection}" is not a KV collection`, 404)
-		}
-		return store.reindex()
+		return reindexStore(this.service, collection)
 	}
 
 	/** @description Rebuilds the sorted-set index of an indexed attached field from KV values. */
 	public async reindex(args: { collection: string; field: string }): Promise<{ indexed: number }> {
-		const def = this.service.fieldDef(args.collection, args.field)
-		if (!def || !('index' in def) || !def.index) {
-			throw new KVError(`"${args.field}" is not an indexed KV field of "${args.collection}"`)
-		}
-		const prefix = this.service.keys.field(args.collection, '', '').replace(/:$/, '')
-		const keys = (await this.service.driver.keys(prefix)).filter((k) => k.endsWith(`:${def.name}`))
-		const indexKey = this.service.keys.fieldIndex(args.collection, def.name)
-		await this.service.driver.exec([['del', indexKey]])
-		let indexed = 0
-		for (const key of keys) {
-			const id = key.slice(prefix.length).split(':').slice(0, -1).join(':')
-			const r = { def, id, key, slug: args.collection }
-			let score: null | number = null
-			if (def.kind === 'set') {
-				score = toNumber((await this.service.driver.exec([['scard', r.key]]))[0])
-			} else {
-				const [raw] = await this.service.driver.exec([['get', r.key]])
-				score = this.service.scoreOf(def, def.kind === 'counter' ? raw : decodeValue(raw))
-			}
-			if (score !== null) {
-				await this.service.driver.exec([['zadd', indexKey, score, id]])
-				indexed++
-			}
-		}
-		return { indexed }
+		return reindexField(this.service, args)
 	}
 }
 

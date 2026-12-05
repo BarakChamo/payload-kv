@@ -1,5 +1,6 @@
 import type { Endpoint, PayloadHandler, PayloadRequest } from 'payload'
 
+import { defined } from '../utils/invariant.js'
 import {
 	errorResponse,
 	jsonResponse,
@@ -29,8 +30,8 @@ const handle =
 
 const params = (req: PayloadRequest, slug: string) => ({
 	collection: slug,
-	field: routeParam(req, 'field')!,
-	id: routeParam(req, 'id')!,
+	field: defined(routeParam(req, 'field'), 'the :field route parameter'),
+	id: defined(routeParam(req, 'id'), 'the :id route parameter'),
 	overrideAccess: false,
 	req,
 })
@@ -77,7 +78,7 @@ export const collectionEndpoints = (slug: string): Endpoint[] => [
 			const op = routeParam(req, 'op')
 			const body = await readJsonBody<Record<string, unknown>>(req)
 			const member = body.member as number | string | undefined
-			switch (op) {
+			switch (op ?? '') {
 				case 'incr': {
 					return jsonResponse({
 						value: await kv.incr({ ...p, by: body.by === undefined ? 1 : Number(body.by) }),
@@ -120,9 +121,9 @@ export const collectionEndpoints = (slug: string): Endpoint[] => [
  * node:crypto).
  */
 const safeEqual = (a: string, b: string): boolean => {
-	let diff = a.length ^ b.length
-	for (let i = 0; i < Math.max(a.length, b.length); i++) {
-		diff |= (a.charCodeAt(i) || 0) ^ (b.charCodeAt(i) || 0)
+	let diff = Math.abs(a.length - b.length)
+	for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
+		diff += Math.abs((a.codePointAt(i) ?? 0) - (b.codePointAt(i) ?? 0))
 	}
 	return diff === 0
 }
@@ -145,7 +146,7 @@ const authorizedMaintenance = async (
 	if (method !== 'post' || !req.user) {
 		return false
 	}
-	const adminSlug = req.payload.config.admin?.user
+	const adminSlug = req.payload.config.admin.user
 	if (adminSlug && req.user.collection !== adminSlug) {
 		return false
 	}
