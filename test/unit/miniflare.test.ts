@@ -51,5 +51,6 @@ describe('cloudflare driver on Miniflare', () => {
       ['get', 'doc'],
     ])
     expect(ns.operations).toEqual({ reads: 3, writes: 3 })
+    expect(ns.requests).toBe(4) // the three reads go out as one multi-key get
   })
 })

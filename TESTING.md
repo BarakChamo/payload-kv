@@ -9,7 +9,7 @@ No accounts or long-lived services are needed:
 
 | Suite | What it covers |
 |---|---|
-| `test/unit` (95) | Redis command engine (memory and emulated Cloudflare) incl. `SINTER`/`SUNION`/`SPOP` and the atomic scripts; Upstash protocol (`EVALSHA` with `EVAL` fallback for pipelines and MULTI, `upstash-sync-token`, timeouts and retries only for repeatable batches, guarded writes); read batcher coalescing (`MGET`/`ZMSCORE`/`SMISMEMBER`, dedupe, chunking); agreement of both KV-condition strategies for every operator; `where`/sort/pagination evaluator; key schema; config validation; Cloudflare driver on the real Workers runtime (Miniflare) incl. one read and one write per key per batch, no writes for unchanged keys, and TTLs under Cloudflare's minimum; Cloudflare retries (429, 5xx and network errors for the binding and REST, `Retry-After`, backoff, no retries for the daily quota or client errors, counters and their indexes staying together under per-key rate limits) |
+| `test/unit` (110) | Redis command engine (memory and emulated Cloudflare) incl. `SINTER`/`SUNION`/`SPOP` and the atomic scripts; Upstash protocol (`EVALSHA` with `EVAL` fallback for pipelines and MULTI, `upstash-sync-token`, timeouts and retries only for repeatable batches, guarded writes); read batcher coalescing (`MGET`/`ZMSCORE`/`SMISMEMBER`, dedupe, chunking); agreement of both KV-condition strategies for every operator; `where`/sort/pagination evaluator; key schema; config validation; Cloudflare driver on the real Workers runtime (Miniflare) incl. one read and one write per key per batch, no writes for unchanged keys, and TTLs under Cloudflare's minimum; Cloudflare retries (429, 5xx and network errors for the binding and REST, `Retry-After`, backoff, no retries for the daily quota or client errors, counters and their indexes staying together under per-key rate limits); Cloudflare bulk requests (one bulk read and one bulk write or delete per batch over REST, chunking at 100 / 10,000 keys and by size, retrying only the keys a bulk write reports as failed, multi-key `get` on the binding with a fallback for older runtimes, read-your-writes, bulk key listing) |
 | `test/int/fields` | Defaults, kvValue writes through documents, guards against counter overwrites, batching, `select`, field access, `depth`, REST and GraphQL reads, delete cleanup, rollback discarding KV writes |
 | `test/int/atomic` | incr under concurrency, set/clear, lists (trim, paging, remove), sets and `likedByMe`, access rules, REST endpoints, GraphQL mutation |
 | `test/int/query` | Every supported operator on indexed KV fields, REST coercion, `and`/`or` mixed with SQL, access control, `count`, KV sort with pagination and tie-breaks, reindex |
@@ -21,14 +21,14 @@ No accounts or long-lived services are needed:
 | `test/e2e` (Playwright) | Admin list showing and sorting by KV counters, atomic REST from the browser session, editing a document with KV fields, KV collection create/list/edit/delete in the admin, kvRef population |
 | `test/bench` (`npm run test:bench`) | Round trips, commands and database calls for common operations (numbers in [docs/performance.md](docs/performance.md)) |
 
-## Results (2026-12-04, release 0.1.6)
+## Results (2026-12-05)
 
 Payload 4 = 4.0.0-beta.12; Payload 3 = 3.94.2 (via `scripts/test-payload3.sh`).
 
 | | Payload 4 | Payload 3 |
 |---|---|---|
 | typecheck + lint + build | ✅ | ✅ (typecheck) |
-| unit | ✅ 95/95 | ✅ 95/95 |
+| unit | ✅ 110/110 | ✅ 95/95 (0.1.6) |
 | int · SQLite · memory | ✅ 121/121 | ✅ 121/121 |
 | int · Postgres · memory | ✅ 121/121 | ✅ 121/121 |
 | int · MongoDB · memory | ✅ 121/121 | ✅ 121/121 |
@@ -36,6 +36,7 @@ Payload 4 = 4.0.0-beta.12; Payload 3 = 3.94.2 (via `scripts/test-payload3.sh`).
 | int · Postgres · Redis (Upstash protocol) | ✅ 121/121 | — |
 | int · MongoDB · Redis (Upstash protocol) | ✅ 121/121 | — |
 | int · SQLite · Cloudflare driver | ✅ 121/121 | — |
+| int · Postgres · Cloudflare driver | ✅ 121/121 | — |
 | int · MongoDB · Cloudflare driver | ✅ 121/121 | — |
 | e2e · memory KV | ✅ 5/5 | ✅ 5/5 |
 
@@ -47,7 +48,9 @@ The Lua scripts ran on real Redis 7 (behind `serverless-redis-http`). Hosted Ups
 - `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`
 - `CLOUDFLARE_ACCOUNT_ID` / `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_KV_NAMESPACE_ID`
 
-Tests use random key prefixes and delete their keys afterwards. Cloudflare's free plan allows about 1,000 KV writes per day; when that quota is used up, Cloudflare answers `429 … free usage limit`, and the live tests report a skip with that reason instead of failing. Hosted services are used only when asked for: the live project sets `KV_LIVE=1`, and `KV_LIVE=1 TEST_KV=upstash npm run test:int` runs the whole integration matrix against hosted Upstash. Without `KV_LIVE=1`, tests always use the local backends even when `.env` has credentials. The same works for Cloudflare, but Cloudflare's API rate limit (about 1,200 requests per 5 minutes) makes that impractical for Cloudflare.
+Tests use random key prefixes and delete their keys afterwards. Cloudflare's free plan allows about 1,000 KV writes per day; when that quota is used up, Cloudflare answers `429 … free usage limit`, and the live tests report a skip with that reason instead of failing. Hosted services are used only when asked for: the live project sets `KV_LIVE=1`, and `KV_LIVE=1 TEST_KV=upstash npm run test:int` runs the whole integration matrix against hosted Upstash. Without `KV_LIVE=1`, tests always use the local backends even when `.env` has credentials. The same works for Cloudflare, but the matrix would use up the free plan's daily KV writes.
+
+Results on 2026-12-05: the live suites pass on both services, with nothing skipped. Upstash: 7/7. Cloudflare: 7/7, including the bulk read, write and delete endpoints (past the 100-key read limit), a batch taking exactly one bulk read and one bulk write, and the end-to-end Payload app.
 
 Results on 2026-12-01:
 - **Upstash** (database `payload-kv-tests`, us-east-1): driver checks pass, covering commands, Lua scripts via `EVAL` then `EVALSHA`, `cjson`, scripts inside MULTI, `SINTER`/`SUNION`, and the sync token. End-to-end passes 2/2, and the **full integration suite passes 72/72** against it (`KV_LIVE=1 TEST_KV=upstash npm run test:int`, about 7 minutes).

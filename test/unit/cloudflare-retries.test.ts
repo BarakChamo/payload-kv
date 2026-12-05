@@ -217,9 +217,12 @@ describe('REST API', () => {
     const d = cloudflareKVDriver({
       accountId: 'acc',
       apiToken: 'token',
-      fetch: (async (_url: string, init?: RequestInit) => {
+      fetch: (async (url: string, init?: RequestInit) => {
+        if (String(url).endsWith('/bulk/get')) {
+          return ok(JSON.stringify({ result: { values: { k: null } }, success: true }))
+        }
         if (init?.method === 'PUT') {
-          return ++puts === 1 ? error(429) : ok()
+          return ++puts === 1 ? error(429) : ok(JSON.stringify({ result: { successful_key_count: 1, unsuccessful_keys: [] }, success: true }))
         }
         return error(404)
       }) as typeof fetch,
