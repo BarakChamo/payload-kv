@@ -21,11 +21,12 @@ const freePort = (): number =>
 
 const portless = (args: string[]): string | undefined => {
 	try {
-		return execFileSync('portless', args, {
+		const output = execFileSync('portless', args, {
 			encoding: 'utf8',
 			stdio: ['ignore', 'pipe', 'ignore'],
 			timeout: 10_000,
 		}).trim()
+		return output === '' ? undefined : output
 	} catch {
 		return undefined
 	}
@@ -40,8 +41,8 @@ if (!process.env.E2E_BASE_URL) {
 		portless(['alias', 'payload-kv-e2e', String(port), '--force']) !== undefined
 	process.env.E2E_PORT = String(port)
 	process.env.E2E_PORTLESS_ALIAS = usePortless ? 'payload-kv-e2e' : ''
-	process.env.E2E_BASE_URL =
-		(usePortless && portless(['get', 'payload-kv-e2e'])) || `http://localhost:${port}`
+	const portlessURL = usePortless ? portless(['get', 'payload-kv-e2e']) : undefined
+	process.env.E2E_BASE_URL = portlessURL ?? `http://localhost:${port}`
 }
 const port = Number(process.env.E2E_PORT)
 const baseURL = process.env.E2E_BASE_URL

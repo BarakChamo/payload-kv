@@ -24,10 +24,9 @@ export const BLOCKS = 'rate-limit-blocks'
  * `withRateLimit`).
  */
 export class RateLimitError extends APIError {
-	public constructor(
-		rule: RateLimitRule,
-		public result: RateLimitResult,
-	) {
+	public readonly result: RateLimitResult
+
+	public constructor(rule: RateLimitRule, result: RateLimitResult) {
 		super(
 			result.blockedUntil
 				? 'Too many requests: temporarily blocked.'
@@ -40,6 +39,8 @@ export class RateLimitError extends APIError {
 			},
 			true,
 		)
+		this.name = 'RateLimitError'
+		this.result = result
 	}
 }
 
@@ -47,10 +48,17 @@ export class RateLimitError extends APIError {
  * @description The client's IP address. Only trust X-Forwarded-For behind a proxy that sets it
  * (Vercel, Cloudflare, a load balancer); otherwise clients can pick their own.
  */
-export const ipOf = (req: PayloadRequest): string =>
-	req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-	req.headers.get('x-real-ip') ||
-	'unknown'
+export const ipOf = (req: PayloadRequest): string => {
+	const forwarded = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
+	if (forwarded) {
+		return forwarded
+	}
+	const realIP = req.headers.get('x-real-ip')
+	if (realIP) {
+		return realIP
+	}
+	return 'unknown'
+}
 
 /** @description Signed-in users are limited per account (across devices and IPs), others per IP. */
 export const clientOf = (req: PayloadRequest): string =>
@@ -59,6 +67,15 @@ export const clientOf = (req: PayloadRequest): string =>
 /** @description Only limit traffic from outside: REST and GraphQL, not your own Local API calls. */
 export const isExternal = (req: PayloadRequest): boolean =>
 	req.payloadAPI === 'REST' || req.payloadAPI === 'GraphQL'
+
+const rateLimitHeaders = (r: RateLimitResult): Record<string, string> => {
+	const resetSeconds = Math.max(0, Math.ceil((r.resetAt - Date.now()) / 1000))
+	return {
+		'ratelimit-limit': String(r.limit),
+		'ratelimit-remaining': String(r.remaining),
+		'ratelimit-reset': String(resetSeconds),
+	}
+}
 
 export const createLimits = (limiter: RateLimiter) => {
 	/**
@@ -92,8 +109,9 @@ export const createLimits = (limiter: RateLimiter) => {
 				overrideAccess: true,
 			})
 		}
-		if (req.user && req.user.collection === 'users') {
-			// Per-account tally for admins: sortable "who hits the limits most"
+		if (req.user) {
+			// Per-account tally for admins: sortable "who hits the limits most". `users` is the only
+			// Auth collection here; with several, check `req.user.collection` first.
 			await getKV(req.payload).incr({
 				collection: 'users',
 				field: 'rateLimited',
@@ -140,9 +158,3 @@ export const createLimits = (limiter: RateLimiter) => {
 }
 
 export type Limits = ReturnType<typeof createLimits>
-
-const rateLimitHeaders = (r: RateLimitResult): Record<string, string> => ({
-	'ratelimit-limit': String(r.limit),
-	'ratelimit-remaining': String(r.remaining),
-	'ratelimit-reset': String(Math.max(0, Math.ceil((r.resetAt - Date.now()) / 1000))),
-})

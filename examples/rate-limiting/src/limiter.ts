@@ -91,15 +91,15 @@ export const createRateLimiter = (
 				}
 			}
 
-			// When will a request of the same cost fit again?
-			let waitUntil: number
-			if (cur + cost <= rule.limit && prev > 0) {
-				// Later in this window, once enough of the previous window has slid out
-				waitUntil = start + w * (1 - (rule.limit - cur - cost) / prev)
-			} else {
-				// In the next window, where this window's count becomes the (shrinking) previous one
-				waitUntil = start + w + w * Math.max(0, 1 - (rule.limit - cost) / cur)
-			}
+			/*
+			 * When will a request of the same cost fit again? Later in this window, once enough of the
+			 * previous window has slid out; otherwise in the next window, where this window's count
+			 * becomes the (shrinking) previous one.
+			 */
+			const waitUntil =
+				cur + cost <= rule.limit && prev > 0
+					? start + w * (1 - (rule.limit - cur - cost) / prev)
+					: start + w + w * Math.max(0, 1 - (rule.limit - cost) / cur)
 			return {
 				allowed: false,
 				limit: rule.limit,

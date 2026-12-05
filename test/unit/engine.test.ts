@@ -5,23 +5,8 @@ import { memoryDriver } from '../../src/drivers/memory.js'
 import type { KVDriver } from '../../src/drivers/types.js'
 import { normalizeReply, toRedisArgs } from '../../src/drivers/upstash.js'
 import { ReadBatcher } from '../../src/service.js'
-
-/**
- * @description A tiny in-memory Workers KV namespace (the real one is exercised with Miniflare in
- * the int suite).
- */
-const fakeNamespace = () => {
-	const map = new Map<string, string>()
-	return {
-		delete: async (k: string) => void map.delete(k),
-		get: async (k: string) => map.get(k) ?? null,
-		list: async ({ prefix = '' }: { prefix?: string }) => ({
-			keys: [...map.keys()].filter((k) => k.startsWith(prefix)).map((name) => ({ name })),
-			list_complete: true,
-		}),
-		put: async (k: string, v: string) => void map.set(k, v),
-	}
-}
+import { defined } from '../../src/utils/invariant.js'
+import { fakeNamespace, requestBody } from './drivers-fakes.js'
 
 const drivers: [string, (now: () => number) => KVDriver][] = [
 	['memory', (now) => memoryDriver({ now })],
@@ -56,7 +41,8 @@ describe.each(drivers)('command engine: %s', (_name, make) => {
 			['x', null, '3.5'],
 		])
 		await d.exec([['set', 't', 'v', { ex: 10 }]])
-		expect((await d.exec([['pttl', 't']]))[0]).toBe(10_000)
+		const [pttl] = await d.exec([['pttl', 't']])
+		expect(pttl).toBe(10_000)
 		clock += 10_001
 		await expect(
 			d.exec([
@@ -174,8 +160,9 @@ describe.each(drivers)('command engine: %s', (_name, make) => {
 			['sadd', 'pre:b', 'x'],
 			['set', 'other', '1'],
 		])
-		await expect(d.exec([['lpush', 'pre:a', 'x']])).rejects.toThrow(/WRONGTYPE/)
-		expect((await d.keys('pre:')).toSorted()).toStrictEqual(['pre:a', 'pre:b'])
+		await expect(d.exec([['lpush', 'pre:a', 'x']])).rejects.toThrow(/WRONGTYPE/u)
+		const keys = await d.keys('pre:')
+		expect(keys.toSorted()).toStrictEqual(['pre:a', 'pre:b'])
 	})
 })
 
@@ -226,7 +213,7 @@ describe('upstash protocol', () => {
 		const { upstashDriver } = await import('../../src/drivers/upstash.js')
 		const calls: { body: unknown; url: string }[] = []
 		const fetchMock = (async (url: string, init: RequestInit) => {
-			calls.push({ body: JSON.parse(String(init.body)), url })
+			calls.push({ body: requestBody(init), url })
 			expect((init.headers as Record<string, string>).authorization).toBe('Bearer tok')
 			return Response.json([{ result: 'OK' }, { result: '7' }])
 		}) as unknown as typeof fetch
@@ -246,7 +233,7 @@ describe('upstash protocol', () => {
 			'https://redis.example/pipeline',
 			'https://redis.example/multi-exec',
 		])
-		expect(calls[0]!.body).toStrictEqual([
+		expect(defined(calls[0], 'first request').body).toStrictEqual([
 			['SET', 'a', '1'],
 			['GET', 'a'],
 		])
@@ -259,8 +246,8 @@ describe('upstash protocol', () => {
 			token: 't',
 			url: 'https://x',
 		})
-		await expect(d.exec([['get', 'a']])).rejects.toThrow(/WRONGTYPE/)
-		expect(() => upstashDriver({ token: '', url: '' })).toThrow(/requires/)
+		await expect(d.exec([['get', 'a']])).rejects.toThrow(/WRONGTYPE/u)
+		expect(() => upstashDriver({ token: '', url: '' })).toThrow(/requires/u)
 	})
 })
 
