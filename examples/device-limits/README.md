@@ -5,13 +5,14 @@ Account sharing limits like the ones streaming services use. Built with `payload
 - **Last login.** `lastLoginAt` and `loginCount` are stored in KV. They read like normal user fields, and `lastLoginAt` can also be sorted and filtered.
 - **At most 3 connected devices per account.** A device stays connected while it is active. After 1 hour without activity it is disconnected and its slot frees up. Signing in on a fourth device is refused with a list of the connected ones, so the person can sign one out.
 
-| File                                             | What it shows                                                                                                                 |
-| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| [`src/collections.ts`](src/collections.ts)       | `users` with KV fields and login/logout hooks; the `device-sessions` collection, stored only in KV, with a rolling 1-hour TTL |
-| [`src/devices.ts`](src/devices.ts)               | The policy: `claimDevice`, `requireDevice`, `releaseDevice`, the `withDevice` endpoint wrapper and the account endpoints      |
-| [`src/config.ts`](src/config.ts)                 | The Payload config: the plugin, plus an app endpoint (`POST /api/play`) that only connected devices can call                  |
-| [`src/payload.config.ts`](src/payload.config.ts) | A production setup: Postgres plus Upstash Redis                                                                               |
-| [`device-limits.test.ts`](device-limits.test.ts) | The behavior end to end, on SQLite plus the memory driver, with a fake clock                                                  |
+| File                                                       | What it shows                                                                                                                 |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| [`src/collections.ts`](src/collections.ts)                 | `users` with KV fields and login/logout hooks; the `device-sessions` collection, stored only in KV, with a rolling 1-hour TTL |
+| [`src/devices.ts`](src/devices.ts)                         | The policy: `claimDevice`, `requireDevice`, `releaseDevice`, the `withDevice` endpoint wrapper and the account endpoints      |
+| [`src/not-connected-error.ts`](src/not-connected-error.ts) | `DeviceNotConnectedError`, the 401 sent to a device that is no longer connected                                               |
+| [`src/config.ts`](src/config.ts)                           | The Payload config: the plugin, plus an app endpoint (`POST /api/play`) that only connected devices can call                  |
+| [`src/payload.config.ts`](src/payload.config.ts)           | A production setup: Postgres plus Upstash Redis                                                                               |
+| [`device-limits.test.ts`](device-limits.test.ts)           | The behavior end to end, on SQLite plus the memory driver, with a fake clock                                                  |
 
 ## How it works
 

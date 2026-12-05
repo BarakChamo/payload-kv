@@ -193,6 +193,17 @@
 			"rules": { "node/no-process-env": "off" }
 		},
 		{
+			// Config-time code that must finish before the config object exists: Playwright doesn't await
+			// a promised config, and the dev Payload config is loaded synchronously.
+			"files": ["playwright.config.ts", "test/helpers/local-redis.ts"],
+			"rules": { "node/no-sync": "off" }
+		},
+		{
+			// Next.js (Turbopack) leaves import.meta.dirname undefined when it bundles the dev config.
+			"files": ["dev/payload.config.ts"],
+			"rules": { "unicorn/prefer-import-meta-properties": "off" }
+		},
+		{
 			"files": ["test/**", "dev/**", "examples/**", "scripts/**", "**/*.config.ts"],
 			"rules": {
 				// Tests, the dev app and examples choose databases and services from the environment.

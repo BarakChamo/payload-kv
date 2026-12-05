@@ -5,7 +5,7 @@ import {
 	cloudflareKVDriver,
 	withKVRetries,
 } from '../../src/drivers/cloudflare.js'
-import { workersKVNamespace } from '../helpers/workersKV.js'
+import { workersKVNamespace } from '../helpers/workers-kv.js'
 import { bindingWithGet, singleKeyBinding, stringKeyBinding } from './cloudflare-binding-fakes.js'
 import { scripted } from './cloudflare-fakes.js'
 

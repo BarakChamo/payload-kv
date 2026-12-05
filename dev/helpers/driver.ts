@@ -2,7 +2,7 @@ import type { KVDriver } from 'payload-kv'
 import { memoryDriver } from 'payload-kv/memory'
 import { upstashDriver } from 'payload-kv/upstash'
 
-import { LOCAL_REDIS_TOKEN, localRedisURL } from '../../test/helpers/localRedis.js'
+import { LOCAL_REDIS_TOKEN, localRedisURL } from '../../test/helpers/local-redis.js'
 
 const g = globalThis as { payloadKVDevDriver?: KVDriver }
 

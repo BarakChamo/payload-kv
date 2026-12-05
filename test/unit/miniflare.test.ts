@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
 import { cloudflareKVDriver } from '../../src/drivers/cloudflare.js'
 import type { KVDriver } from '../../src/drivers/types.js'
-import { workersKVNamespace } from '../helpers/workersKV.js'
+import { workersKVNamespace } from '../helpers/workers-kv.js'
 
 /** @description The Cloudflare driver against the real Workers KV runtime (Miniflare / workerd). */
 let mf: Miniflare | undefined

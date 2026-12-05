@@ -7,7 +7,7 @@ import {
 	withKVRetries,
 } from '../../src/drivers/cloudflare.js'
 import { defined } from '../../src/utils/invariant.js'
-import { workersKVNamespace } from '../helpers/workersKV.js'
+import { workersKVNamespace } from '../helpers/workers-kv.js'
 import { rejectKey, restAPI, restOptions as opts, scripted } from './cloudflare-fakes.js'
 
 describe('REST bulk calls', () => {
