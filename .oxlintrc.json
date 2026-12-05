@@ -149,6 +149,13 @@
 		"vitest/max-expects": "off",
 		// Payload serializes absent values as null; tests and schemas mirror the wire as it is.
 		"unicorn/no-null": "off",
+		// Plugin code adapts Payload's loosely typed hook and adapter arguments (`unknown`, `Record`,
+		// generated collection types it can't know), which takes a cast at each boundary; the rule
+		// would flag every one. Casts stay reviewed by hand, and tsc still rejects impossible ones.
+		"typescript/no-unsafe-type-assertion": "off",
+		// Truthiness checks on optional strings, numbers and objects are idiomatic here; spelling each
+		// as `!== undefined && !== ''` would hide the intent. Unnecessary conditions are still errors.
+		"typescript/strict-boolean-expressions": "off",
 		// Type aliases, not interfaces: Payload's option types take `Record<string, unknown>`, which an
 		// interface (no implicit index signature) can't be assigned to.
 		"typescript/consistent-type-definitions": ["error", "type"],
