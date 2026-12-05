@@ -325,7 +325,7 @@ export const sortDocs = (docs: Doc[], sort: unknown, fields: FlattenedField[]): 
 		const v = valuesAt(doc, keys[i]!.path)[0]
 		return coerce(normalizeStored(v), infos[i]!.type)
 	}
-	return [...docs].sort((a, b) => {
+	return [...docs].toSorted((a, b) => {
 		for (let i = 0; i < keys.length; i++) {
 			const va = valueOf(a, i)
 			const vb = valueOf(b, i)

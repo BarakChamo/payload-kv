@@ -175,7 +175,7 @@ describe.each(drivers)('command engine: %s', (_name, make) => {
 			['set', 'other', '1'],
 		])
 		await expect(d.exec([['lpush', 'pre:a', 'x']])).rejects.toThrow(/WRONGTYPE/)
-		expect((await d.keys('pre:')).sort()).toStrictEqual(['pre:a', 'pre:b'])
+		expect((await d.keys('pre:')).toSorted()).toStrictEqual(['pre:a', 'pre:b'])
 	})
 })
 

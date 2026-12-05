@@ -162,7 +162,7 @@ const intersect = (sets: string[][]): string[] => {
 	if (sets.length === 0) {
 		return []
 	}
-	const sorted = [...sets].sort((a, b) => a.length - b.length)
+	const sorted = [...sets].toSorted((a, b) => a.length - b.length)
 	let result = new Set(sorted[0])
 	for (const s of sorted.slice(1)) {
 		const other = new Set(s)
@@ -595,11 +595,13 @@ export class KVCollectionStore {
 				({ i }) => exists[i] !== null && (!withTTL || expiries[i] === null || expiries[i]! > now),
 			)
 		if (source === 'id') {
-			return live.map((x) => x.id).sort((a, b) => (desc ? b.localeCompare(a) : a.localeCompare(b)))
+			return live
+				.map((x) => x.id)
+				.toSorted((a, b) => (desc ? b.localeCompare(a) : a.localeCompare(b)))
 		}
 		return live
 			.map(({ i, id }) => ({ id, score: scores[i] ?? null }))
-			.sort((a, b) => {
+			.toSorted((a, b) => {
 				if (a.score === b.score) {
 					return b.id.localeCompare(a.id)
 				}

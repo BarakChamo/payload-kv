@@ -983,7 +983,7 @@ const readJoin = async (
 					score: scores[i] === null || scores[i] === undefined ? null : Number(scores[i]),
 				}))
 				.filter((x): x is { rid: string; score: number } => x.score !== null)
-				.sort((a, b) =>
+				.toSorted((a, b) =>
 					a.score === b.score
 						? b.rid.localeCompare(a.rid)
 						: desc

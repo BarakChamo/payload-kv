@@ -38,7 +38,7 @@ describe.each([
 			['sinter', 'a', 'missing'],
 		])) as string[][]
 		expect(inter).toStrictEqual(['3'])
-		expect([...union!].sort()).toStrictEqual(['1', '2', '3', '9'])
+		expect([...union!].toSorted()).toStrictEqual(['1', '2', '3', '9'])
 		expect(empty).toStrictEqual([])
 		const [popped] = (await d.exec([['spop', 'a', 2]])) as [string[]]
 		expect(popped).toHaveLength(2)
@@ -245,7 +245,7 @@ describe('read batcher: coalescing', () => {
 		])
 		expect(results).toStrictEqual(['1', '2', null, 5, [7, 5, null], null, 1, 0, 1])
 		expect(sent).toHaveLength(1)
-		const ops = sent[0]!.map((c) => c[0]).sort()
+		const ops = sent[0]!.map((c) => c[0]).toSorted()
 		expect(ops).toStrictEqual(['mget', 'scard', 'smismember', 'zmscore'])
 		expect(b.stats).toMatchObject({ batches: 1, commandsIn: 9, commandsOut: 4 })
 	})
@@ -364,7 +364,7 @@ describe('review regressions', () => {
 		expect([backwards, overflowed].toSorted()).toStrictEqual([overflowed, backwards])
 		expect(time(backwards)).toBe(t0 + 1)
 		const ids = Array.from({ length: 2000 }, () => ulid(t0 + 5))
-		expect([...ids].sort()).toStrictEqual(ids)
+		expect([...ids].toSorted()).toStrictEqual(ids)
 		expect(new Set(ids).size).toBe(ids.length)
 	})
 })

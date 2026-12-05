@@ -48,82 +48,82 @@ const titles = async (args: Record<string, unknown>) => {
 
 describe('where on KV fields', () => {
 	test('range operators, including documents without KV data (counter default 0)', async () => {
-		expect((await titles({ where: { views: { greater_than: 5 } } })).sort()).toStrictEqual([
+		expect((await titles({ where: { views: { greater_than: 5 } } })).toSorted()).toStrictEqual([
 			'a',
 			'd',
 		])
-		expect((await titles({ where: { views: { greater_than_equal: 5 } } })).sort()).toStrictEqual([
-			'a',
-			'b',
-			'd',
-			'e',
-		])
-		expect((await titles({ where: { views: { less_than: 5 } } })).sort()).toStrictEqual(['c'])
-		expect((await titles({ where: { views: { less_than_equal: 5 } } })).sort()).toStrictEqual([
+		expect(
+			(await titles({ where: { views: { greater_than_equal: 5 } } })).toSorted(),
+		).toStrictEqual(['a', 'b', 'd', 'e'])
+		expect((await titles({ where: { views: { less_than: 5 } } })).toSorted()).toStrictEqual(['c'])
+		expect((await titles({ where: { views: { less_than_equal: 5 } } })).toSorted()).toStrictEqual([
 			'b',
 			'c',
 			'e',
 		])
-		expect((await titles({ where: { views: { equals: 0 } } })).sort()).toStrictEqual(['c'])
-		expect((await titles({ where: { views: { not_equals: 5 } } })).sort()).toStrictEqual([
+		expect((await titles({ where: { views: { equals: 0 } } })).toSorted()).toStrictEqual(['c'])
+		expect((await titles({ where: { views: { not_equals: 5 } } })).toSorted()).toStrictEqual([
 			'a',
 			'c',
 			'd',
 		])
-		expect((await titles({ where: { views: { in: [5, 20] } } })).sort()).toStrictEqual([
+		expect((await titles({ where: { views: { in: [5, 20] } } })).toSorted()).toStrictEqual([
 			'b',
 			'd',
 			'e',
 		])
-		expect((await titles({ where: { views: { in: [0, 10] } } })).sort()).toStrictEqual(['a', 'c'])
-		expect((await titles({ where: { views: { not_in: [5, 0] } } })).sort()).toStrictEqual([
+		expect((await titles({ where: { views: { in: [0, 10] } } })).toSorted()).toStrictEqual([
+			'a',
+			'c',
+		])
+		expect((await titles({ where: { views: { not_in: [5, 0] } } })).toSorted()).toStrictEqual([
 			'a',
 			'd',
 		])
 	})
 
 	test('values without a default: missing values never match comparisons', async () => {
-		expect((await titles({ where: { score: { greater_than: 0 } } })).sort()).toStrictEqual([
+		expect((await titles({ where: { score: { greater_than: 0 } } })).toSorted()).toStrictEqual([
 			'a',
 			'c',
 			'e',
 		])
-		expect((await titles({ where: { score: { exists: false } } })).sort()).toStrictEqual(['b'])
-		expect((await titles({ where: { score: { exists: true } } })).sort()).toStrictEqual([
+		expect((await titles({ where: { score: { exists: false } } })).toSorted()).toStrictEqual(['b'])
+		expect((await titles({ where: { score: { exists: true } } })).toSorted()).toStrictEqual([
 			'a',
 			'c',
 			'd',
 			'e',
 		])
-		expect((await titles({ where: { score: { less_than: 0 } } })).sort()).toStrictEqual(['d'])
+		expect((await titles({ where: { score: { less_than: 0 } } })).toSorted()).toStrictEqual(['d'])
 	})
 
 	test('REST query strings are coerced', async () => {
 		const res = await t.api('GET', '/posts?where[views][greater_than]=5&limit=100', { as: 'admin' })
 		const body = await res.json()
 		expect(res.status).toBe(200)
-		expect(body.docs.map((d: { title: string }) => d.title).sort()).toStrictEqual(['a', 'd'])
+		expect(body.docs.map((d: { title: string }) => d.title).toSorted()).toStrictEqual(['a', 'd'])
 	})
 
 	test('combined with SQL conditions, and/or, and access control', async () => {
 		expect(
 			(
 				await titles({ where: { category: { equals: 'news' }, views: { greater_than: 5 } } })
-			).sort(),
+			).toSorted(),
 		).toStrictEqual(['a'])
 		expect(
 			(
 				await titles({
 					where: { or: [{ views: { greater_than: 15 } }, { category: { equals: 'life' } }] },
 				})
-			).sort(),
+			).toSorted(),
 		).toStrictEqual(['d', 'e'])
 		expect(
 			(
 				await titles({
 					where: { and: [{ views: { greater_than: 1 } }, { likes: { greater_than_equal: 1 } }] },
 				})
-			).sort(),
+			).toSorted(),
 		).toStrictEqual(['a', 'e'])
 		// Viewers can't read unpublished d
 		const res = await t.api('GET', '/posts?where[views][greater_than]=5', { as: 'alice' })

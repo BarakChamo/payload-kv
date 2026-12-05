@@ -52,7 +52,7 @@ const parseBound = (bound: ScoreBound, isMin: boolean): { exclusive: boolean; va
 }
 
 const sortedZ = (z: Record<string, number>): [string, number][] =>
-	Object.entries(z).sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+	Object.entries(z).toSorted((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
 
 const normRange = (len: number, start: number, stop: number): [number, number] => {
 	let s = start < 0 ? len + start : start

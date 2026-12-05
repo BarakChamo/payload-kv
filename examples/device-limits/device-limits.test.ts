@@ -162,7 +162,7 @@ describe('example: last login + device limits', () => {
 			id: u.id,
 			overrideAccess: true,
 		})) as unknown as KVUser
-		expect(user.devices.map((d) => d.deviceId).sort()).toStrictEqual([
+		expect(user.devices.map((d) => d.deviceId).toSorted()).toStrictEqual([
 			'laptop-0001',
 			'phone-0001',
 			'tv-000001',

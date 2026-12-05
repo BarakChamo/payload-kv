@@ -256,7 +256,7 @@ describe('queries on KV fields', () => {
 			if (queries[i]!.sort) {
 				expect(got).toStrictEqual(expected[i])
 			} else {
-				expect([...got].sort()).toStrictEqual([...expected[i]!].sort())
+				expect([...got].toSorted()).toStrictEqual([...expected[i]!].toSorted())
 			}
 		}
 		const { totalDocs } = await t.payload.count({
@@ -373,7 +373,7 @@ describe('KV collections', () => {
 		expect(res.totalDocs).toBeGreaterThanOrEqual(80)
 		expect(mgetKeys()).toBe(5)
 		expect(res.docs.map((d) => (d as unknown as { seats: number }).seats)).toStrictEqual(
-			res.docs.map((d) => (d as unknown as { seats: number }).seats).sort((a, b) => a - b),
+			res.docs.map((d) => (d as unknown as { seats: number }).seats).toSorted((a, b) => a - b),
 		)
 	})
 
@@ -672,7 +672,7 @@ describe('access-checked atomic operations', () => {
 		expect(
 			Object.keys(calls)
 				.filter((k) => k.endsWith(':posts'))
-				.sort(),
+				.toSorted(),
 		).toStrictEqual(['count:posts'])
 		expect(calls['count:posts']).toHaveLength(2)
 	})

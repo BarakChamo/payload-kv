@@ -235,7 +235,7 @@ describe('KV collections', () => {
 		})
 
 		expect(
-			(await codes({ where: scoped({ status: { equals: 'confirmed' } }) })).sort(),
+			(await codes({ where: scoped({ status: { equals: 'confirmed' } }) })).toSorted(),
 		).toStrictEqual(['F-5', 'F-6', 'F-7'])
 		await expect(
 			codes({ sort: '-seats', where: scoped({ seats: { greater_than: 4 } }) }),
@@ -244,7 +244,7 @@ describe('KV collections', () => {
 			codes({ sort: 'seats', where: scoped({ seats: { less_than_equal: 2 } }) }),
 		).resolves.toStrictEqual(['F-1', 'F-2'])
 		expect(
-			(await codes({ where: scoped({ 'meta.source': { equals: 'app' } }) })).sort(),
+			(await codes({ where: scoped({ 'meta.source': { equals: 'app' } }) })).toSorted(),
 		).toStrictEqual(['F-2', 'F-4', 'F-6'])
 		await expect(codes({ where: scoped({ tags: { contains: 'vip' } }) })).resolves.toStrictEqual([
 			'F-3',
@@ -257,9 +257,9 @@ describe('KV collections', () => {
 				await codes({
 					where: scoped({ or: [{ seats: { equals: 1 } }, { status: { equals: 'confirmed' } }] }),
 				})
-			).sort(),
+			).toSorted(),
 		).toStrictEqual(['F-1', 'F-5', 'F-6', 'F-7'])
-		expect((await codes({ where: scoped({ seats: { in: '2,3' } }) })).sort()).toStrictEqual([
+		expect((await codes({ where: scoped({ seats: { in: '2,3' } }) })).toSorted()).toStrictEqual([
 			'F-2',
 			'F-3',
 		])

@@ -449,7 +449,7 @@ export class KVApi {
 		const r = await this.resolve(args, 'read')
 		this.expect(r, 'set')
 		const [members] = (await this.service.driver.exec([['smembers', r.key]])) as [string[]]
-		return [...members].sort()
+		return [...members].toSorted()
 	}
 
 	/** @description Remaining time to live of a value field in seconds (`null` = no expiry / missing). */

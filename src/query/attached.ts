@@ -632,7 +632,7 @@ export class AttachedQuery {
 		// Equal scores inside the page keep the database tie-break order (same as the general path)
 		const ordered = dbOrder
 			.map((id, i) => ({ i, id, score: pageScores.get(id)! }))
-			.sort((a, b) =>
+			.toSorted((a, b) =>
 				a.score === b.score ? a.i - b.i : desc ? b.score - a.score : a.score - b.score,
 			)
 			.map((o) => o.id)

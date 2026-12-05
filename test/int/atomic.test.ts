@@ -117,7 +117,9 @@ describe('Local API', () => {
 		await expect(kv.add({ ...base, member: 'x' })).resolves.toBe(true)
 		await expect(kv.add({ ...base, member: 'x' })).resolves.toBe(false)
 		await expect(kv.toggle({ ...base, member: String(t.users.alice.id) })).resolves.toBe(true)
-		await expect(kv.members(base)).resolves.toStrictEqual([String(t.users.alice.id), 'x'].sort())
+		await expect(kv.members(base)).resolves.toStrictEqual(
+			[String(t.users.alice.id), 'x'].toSorted(),
+		)
 		await expect(kv.has({ ...base, member: 'x' })).resolves.toBe(true)
 		const asAlice = await (await t.api('GET', `/posts/${post.id}`, { as: 'alice' })).json()
 		expect(asAlice).toMatchObject({ likedByMe: true, likes: 2 })

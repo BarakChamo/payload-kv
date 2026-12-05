@@ -68,7 +68,7 @@ describe('cloudflare driver on Miniflare', () => {
 		await expect(
 			d.exec([['script', 'incr', ['c', '', ''], ['doc', 7, 0, '', 5]]]),
 		).resolves.toStrictEqual(['5'])
-		expect((await d.keys('s')).sort()).toStrictEqual(['s', 's2'])
+		expect((await d.keys('s')).toSorted()).toStrictEqual(['s', 's2'])
 	})
 
 	test('a batch reads each key once and writes each changed key once', async () => {

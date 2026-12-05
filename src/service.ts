@@ -323,7 +323,7 @@ export class KVService {
 			case 'set': {
 				if (def.expose === 'members') {
 					const raw = (await this.batcher.load(['smembers', key])) as string[]
-					value = raw?.length ? [...raw].sort() : null
+					value = raw?.length ? [...raw].toSorted() : null
 				} else {
 					// The index holds the member count (kept by the same atomic script as the set), so one
 					// ZMSCORE answers the whole page; a missing entry means no members
@@ -482,7 +482,7 @@ export class KVService {
 				return Array.isArray(raw) && raw.length > 0 ? raw.map(decodeValue) : null
 			}
 			case 'set': {
-				return Array.isArray(raw) && raw.length > 0 ? [...raw].map(String).sort() : null
+				return Array.isArray(raw) && raw.length > 0 ? [...raw].map(String).toSorted() : null
 			}
 			default: {
 				return null

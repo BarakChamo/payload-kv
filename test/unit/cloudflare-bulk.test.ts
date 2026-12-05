@@ -141,13 +141,13 @@ describe('REST bulk calls', () => {
 			['get', 'missing'],
 		])
 		expect(out).toStrictEqual([2, 1, 5, 'OK', 'OK', 1, 'y', null])
-		expect(api.routes().sort()).toStrictEqual(['bulk delete', 'bulk get', 'bulk put'])
+		expect(api.routes().toSorted()).toStrictEqual(['bulk delete', 'bulk get', 'bulk put'])
 		const read = api.calls.find((c) => c.route === 'bulk get')!.body as {
 			keys: string[]
 			type: string
 		}
 		expect(read.type).toBe('text')
-		expect(read.keys.sort()).toStrictEqual([
+		expect(read.keys.toSorted()).toStrictEqual([
 			'doc',
 			'idx',
 			'keep',
@@ -161,7 +161,7 @@ describe('REST bulk calls', () => {
 			expiration_ttl?: number
 			key: string
 		}[]
-		expect(written.map((e) => e.key).sort()).toStrictEqual(['doc', 'idx', 'n', 'tiny', 'z'])
+		expect(written.map((e) => e.key).toSorted()).toStrictEqual(['doc', 'idx', 'n', 'tiny', 'z'])
 		expect(written.find((e) => e.key === 'doc')!.expiration_ttl).toBeGreaterThanOrEqual(3599)
 		expect(written.find((e) => e.key === 'tiny')!.expiration_ttl).toBe(60) // Cloudflare's minimum
 		expect(written.find((e) => e.key === 'idx')!.expiration_ttl).toBeUndefined()
@@ -230,7 +230,7 @@ describe('REST bulk calls', () => {
 			['b'],
 			['b'],
 		])
-		expect([...api.data.keys()].sort()).toStrictEqual(['a', 'b', 'c'])
+		expect([...api.data.keys()].toSorted()).toStrictEqual(['a', 'b', 'c'])
 	})
 
 	test('keys that keep failing end in an error naming them', async () => {
@@ -331,7 +331,7 @@ describe('REST bulk calls', () => {
 		])
 		t += 10_000
 		const before = ns.requests
-		expect((await d.keys('p:')).sort()).toStrictEqual(['p:live', 'p:other'])
+		expect((await d.keys('p:')).toSorted()).toStrictEqual(['p:live', 'p:other'])
 		expect(ns.requests - before).toBe(3) // List, one multi-key get, delete of the expired key
 	})
 })

@@ -65,7 +65,7 @@ describe.skipIf(!url || !token)('upstash driver (live)', () => {
 				['sunion', `${p}:x`, `${p}:y`],
 			])) as string[][]
 			expect(inter).toStrictEqual(['2'])
-			expect([...union!].sort()).toStrictEqual(['1', '2', '3'])
+			expect([...union!].toSorted()).toStrictEqual(['1', '2', '3'])
 			expect((await d.keys(`${p}:`)).length).toBeGreaterThanOrEqual(10)
 			expect(seen.some((s) => s)).toBe(true) // Sync token round-trips
 		} finally {
