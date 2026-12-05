@@ -6,22 +6,22 @@ payload-kv is built to cost one round trip per operation where it can, and never
 
 Measured with `npm run test:bench` on the in-memory driver.
 
-| Operation | Round trips | KV commands | Notes |
-|---|---|---|---|
-| `find` 100 posts, every KV field (Local, REST or GraphQL) | 1 | 202 (was 800) | 1 `MGET` for all scalar fields, 1 `ZMSCORE` for indexed set counts, 1 `LRANGE` per list and 1 `ZRANGE` per `kvJoin` |
-| `find` 100 posts, `select: { views }` | 1 | 1 | |
-| `where: { views: { greater_than: 90 } }` | 1 | 2 | |
-| `sort: '-views'`, page of 10 | 2 | 3 | leaderboard path, no candidate scan |
-| Users list with `kvJoin` under a Where access rule | 2 | 5 (was 8 trips) | no documents loaded |
-| KV collection `count`, 2,000 docs | 1 | 2 (was 2,000 docs loaded) | |
-| KV collection `status = held`, page of 10 | 3–4 | 8 | loads 10 documents (was ~1,500) |
-| KV collection update by id | 2 + 1 write | 3 (was 15) | reuses Payload's read, writes only changed index entries, guarded against concurrent changes |
-| KV collection create | 1 | 1 guarded write | the id and `unique` checks run inside the write (was 2–3 round trips) |
-| `incr`, `toggle`, list `remove` | 1 | 1 | atomic script (was 2–3 round trips) |
-| `incr` with access enforced, Where rules on read and update | 1 | 1 | plus one database count (was a `find` and a `count`) |
-| GraphQL mutation with 10 `kv` aliases on one document | 10 | 10 | one database count in total (was 10 `find`s) |
-| Document update that doesn't change KV values | 0 | 0 (was 6) | unchanged values aren't rewritten |
-| Sync 100 dirty documents | 2 | 1 `MGET` + list reads | one database update per document, run in parallel |
+| Operation                                                   | Round trips | KV commands               | Notes                                                                                                               |
+| ----------------------------------------------------------- | ----------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `find` 100 posts, every KV field (Local, REST or GraphQL)   | 1           | 202 (was 800)             | 1 `MGET` for all scalar fields, 1 `ZMSCORE` for indexed set counts, 1 `LRANGE` per list and 1 `ZRANGE` per `kvJoin` |
+| `find` 100 posts, `select: { views }`                       | 1           | 1                         |                                                                                                                     |
+| `where: { views: { greater_than: 90 } }`                    | 1           | 2                         |                                                                                                                     |
+| `sort: '-views'`, page of 10                                | 2           | 3                         | leaderboard path, no candidate scan                                                                                 |
+| Users list with `kvJoin` under a Where access rule          | 2           | 5 (was 8 trips)           | no documents loaded                                                                                                 |
+| KV collection `count`, 2,000 docs                           | 1           | 2 (was 2,000 docs loaded) |                                                                                                                     |
+| KV collection `status = held`, page of 10                   | 3–4         | 8                         | loads 10 documents (was ~1,500)                                                                                     |
+| KV collection update by id                                  | 2 + 1 write | 3 (was 15)                | reuses Payload's read, writes only changed index entries, guarded against concurrent changes                        |
+| KV collection create                                        | 1           | 1 guarded write           | the id and `unique` checks run inside the write (was 2–3 round trips)                                               |
+| `incr`, `toggle`, list `remove`                             | 1           | 1                         | atomic script (was 2–3 round trips)                                                                                 |
+| `incr` with access enforced, Where rules on read and update | 1           | 1                         | plus one database count (was a `find` and a `count`)                                                                |
+| GraphQL mutation with 10 `kv` aliases on one document       | 10          | 10                        | one database count in total (was 10 `find`s)                                                                        |
+| Document update that doesn't change KV values               | 0           | 0 (was 6)                 | unchanged values aren't rewritten                                                                                   |
+| Sync 100 dirty documents                                    | 2           | 1 `MGET` + list reads     | one database update per document, run in parallel                                                                   |
 
 ## How reads stay cheap
 
@@ -42,7 +42,14 @@ KV fields that aren't selected cost nothing:
 - **GraphQL:** pass Payload's `select: true` argument, and only the fields in your query are read:
 
   ```graphql
-  { Posts(select: true) { docs { title views } } }
+  {
+  	Posts(select: true) {
+  		docs {
+  			title
+  			views
+  		}
+  	}
+  }
   ```
 
   Without it, Payload resolves every field of every document, so every KV field is read.

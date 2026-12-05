@@ -2,12 +2,12 @@
 
 A driver connects payload-kv to a KV store. Each one ships as its own entry point, so you only bundle the one you use.
 
-| Driver | Import | Atomic | Use it for |
-|---|---|---|---|
-| Upstash Redis | `upstashDriver()` from `payload-kv/upstash` | ✅ | Everything. The recommended default |
-| Vercel KV / Upstash for Vercel | `vercelKVDriver()` from `payload-kv/vercel` | ✅ | The same, through Vercel's Marketplace integration |
-| Cloudflare Workers KV | `cloudflareKVDriver(...)` from `payload-kv/cloudflare` | ❌ | TTL values, cached blobs, documents looked up by id |
-| Memory | `memoryDriver()` from `payload-kv/memory` | ✅ | Tests and local development |
+| Driver                         | Import                                                 | Atomic | Use it for                                          |
+| ------------------------------ | ------------------------------------------------------ | ------ | --------------------------------------------------- |
+| Upstash Redis                  | `upstashDriver()` from `payload-kv/upstash`            | ✅     | Everything. The recommended default                 |
+| Vercel KV / Upstash for Vercel | `vercelKVDriver()` from `payload-kv/vercel`            | ✅     | The same, through Vercel's Marketplace integration  |
+| Cloudflare Workers KV          | `cloudflareKVDriver(...)` from `payload-kv/cloudflare` | ❌     | TTL values, cached blobs, documents looked up by id |
+| Memory                         | `memoryDriver()` from `payload-kv/memory`              | ✅     | Tests and local development                         |
 
 ## Picking one automatically
 
@@ -61,6 +61,7 @@ Workers KV has no atomic operations. Counters, lists, sets and indexes are emula
 Options: `binding` (in a Worker), or `accountId`, `namespaceId` and `apiToken` (an API token with Workers KV Storage edit permission) plus optional `fetch`; and for both, `readYourWrites`, `retries` and `retryDelayMs` (below).
 
 **Consistency (measured on a real account).** Cloudflare caches KV reads at the edge:
+
 - Over the REST API, a new key was readable after about 0.7s, but an overwrite stayed invisible for about 52s.
 - So the driver keeps **read-your-writes**: what this process wrote is remembered for 65s and served locally, and a single instance always sees its own writes. Tune it with `readYourWrites: { seconds, maxKeys }`, or turn it off with `false`.
 - Writes from other instances or isolates usually show up within a minute, but Cloudflare gives no fixed deadline. A key read as missing can also stay "missing" for a while after another instance creates it.
@@ -103,10 +104,14 @@ A driver is a small object, so adding another backend (ioredis, Valkey, DynamoDB
 import type { KVDriver } from 'payload-kv'
 
 const driver: KVDriver = {
-  name: 'my-store',
-  capabilities: { atomic: true, consistency: 'strong', minTTLSeconds: 1 },
-  exec: async (commands, { atomic } = {}) => { /* run Redis-shaped commands, return one reply each */ },
-  keys: async (prefix) => { /* list keys starting with prefix */ },
+	name: 'my-store',
+	capabilities: { atomic: true, consistency: 'strong', minTTLSeconds: 1 },
+	exec: async (commands, { atomic } = {}) => {
+		/* run Redis-shaped commands, return one reply each */
+	},
+	keys: async (prefix) => {
+		/* list keys starting with prefix */
+	},
 }
 ```
 

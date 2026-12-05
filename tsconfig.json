@@ -1,30 +1,30 @@
 {
-  "compilerOptions": {
-    "lib": ["DOM", "DOM.Iterable", "ES2023"],
-    "target": "ES2022",
-    "module": "NodeNext",
-    "moduleResolution": "nodenext",
-    "jsx": "react-jsx",
-    "strict": true,
-    "skipLibCheck": true,
-    "esModuleInterop": true,
-    "resolveJsonModule": true,
-    "isolatedModules": true,
-    "noUncheckedIndexedAccess": true,
-    "noFallthroughCasesInSwitch": true,
-    "noImplicitOverride": true,
-    "allowJs": true,
-    "noEmit": true,
-    "types": ["node"],
-    "paths": {
-      "@payload-config": ["./dev/payload.config.ts"],
-      "payload-kv": ["./src/index.ts"],
-      "payload-kv/upstash": ["./src/exports/upstash.ts"],
-      "payload-kv/vercel": ["./src/exports/vercel.ts"],
-      "payload-kv/cloudflare": ["./src/exports/cloudflare.ts"],
-      "payload-kv/memory": ["./src/exports/memory.ts"]
-    }
-  },
-  "include": ["src", "test", "dev", "scripts", "examples", "*.config.ts"],
-  "exclude": ["node_modules", "dist", "dev/.next", ".tmp"]
+	"compilerOptions": {
+		"lib": ["DOM", "DOM.Iterable", "ES2023"],
+		"target": "ES2022",
+		"module": "NodeNext",
+		"moduleResolution": "nodenext",
+		"jsx": "react-jsx",
+		"strict": true,
+		"skipLibCheck": true,
+		"esModuleInterop": true,
+		"resolveJsonModule": true,
+		"isolatedModules": true,
+		"noUncheckedIndexedAccess": true,
+		"noFallthroughCasesInSwitch": true,
+		"noImplicitOverride": true,
+		"allowJs": true,
+		"noEmit": true,
+		"types": ["node"],
+		"paths": {
+			"@payload-config": ["./dev/payload.config.ts"],
+			"payload-kv": ["./src/index.ts"],
+			"payload-kv/upstash": ["./src/exports/upstash.ts"],
+			"payload-kv/vercel": ["./src/exports/vercel.ts"],
+			"payload-kv/cloudflare": ["./src/exports/cloudflare.ts"],
+			"payload-kv/memory": ["./src/exports/memory.ts"]
+		}
+	},
+	"include": ["src", "test", "dev", "scripts", "examples", "*.config.ts"],
+	"exclude": ["node_modules", "dist", "dev/.next", ".tmp"]
 }

@@ -3,6 +3,7 @@
 ## 0.1.7 (2026-12-05)
 
 ### Improvements
+
 - **Cloudflare KV uses bulk requests.**
   - Over the REST API, a batch's reads go out as one bulk read (split at Cloudflare's 100-key limit), and its changes as one bulk write and one bulk delete (split at 10,000 keys).
   - A batch is now two or three HTTP requests instead of one per key, well within Cloudflare's API limit of 1,200 requests per 5 minutes.
@@ -14,11 +15,13 @@
 ## 0.1.6 (2026-12-04)
 
 ### Fixes
+
 - **Cloudflare KV retries rate limits.** Calls that Cloudflare answers with 429 (about one write per second per key) or a server or network error are retried with exponential backoff and jitter, or after `Retry-After`. Before, the first 429 failed the whole batch, possibly after some of its keys were already written. The daily free-plan quota and client errors are never retried. Options: `retries` (default 3) and `retryDelayMs` (default 250). REST failures are thrown as `CloudflareKVError`, with the HTTP status.
 
 ## 0.1.5 (2026-12-04)
 
 ### Fixes
+
 - **KV collections stay consistent under concurrent writes.** Creates, updates and deletes are checked and applied in one atomic step (a Lua script on Redis). Two updates racing on one document could leave it in two index sets, so filtered queries returned the wrong documents; now the loser is re-applied to the latest version. Two creates can no longer both claim one id or `unique` value. Creates also drop the separate "id taken?" and uniqueness round trips.
 - **Counters keep full precision.** Counters of 1e14 or more, and float counters, were rounded to 14 significant digits by the Redis script (and stored that way when clamped).
 - **Integer counters refuse fractions.** `set(2.5)` on an integer counter made every later `incr` fail; `min`, `max` and `defaultValue` are checked when the config is built.
@@ -32,16 +35,19 @@
 - **Cloudflare KV:** writes that don't change a key are skipped (each write is billed), and TTLs under 60s are stored with Cloudflare's 60s minimum instead of no expiration, so the key is removed.
 
 ### Docs
+
 - [SECURITY.md](SECURITY.md): how to report a vulnerability privately, and what counts.
 - Cloudflare KV's limits stated accurately: no fixed propagation deadline, about one write per second per key, and collection-wide index keys.
 - Atomic operations write immediately, even inside a transaction.
 
 ### CI
+
 - E2E tests run in Playwright's container image, which already has the browser and its system packages. The apt install it replaces sometimes took 15 minutes on a slow mirror.
 
 ## 0.1.4 (2026-12-04)
 
 ### Docs
+
 - A new README: what payload-kv is, a four-step quick start, and a short section per feature.
 - Reference docs moved to [`docs/`](docs/README.md): fields, the atomic API (Local, REST and GraphQL), querying, KV collections, write-behind sync, drivers, configuration and performance.
 - [CONTRIBUTING.md](CONTRIBUTING.md) with the development setup.
@@ -50,6 +56,7 @@
 ## 0.1.3 (2026-12-04)
 
 ### Added
+
 - **Driver from the environment.** `kvPlugin()` needs no `driver` when `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` (or Vercel's `KV_REST_API_URL` + `KV_REST_API_TOKEN`) are set.
   - In development and tests it falls back to the in-memory driver, with a warning.
   - Anywhere else, the config still loads, the missing variables are logged at startup, and KV operations fail with an error naming them.
@@ -62,35 +69,42 @@
 - `upstashDriver()` also reads `KV_REST_API_URL` / `KV_REST_API_TOKEN`.
 
 ### Fixed
+
 - **Document updates rewrote every `kvValue`.** Payload passes the whole document, so an update that only touched `title` used to:
   - rewrite every `kvValue` and its index entry,
   - restart value TTLs,
   - overwrite concurrent `kv.set`s with the value read at the start of the request.
 
   Unchanged values are now left alone.
+
 - **Hook order.** A KV field's own `afterRead` hooks ran before the KV value was loaded; they now receive it. A value they transform for display isn't written back by unrelated saves.
 
 ### Performance
+
 - Atomic operations with access enforced make one id-only database count, applying read and update access, instead of a full `find` plus a `count`. The result is cached per request, so GraphQL aliases on the same document share it.
 - Access checks are cached for the request and cleared by any document update or delete in it. A custom `writeAccess` runs after the existence check, so a missing document is a 404.
 - `kvJoin` to a TTL collection: the expiry check costs no extra round trip unless expired documents are waiting to be pruned. `find` with KV fields is back to one round trip on the Local API, REST and GraphQL.
 - KV collection creates skip the "id taken?" lookup for ids the plugin generated.
 
 ### Docs
+
 - GraphQL: pass `select: true` so only the KV fields in the query are read.
 
 ## 0.1.2 (2026-12-04)
 
 ### Docs
+
 - Example: [rate limiting](examples/rate-limiting).
 - The example tests run on every database in the test matrix (`TEST_DB`).
 
 ## 0.1.1 (2026-12-03)
 
 ### Fixed
+
 - `refreshTTLOnUpdate` now restarts the TTL when a document is updated through Payload. Payload passes the whole document to the adapter, so the unchanged expiry looked like an explicit one and the TTL was never refreshed. An update that sets a different expiry still keeps it.
 
 ### Docs
+
 - Example: [last login and device limits](examples/device-limits).
 
 ## 0.1.0 (2026-12-01)
@@ -98,6 +112,7 @@
 First release. Supports Payload 4 (beta) and Payload 3 (≥ 3.94) from one package, on Postgres, SQLite and MongoDB.
 
 ### KV fields on database documents
+
 - `kvCounter`, `kvValue` (with TTL), `kvList`, `kvSet`, `kvSetHas`, `kvRef` and `kvJoin`: virtual fields with normal Payload types, readable through the Local API, REST and GraphQL, with `depth`, `select` and field access.
 - Reads are batched per operation. Identical reads are sent once, single-key reads merge into multi-key commands (`MGET`, `ZMSCORE`, `SMISMEMBER`), and large batches are split into parallel requests.
 - KV fields are skipped while Payload resolves `req.user` (`skipKVOnAuth`), and when field read access denies them.
@@ -106,19 +121,23 @@ First release. Supports Payload 4 (beta) and Payload 3 (≥ 3.94) from one packa
 - Write-behind sync to hidden snapshot columns (`sync`), with hydrate-on-miss, a Payload jobs task and a cron endpoint.
 
 ### Atomic API
+
 - `getKV(payload)` (`incr`, `set`, `clear`, `push`, `list`, `remove`, `add`, `toggle`, `has`, `members`, `ttl`), REST endpoints and a GraphQL `kv` mutation, all with access control (`writeAccess`).
 - Every write is one atomic server-side operation (Lua scripts on Redis), including `min`/`max` clamping, index updates and dirty marks.
 
 ### Queries on KV fields
+
 - `where` and `sort` on indexed fields, mixed with database conditions, `and`/`or` and access control.
 - Small results become id constraints, resolved in one round trip. Large results run database-first instead of sending huge `IN` lists (`query.inListThreshold`). Sorting with no other filter reads the page straight from the index (leaderboard path).
 
 ### Collections stored in KV
+
 - Mark with `custom: { kv }`. Full Payload collections: admin UI, hooks, access control, validation, `unique`, `findDistinct`, bulk operations, relationships (`kvRef` / `kvJoin` from database collections).
 - Indexes (equality and range), TTL with lazy cleanup and `prune`, `reindexCollection`.
 - Queries are planned against the indexes (`SINTER` / `SUNION` / `ZRANGEBYSCORE`, one pipeline). When the indexes answer the filter, only the requested page is loaded, and `count` loads nothing.
 
 ### Drivers
+
 - **Upstash** (REST over `fetch`, edge-safe, read-your-writes for global databases, `EVALSHA` scripts).
 - **Vercel KV**.
 - **Cloudflare Workers KV** (binding or REST API; emulated structures need `allowNonAtomic`; read-your-writes for this process's writes).
@@ -126,5 +145,6 @@ First release. Supports Payload 4 (beta) and Payload 3 (≥ 3.94) from one packa
 - `payloadKVAdapter` / `builtinKV` back Payload's built-in `payload.kv`.
 
 ### Verified
+
 - Payload 4 and 3 × SQLite / Postgres / MongoDB × memory / Redis / Cloudflare, plus e2e of the admin UI.
 - Hosted Upstash (full integration suite) and hosted Cloudflare (driver checks and end-to-end). See `TESTING.md`.

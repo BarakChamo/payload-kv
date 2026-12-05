@@ -1,0 +1,28 @@
+{
+	"$schema": "./node_modules/oxfmt/configuration_schema.json",
+	"printWidth": 100,
+	"semi": false,
+	"tabWidth": 2,
+	"useTabs": true,
+	"singleQuote": true,
+	"trailingComma": "all",
+	"jsdoc": {
+		"descriptionTag": true,
+		"bracketSpacing": true,
+		"descriptionWithDot": true,
+		"lineWrappingStyle": "balance"
+	},
+	"sortPackageJson": true,
+	"sortImports": true,
+	"ignorePatterns": [
+		".agents/**",
+		".claude/**",
+		".openhands/**",
+		".trail/**",
+		"graft/**",
+		"skills-lock.json",
+		"dev/payload-types.ts",
+		"dev/app/(payload)/**",
+		"examples/*/src/payload-types.ts"
+	]
+}

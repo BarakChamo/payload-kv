@@ -1,5 +1,4 @@
 import type { CollectionConfig } from 'payload'
-
 import { afterAll, beforeAll, expect, test } from 'vitest'
 
 import { getKV, kvCounter, kvValue } from '../../src/index.js'
@@ -11,81 +10,144 @@ const seen: unknown[] = []
 
 // Payload field options on KV fields: hooks see the KV value; required/validate guard document writes.
 const Notes: CollectionConfig = {
-  slug: 'notes',
-  access: { create: () => true, read: () => true, update: () => true },
-  fields: [
-    { name: 'title', type: 'text' },
-    kvCounter({
-      name: 'views',
-      hooks: {
-        afterRead: [
-          ({ value }) => {
-            seen.push(value)
-            return value
-          },
-        ],
-      },
-    }),
-    kvValue({ name: 'status', type: 'text', required: true, ttl: '1h' }),
-    // like any Payload field, a custom `validate` replaces the built-in one (including `required`)
-    kvValue({ name: 'mood', type: 'text', validate: (value: unknown) => (value === 'banned' ? 'This mood is not allowed.' : true) }),
-    kvValue({ name: 'tags', type: 'select', hasMany: true, options: ['a', 'b', 'c'] }),
-    // a display hook: the document shows the transformed value, and saving it back is not a change
-    kvValue({ name: 'code', type: 'text', ttl: '1h', hooks: { afterRead: [({ value }) => (typeof value === 'string' ? value.toUpperCase() : 'NONE')] } }),
-  ],
+	slug: 'notes',
+	access: { create: () => true, read: () => true, update: () => true },
+	fields: [
+		{ name: 'title', type: 'text' },
+		kvCounter({
+			name: 'views',
+			hooks: {
+				afterRead: [
+					({ value }) => {
+						seen.push(value)
+						return value
+					},
+				],
+			},
+		}),
+		kvValue({ name: 'status', type: 'text', required: true, ttl: '1h' }),
+		// like any Payload field, a custom `validate` replaces the built-in one (including `required`)
+		kvValue({
+			name: 'mood',
+			type: 'text',
+			validate: (value: unknown) => (value === 'banned' ? 'This mood is not allowed.' : true),
+		}),
+		kvValue({ name: 'tags', type: 'select', hasMany: true, options: ['a', 'b', 'c'] }),
+		// a display hook: the document shows the transformed value, and saving it back is not a change
+		kvValue({
+			name: 'code',
+			type: 'text',
+			ttl: '1h',
+			hooks: {
+				afterRead: [({ value }) => (typeof value === 'string' ? value.toUpperCase() : 'NONE')],
+			},
+		}),
+	],
 }
 
 beforeAll(async () => {
-  t = await setupTestPayload({ collections: (collections) => [...collections, Notes] })
+	t = await setupTestPayload({ collections: (collections) => [...collections, Notes] })
 })
 afterAll(async () => {
-  await t?.cleanup()
+	await t?.cleanup()
 })
 
 test("a KV field's own afterRead hooks receive the KV value", async () => {
-  const note = (await t.payload.create({ collection: 'notes' as never, data: { status: 'draft', title: 'n' } as never, ...O })) as { id: number }
-  await getKV(t.payload).incr({ collection: 'notes', field: 'views', id: note.id, by: 3, ...O })
-  seen.length = 0
-  const found = (await t.payload.findByID({ collection: 'notes' as never, id: note.id, ...O })) as Record<string, unknown>
-  expect(found.views).toBe(3)
-  expect(seen).toEqual([3])
+	const note = (await t.payload.create({
+		collection: 'notes' as never,
+		data: { status: 'draft', title: 'n' } as never,
+		...O,
+	})) as { id: number }
+	await getKV(t.payload).incr({ collection: 'notes', field: 'views', id: note.id, by: 3, ...O })
+	seen.length = 0
+	const found = (await t.payload.findByID({
+		collection: 'notes' as never,
+		id: note.id,
+		...O,
+	})) as Record<string, unknown>
+	expect(found.views).toBe(3)
+	expect(seen).toEqual([3])
 })
 
 test('required and validate apply to KV values written through documents', async () => {
-  await expect(t.payload.create({ collection: 'notes' as never, data: { title: 'no status' } as never, ...O })).rejects.toThrow(/status/i)
-  await expect(t.payload.create({ collection: 'notes' as never, data: { mood: 'banned', status: 'x', title: 'x' } as never, ...O })).rejects.toThrow(
-    /mood/i,
-  )
-  const ok = (await t.payload.create({ collection: 'notes' as never, data: { status: 'live', title: 'y' } as never, ...O })) as Record<string, unknown>
-  expect(ok.status).toBe('live')
-  // duration strings resolve to seconds on the stored key
-  const ttl = await getKV(t.payload).ttl({ collection: 'notes', field: 'status', id: ok.id as string, ...O })
-  expect(ttl).toBeGreaterThan(3500)
-  expect(ttl).toBeLessThanOrEqual(3600)
+	await expect(
+		t.payload.create({ collection: 'notes' as never, data: { title: 'no status' } as never, ...O }),
+	).rejects.toThrow(/status/i)
+	await expect(
+		t.payload.create({
+			collection: 'notes' as never,
+			data: { mood: 'banned', status: 'x', title: 'x' } as never,
+			...O,
+		}),
+	).rejects.toThrow(/mood/i)
+	const ok = (await t.payload.create({
+		collection: 'notes' as never,
+		data: { status: 'live', title: 'y' } as never,
+		...O,
+	})) as Record<string, unknown>
+	expect(ok.status).toBe('live')
+	// duration strings resolve to seconds on the stored key
+	const ttl = await getKV(t.payload).ttl({
+		collection: 'notes',
+		field: 'status',
+		id: ok.id as string,
+		...O,
+	})
+	expect(ttl).toBeGreaterThan(3500)
+	expect(ttl).toBeLessThanOrEqual(3600)
 })
 
 test('hasMany select values round-trip', async () => {
-  const note = (await t.payload.create({ collection: 'notes' as never, data: { status: 's', tags: ['a', 'c'], title: 't' } as never, ...O })) as Record<string, unknown>
-  expect(note.tags).toEqual(['a', 'c'])
-  const found = (await t.payload.findByID({ collection: 'notes' as never, id: note.id as string, ...O })) as Record<string, unknown>
-  expect(found.tags).toEqual(['a', 'c'])
+	const note = (await t.payload.create({
+		collection: 'notes' as never,
+		data: { status: 's', tags: ['a', 'c'], title: 't' } as never,
+		...O,
+	})) as Record<string, unknown>
+	expect(note.tags).toEqual(['a', 'c'])
+	const found = (await t.payload.findByID({
+		collection: 'notes' as never,
+		id: note.id as string,
+		...O,
+	})) as Record<string, unknown>
+	expect(found.tags).toEqual(['a', 'c'])
 })
 
 test('REST: validation errors come back as 400 with the field path', async () => {
-  const res = await t.api('POST', '/notes', { as: 'admin', body: { mood: 'banned', status: 'ok', title: 'rest' } })
-  expect(res.status).toBe(400)
-  expect(JSON.stringify(await res.json())).toContain('mood')
+	const res = await t.api('POST', '/notes', {
+		as: 'admin',
+		body: { mood: 'banned', status: 'ok', title: 'rest' },
+	})
+	expect(res.status).toBe(400)
+	expect(JSON.stringify(await res.json())).toContain('mood')
 })
 
 test("values shown through the field's own afterRead hooks are not written back by unrelated saves", async () => {
-  const note = (await t.payload.create({ collection: 'notes' as never, data: { code: 'abc', status: 's', title: 'h' } as never, ...O })) as Record<string, unknown>
-  expect(note.code).toBe('ABC')
-  t.resetStats()
-  await t.payload.update({ collection: 'notes' as never, data: { title: 'renamed' } as never, id: note.id as string, ...O })
-  expect(t.stats.commands.filter((c) => ['del', 'set'].includes(c[0] as string))).toEqual([])
-  // REST, submitting the whole document as the admin form does
-  const doc = (await (await t.api('GET', `/notes/${String(note.id)}`, { as: 'admin' })).json()) as Record<string, unknown>
-  t.resetStats()
-  expect((await t.api('PATCH', `/notes/${String(note.id)}`, { as: 'admin', body: { ...doc, title: 'form' } })).status).toBe(200)
-  expect(t.stats.commands.filter((c) => ['del', 'set'].includes(c[0] as string))).toEqual([])
+	const note = (await t.payload.create({
+		collection: 'notes' as never,
+		data: { code: 'abc', status: 's', title: 'h' } as never,
+		...O,
+	})) as Record<string, unknown>
+	expect(note.code).toBe('ABC')
+	t.resetStats()
+	await t.payload.update({
+		collection: 'notes' as never,
+		data: { title: 'renamed' } as never,
+		id: note.id as string,
+		...O,
+	})
+	expect(t.stats.commands.filter((c) => ['del', 'set'].includes(c[0] as string))).toEqual([])
+	// REST, submitting the whole document as the admin form does
+	const doc = (await (
+		await t.api('GET', `/notes/${String(note.id)}`, { as: 'admin' })
+	).json()) as Record<string, unknown>
+	t.resetStats()
+	expect(
+		(
+			await t.api('PATCH', `/notes/${String(note.id)}`, {
+				as: 'admin',
+				body: { ...doc, title: 'form' },
+			})
+		).status,
+	).toBe(200)
+	expect(t.stats.commands.filter((c) => ['del', 'set'].includes(c[0] as string))).toEqual([])
 })

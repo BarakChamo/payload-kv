@@ -1,45 +1,29 @@
 {
-  "extends": "../tsconfig.json",
-  "compilerOptions": {
-    "noEmit": true,
-    "plugins": [
-      {
-        "name": "next"
-      }
-    ],
-    "paths": {
-      "@payload-config": [
-        "./payload.config.ts"
-      ],
-      "payload-kv": [
-        "../src/index.ts"
-      ],
-      "payload-kv/upstash": [
-        "../src/exports/upstash.ts"
-      ],
-      "payload-kv/vercel": [
-        "../src/exports/vercel.ts"
-      ],
-      "payload-kv/cloudflare": [
-        "../src/exports/cloudflare.ts"
-      ],
-      "payload-kv/memory": [
-        "../src/exports/memory.ts"
-      ],
-      "payload-kv/client": [
-        "../src/exports/client.ts"
-      ]
-    }
-  },
-  "include": [
-    "**/*.ts",
-    "**/*.tsx",
-    "../src/**/*.ts",
-    "../src/**/*.tsx",
-    "next-env.d.ts",
-    ".next/types/**/*.ts"
-  ],
-  "exclude": [
-    "node_modules"
-  ]
+	"extends": "../tsconfig.json",
+	"compilerOptions": {
+		"noEmit": true,
+		"plugins": [
+			{
+				"name": "next"
+			}
+		],
+		"paths": {
+			"@payload-config": ["./payload.config.ts"],
+			"payload-kv": ["../src/index.ts"],
+			"payload-kv/upstash": ["../src/exports/upstash.ts"],
+			"payload-kv/vercel": ["../src/exports/vercel.ts"],
+			"payload-kv/cloudflare": ["../src/exports/cloudflare.ts"],
+			"payload-kv/memory": ["../src/exports/memory.ts"],
+			"payload-kv/client": ["../src/exports/client.ts"]
+		}
+	},
+	"include": [
+		"**/*.ts",
+		"**/*.tsx",
+		"../src/**/*.ts",
+		"../src/**/*.tsx",
+		"next-env.d.ts",
+		".next/types/**/*.ts"
+	],
+	"exclude": ["node_modules"]
 }

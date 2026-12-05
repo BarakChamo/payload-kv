@@ -1,19 +1,19 @@
 import type { ScriptName } from './types.js'
 
 /**
- * Lua sources for the atomic operations (Redis / Upstash). Keys that a call does not need are
+ * @description Lua sources for the atomic operations (Redis / Upstash). Keys that a call does not need are
  * passed as '' so every script has a fixed key layout.
  *
- * incr        KEYS[value, index, dirty]  ARGV[docId, by, float(1|0), min|'', max|'']  → new value (string)
- * set_member  KEYS[set, index, dirty]    ARGV[docId, member, add|remove|toggle]        → { changed, isMember }
- * list_remove KEYS[list, dirty]          ARGV[docId, itemId]                           → removed (0|1)
- * guarded_write                          ARGV[guards JSON, commands JSON]              → failed guard indexes
+ * Incr KEYS[value, index, dirty] ARGV[docId, by, float(1|0), min|'', max|''] → new value (string)
+ * set_member KEYS[set, index, dirty] ARGV[docId, member, add|remove|toggle] → { changed, isMember }
+ * list_remove KEYS[list, dirty] ARGV[docId, itemId] → removed (0|1) guarded_write ARGV[guards JSON,
+ * commands JSON] → failed guard indexes.
  */
 export const LUA_SCRIPTS: Record<ScriptName, string> = {
-  // Redis Lua formats numbers with 14 significant digits (tostring): replies are passed through as
-  // strings, and numbers the script computes are formatted explicitly, so large or float counters
-  // keep full precision.
-  incr: `
+	// Redis Lua formats numbers with 14 significant digits (tostring): replies are passed through as
+	// strings, and numbers the script computes are formatted explicitly, so large or float counters
+	// keep full precision.
+	incr: `
 local raw
 if ARGV[3] == '1' then
   raw = redis.call('INCRBYFLOAT', KEYS[1], ARGV[2])
@@ -34,9 +34,9 @@ if KEYS[2] ~= '' then redis.call('ZADD', KEYS[2], raw, ARGV[1]) end
 if KEYS[3] ~= '' then redis.call('SADD', KEYS[3], ARGV[1]) end
 return raw
 `,
-  // Checks every guard, then runs the commands only if all passed. Returns the (0-based) indexes
-  // of failed guards; an empty array means the writes ran.
-  guarded_write: `
+	// Checks every guard, then runs the commands only if all passed. Returns the (0-based) indexes
+	// of failed guards; an empty array means the writes ran.
+	guarded_write: `
 local guards = cjson.decode(ARGV[1])
 local failed = {}
 for i, g in ipairs(guards) do
@@ -68,7 +68,7 @@ for _, c in ipairs(cjson.decode(ARGV[2])) do
 end
 return {}
 `,
-  list_remove: `
+	list_remove: `
 local items = redis.call('LRANGE', KEYS[1], 0, -1)
 for _, raw in ipairs(items) do
   local ok, obj = pcall(cjson.decode, raw)
@@ -80,7 +80,7 @@ for _, raw in ipairs(items) do
 end
 return 0
 `,
-  set_member: `
+	set_member: `
 local mode = ARGV[3]
 if mode == 'toggle' then
   if redis.call('SISMEMBER', KEYS[1], ARGV[2]) == 1 then mode = 'remove' else mode = 'add' end
@@ -101,8 +101,8 @@ return { changed, isMember }
 `,
 }
 
-/** SHA1 of a script (for EVALSHA), via Web Crypto so it also works on edge runtimes. */
+/** @description SHA1 of a script (for EVALSHA), via Web Crypto so it also works on edge runtimes. */
 export const sha1 = async (text: string): Promise<string> => {
-  const digest = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(text))
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('')
+	const digest = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(text))
+	return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('')
 }

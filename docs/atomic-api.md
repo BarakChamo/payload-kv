@@ -17,17 +17,17 @@ await kv.set({ collection: 'posts', id, field: 'banner', value: 'Sale' })
 await kv.get({ collection: 'posts', id, field: 'views' })
 ```
 
-| Operation | Fields | What it does |
-|---|---|---|
-| `get` | all | Reads the value (lists: the newest `readLimit` items) |
-| `incr({ by })` | `kvCounter` | Adds `by` (default 1), clamped to `min`/`max`; returns the new value |
-| `set({ value })`, `clear` | `kvCounter`, `kvValue` | Overwrites or removes the value |
-| `push({ item })` | `kvList` | Adds an item at the front, trims to `max`; returns it with `id` and `createdAt` |
-| `list({ offset, limit })` | `kvList` | Pages through the list: `{ items, total, offset, hasMore }` |
-| `remove({ member })` | `kvList`, `kvSet` | Removes a list item by id, or a set member |
-| `add`, `toggle`, `has({ member? })` | `kvSet` | Membership; `member` defaults to the current user |
-| `members` | `kvSet` | All members |
-| `ttl` | `kvValue` | Seconds until the value expires |
+| Operation                           | Fields                 | What it does                                                                    |
+| ----------------------------------- | ---------------------- | ------------------------------------------------------------------------------- |
+| `get`                               | all                    | Reads the value (lists: the newest `readLimit` items)                           |
+| `incr({ by })`                      | `kvCounter`            | Adds `by` (default 1), clamped to `min`/`max`; returns the new value            |
+| `set({ value })`, `clear`           | `kvCounter`, `kvValue` | Overwrites or removes the value                                                 |
+| `push({ item })`                    | `kvList`               | Adds an item at the front, trims to `max`; returns it with `id` and `createdAt` |
+| `list({ offset, limit })`           | `kvList`               | Pages through the list: `{ items, total, offset, hasMore }`                     |
+| `remove({ member })`                | `kvList`, `kvSet`      | Removes a list item by id, or a set member                                      |
+| `add`, `toggle`, `has({ member? })` | `kvSet`                | Membership; `member` defaults to the current user                               |
+| `members`                           | `kvSet`                | All members                                                                     |
+| `ttl`                               | `kvValue`              | Seconds until the value expires                                                 |
 
 Collection slugs autocomplete from your generated Payload types.
 
@@ -42,10 +42,12 @@ Collection slugs autocomplete from your generated Payload types.
 - `user` passed alongside `req` applies to that call only; the request's own `req.user` is left alone. A partial `req` (such as `{ transactionID }` or `{ user }`) is kept.
 
 The check is one id-only database count that applies the read access, and also the update access for writes. Both may be Where rules. A custom `writeAccess` runs after it, so it only ever sees documents the user can read.
+
 - A missing document, or one hidden by a read rule, is a 404. A document that is readable but not writable is a 403.
 - The result is cached for the request, so several GraphQL aliases on one document cost one count. Any document update or delete in the same request clears the cache.
 
 When access is overridden, the plugin still checks that the document exists (one cheap id count), and remembers the answer for 30 seconds:
+
 - `verifyDocuments: { cacheTTL: '1m' }` changes how long.
 - `verifyDocuments: false` skips the check.
 - Deleting the document clears its entry; other instances may keep it for up to the TTL.
@@ -77,7 +79,7 @@ One `kv` mutation covers every operation (turn off with `graphQL: false`):
 
 ```graphql
 mutation {
-  kv(collection: "posts", id: "1", field: "views", op: "incr", by: 1)
+	kv(collection: "posts", id: "1", field: "views", op: "incr", by: 1)
 }
 ```
 

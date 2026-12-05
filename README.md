@@ -3,10 +3,10 @@
   <p><strong>Redis-backed counters, feeds and expiring data for Payload CMS.</strong></p>
   <p>Keep fast-changing and short-lived data in Upstash, Vercel KV or Cloudflare KV,<br>and keep using it like any other Payload data.</p>
 
-  <a href="https://github.com/BarakChamo/payload-kv/actions/workflows/ci.yml"><img src="https://github.com/BarakChamo/payload-kv/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://www.npmjs.com/package/payload-kv"><img src="https://img.shields.io/npm/v/payload-kv.svg" alt="npm" /></a>
-  <img src="https://img.shields.io/badge/Payload-3%20%7C%204-black" alt="Payload 3 and 4" />
-  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT license" /></a>
+<a href="https://github.com/BarakChamo/payload-kv/actions/workflows/ci.yml"><img src="https://github.com/BarakChamo/payload-kv/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+<a href="https://www.npmjs.com/package/payload-kv"><img src="https://img.shields.io/npm/v/payload-kv.svg" alt="npm" /></a>
+<img src="https://img.shields.io/badge/Payload-3%20%7C%204-black" alt="Payload 3 and 4" />
+<a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT license" /></a>
 
   <p>
     <a href="#quick-start">Quick start</a> •
@@ -25,7 +25,11 @@ const post = await payload.findByID({ collection: 'posts', id })
 
 await getKV(payload).incr({ collection: 'posts', id, field: 'views' }) // no database write
 
-const popular = await payload.find({ collection: 'posts', sort: '-views', where: { likes: { greater_than: 10 } } })
+const popular = await payload.find({
+	collection: 'posts',
+	sort: '-views',
+	where: { likes: { greater_than: 10 } },
+})
 ```
 
 ## Why payload-kv
@@ -53,19 +57,19 @@ npm install payload-kv
 import { kvCounter, kvList, kvPlugin, kvSet, kvSetHas } from 'payload-kv'
 
 export default buildConfig({
-  collections: [
-    {
-      slug: 'posts',
-      fields: [
-        { name: 'title', type: 'text' },
-        kvCounter({ name: 'views', index: true }),
-        kvSet({ name: 'likes', index: true, writeAccess: ({ req }) => Boolean(req.user) }),
-        kvSetHas({ name: 'likedByMe', set: 'likes' }),
-        kvList({ name: 'comments', fields: [{ name: 'body', type: 'textarea' }] }),
-      ],
-    },
-  ],
-  plugins: [kvPlugin()],
+	collections: [
+		{
+			slug: 'posts',
+			fields: [
+				{ name: 'title', type: 'text' },
+				kvCounter({ name: 'views', index: true }),
+				kvSet({ name: 'likes', index: true, writeAccess: ({ req }) => Boolean(req.user) }),
+				kvSetHas({ name: 'likedByMe', set: 'likes' }),
+				kvList({ name: 'comments', fields: [{ name: 'body', type: 'textarea' }] }),
+			],
+		},
+	],
+	plugins: [kvPlugin()],
 })
 ```
 
@@ -97,14 +101,14 @@ Or from the browser, with access control applied: `POST /api/posts/:id/kv/views/
 
 KV fields are Payload fields whose values live in KV. They have normal types, so generated types, GraphQL and the admin UI work as usual.
 
-| Field | Reads as | Changes with |
-|---|---|---|
-| `kvCounter` | a number | `incr`, `set`, `clear` |
-| `kvValue` | any field type (`text`, `date`, `json`…), optionally with a TTL | document saves, `set`, `clear` |
-| `kvList` | the newest items of a capped feed | `push`, `remove`, paged with `list` |
-| `kvSet` | a member count, or the members | `add`, `remove`, `toggle` |
-| `kvSetHas` | whether the current user is in a set ("liked by me") | — |
-| `kvRef`, `kvJoin` | relationships to and from [KV collections](#collections-stored-in-kv) | document saves / — |
+| Field             | Reads as                                                              | Changes with                        |
+| ----------------- | --------------------------------------------------------------------- | ----------------------------------- |
+| `kvCounter`       | a number                                                              | `incr`, `set`, `clear`              |
+| `kvValue`         | any field type (`text`, `date`, `json`…), optionally with a TTL       | document saves, `set`, `clear`      |
+| `kvList`          | the newest items of a capped feed                                     | `push`, `remove`, paged with `list` |
+| `kvSet`           | a member count, or the members                                        | `add`, `remove`, `toggle`           |
+| `kvSetHas`        | whether the current user is in a set ("liked by me")                  | —                                   |
+| `kvRef`, `kvJoin` | relationships to and from [KV collections](#collections-stored-in-kv) | document saves / —                  |
 
 Fields take the usual Payload options (`access`, `hooks`, `admin`, and `required`/`validate` for values), and TTLs take durations like `'15m'`.
 
@@ -121,7 +125,11 @@ Fields take the usual Payload options (`access`, `hooks`, `admin`, and `required
 Add `index: true`, and KV fields work in `where` and `sort`, mixed freely with database conditions:
 
 ```ts
-payload.find({ collection: 'posts', where: { category: { equals: 'news' }, likes: { greater_than: 10 } }, sort: '-views' })
+payload.find({
+	collection: 'posts',
+	where: { category: { equals: 'news' }, likes: { greater_than: 10 } },
+	sort: '-views',
+})
 ```
 
 Leaderboards page straight from the Redis index, and large result sets are answered database-first, so queries never send huge `IN` lists.
@@ -155,12 +163,12 @@ Turn on `sync: true` for a field, and the plugin keeps a copy in a hidden databa
 
 ## Drivers
 
-| Driver | Import | Best for |
-|---|---|---|
-| Upstash Redis | `payload-kv/upstash` | Everything; the recommended default |
-| Vercel KV | `payload-kv/vercel` | The same, through Vercel's Marketplace |
+| Driver                | Import                  | Best for                                                    |
+| --------------------- | ----------------------- | ----------------------------------------------------------- |
+| Upstash Redis         | `payload-kv/upstash`    | Everything; the recommended default                         |
+| Vercel KV             | `payload-kv/vercel`     | The same, through Vercel's Marketplace                      |
 | Cloudflare Workers KV | `payload-kv/cloudflare` | TTL values, cached data, lookups by id (no atomic counters) |
-| Memory | `payload-kv/memory` | Tests and local development |
+| Memory                | `payload-kv/memory`     | Tests and local development                                 |
 
 → [Drivers](docs/drivers.md)
 
@@ -179,12 +187,12 @@ Each example has its own README and end-to-end tests.
 
 ## Compatibility
 
-| | |
-|---|---|
-| Payload | 3 (≥ 3.94) and 4 (beta) |
-| Databases | Postgres, SQLite, MongoDB |
+|           |                                                            |
+| --------- | ---------------------------------------------------------- |
+| Payload   | 3 (≥ 3.94) and 4 (beta)                                    |
+| Databases | Postgres, SQLite, MongoDB                                  |
 | KV stores | Upstash Redis, Vercel KV, Cloudflare Workers KV, in-memory |
-| Node | 22, 24, 26+ (as Payload requires) |
+| Node      | 22, 24, 26+ (as Payload requires)                          |
 
 CI tests every Payload version, database and KV store on every change. payload-kv is pre-1.0, so minor versions may still change the API; the [changelog](CHANGELOG.md) lists every change.
 

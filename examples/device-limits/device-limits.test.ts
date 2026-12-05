@@ -1,5 +1,4 @@
 import type { Payload } from 'payload'
-
 import { getPayload, handleEndpoints } from 'payload'
 import { memoryDriver } from 'payload-kv/memory'
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
@@ -16,198 +15,248 @@ let payload: Payload
 let cleanupDB: () => Promise<void>
 let clock = Date.parse('2026-01-01T12:00:00Z')
 
-/** The KV fields this example adds to users. */
+/** @description The KV fields this example adds to users. */
 type KVUser = { devices: { deviceId: string }[]; lastLoginAt: string; loginCount: number }
 
 type Call = { body?: object; device?: string; token?: string }
 
 const api = async (method: string, path: string, { body, device, token }: Call = {}) => {
-  const headers: Record<string, string> = {}
-  if (body) {
-    headers['content-type'] = 'application/json'
-  }
-  if (device) {
-    headers['x-device-id'] = device
-    headers['x-device-name'] = `Device ${device}`
-  }
-  if (token) {
-    headers.authorization = `JWT ${token}`
-  }
-  const res = await handleEndpoints({
-    config: payload.config,
-    request: new Request(`http://localhost:3000/api${path}`, { body: body ? JSON.stringify(body) : undefined, headers, method }),
-  })
-  return { body: (await res.json().catch(() => null)) as any, status: res.status }
+	const headers: Record<string, string> = {}
+	if (body) {
+		headers['content-type'] = 'application/json'
+	}
+	if (device) {
+		headers['x-device-id'] = device
+		headers['x-device-name'] = `Device ${device}`
+	}
+	if (token) {
+		headers.authorization = `JWT ${token}`
+	}
+	const res = await handleEndpoints({
+		config: payload.config,
+		request: new Request(`http://localhost:3000/api${path}`, {
+			body: body ? JSON.stringify(body) : undefined,
+			headers,
+			method,
+		}),
+	})
+	return { body: (await res.json().catch(() => null)) as any, status: res.status }
 }
 
-const login = (email: string, device: string) => api('POST', '/users/login', { body: { email, password: PASSWORD }, device })
+const login = (email: string, device: string) =>
+	api('POST', '/users/login', { body: { email, password: PASSWORD }, device })
 
-/** Signs in on a device and returns its token (fails the test if the login is refused). */
+/** @description Signs in on a device and returns its token (fails the test if the login is refused). */
 const signIn = async (email: string, device: string): Promise<string> => {
-  const res = await login(email, device)
-  expect(res.status, JSON.stringify(res.body)).toBe(200)
-  return res.body.token as string
+	const res = await login(email, device)
+	expect(res.status, JSON.stringify(res.body)).toBe(200)
+	return res.body.token as string
 }
 
 const advance = (ms: number) => {
-  clock += ms
-  vi.setSystemTime(clock)
+	clock += ms
+	vi.setSystemTime(clock)
 }
 
 let userSeq = 0
 const newUser = async () => {
-  const email = `user${++userSeq}@example.com`
-  const user = await payload.create({ collection: 'users', data: { email, password: PASSWORD } as never, overrideAccess: true })
-  return { email, id: user.id }
+	const email = `user${++userSeq}@example.com`
+	const user = await payload.create({
+		collection: 'users',
+		data: { email, password: PASSWORD } as never,
+		overrideAccess: true,
+	})
+	return { email, id: user.id }
 }
 
 describe('example: last login + device limits', () => {
-  beforeAll(async () => {
-    // only Date is faked: the database, KV TTLs and document expiry all follow this clock
-    vi.useFakeTimers({ now: clock, toFake: ['Date'] })
-    const db = await createTestDatabase() // TEST_DB: sqlite (default), postgres or mongodb
-    cleanupDB = db.cleanup
-    payload = await getPayload({
-      config: deviceLimitsConfig({ db: db.adapter, driver: memoryDriver(), secret: 'device-limits-test', telemetry: false }),
-    })
-  })
+	beforeAll(async () => {
+		// only Date is faked: the database, KV TTLs and document expiry all follow this clock
+		vi.useFakeTimers({ now: clock, toFake: ['Date'] })
+		const db = await createTestDatabase() // TEST_DB: sqlite (default), postgres or mongodb
+		cleanupDB = db.cleanup
+		payload = await getPayload({
+			config: deviceLimitsConfig({
+				db: db.adapter,
+				driver: memoryDriver(),
+				secret: 'device-limits-test',
+				telemetry: false,
+			}),
+		})
+	})
 
-  afterEach(() => advance(2 * DEVICE_WINDOW_SECONDS * 1000)) // every test starts with no connected devices
+	afterEach(() => advance(2 * DEVICE_WINDOW_SECONDS * 1000)) // every test starts with no connected devices
 
-  afterAll(async () => {
-    vi.useRealTimers()
-    if (payload) {
-      await destroyPayload(payload)
-    }
-    await cleanupDB?.()
-  })
+	afterAll(async () => {
+		vi.useRealTimers()
+		if (payload) {
+			await destroyPayload(payload)
+		}
+		await cleanupDB?.()
+	})
 
-  test('records the last login time and a login count in KV', async () => {
-    const a = await newUser()
-    const b = await newUser()
-    await signIn(a.email, 'device-a1')
-    advance(5 * MINUTE)
-    await signIn(b.email, 'device-b1')
-    advance(5 * MINUTE)
-    await signIn(a.email, 'device-a1')
+	test('records the last login time and a login count in KV', async () => {
+		const a = await newUser()
+		const b = await newUser()
+		await signIn(a.email, 'device-a1')
+		advance(5 * MINUTE)
+		await signIn(b.email, 'device-b1')
+		advance(5 * MINUTE)
+		await signIn(a.email, 'device-a1')
 
-    const userA = (await payload.findByID({ collection: 'users', id: a.id, overrideAccess: true })) as unknown as KVUser
-    expect(userA.lastLoginAt).toBe(new Date(clock).toISOString())
-    expect(userA.loginCount).toBe(2)
+		const userA = (await payload.findByID({
+			collection: 'users',
+			id: a.id,
+			overrideAccess: true,
+		})) as unknown as KVUser
+		expect(userA.lastLoginAt).toBe(new Date(clock).toISOString())
+		expect(userA.loginCount).toBe(2)
 
-    // indexed: sort and filter users by their last login like any other field
-    const recent = await payload.find({
-      collection: 'users',
-      overrideAccess: true,
-      sort: '-lastLoginAt',
-      where: { lastLoginAt: { greater_than: new Date(clock - 20 * MINUTE).toISOString() } },
-    })
-    expect(recent.docs.map((u) => u.email).slice(0, 2)).toEqual([a.email, b.email])
+		// indexed: sort and filter users by their last login like any other field
+		const recent = await payload.find({
+			collection: 'users',
+			overrideAccess: true,
+			sort: '-lastLoginAt',
+			where: { lastLoginAt: { greater_than: new Date(clock - 20 * MINUTE).toISOString() } },
+		})
+		expect(recent.docs.map((u) => u.email).slice(0, 2)).toEqual([a.email, b.email])
 
-    // clients cannot write it themselves
-    const token = await signIn(a.email, 'device-a1')
-    const forged = await api('POST', `/users/${a.id}/kv/lastLoginAt/set`, { body: { value: '2000-01-01' }, device: 'device-a1', token })
-    expect(forged.status).toBe(403)
-  })
+		// clients cannot write it themselves
+		const token = await signIn(a.email, 'device-a1')
+		const forged = await api('POST', `/users/${a.id}/kv/lastLoginAt/set`, {
+			body: { value: '2000-01-01' },
+			device: 'device-a1',
+			token,
+		})
+		expect(forged.status).toBe(403)
+	})
 
-  test(`allows ${DEVICE_LIMIT} devices and refuses the next one`, async () => {
-    const u = await newUser()
-    for (const device of ['phone-0001', 'laptop-0001', 'tv-000001']) {
-      await signIn(u.email, device)
-    }
-    const fourth = await login(u.email, 'tablet-0001')
-    expect(fourth.status).toBe(403)
-    expect(fourth.body.errors?.[0]?.data ?? fourth.body.data).toMatchObject({
-      devices: expect.arrayContaining([expect.objectContaining({ deviceId: 'phone-0001', name: 'Device phone-0001' })]),
-      limit: DEVICE_LIMIT,
-    })
+	test(`allows ${DEVICE_LIMIT} devices and refuses the next one`, async () => {
+		const u = await newUser()
+		for (const device of ['phone-0001', 'laptop-0001', 'tv-000001']) {
+			await signIn(u.email, device)
+		}
+		const fourth = await login(u.email, 'tablet-0001')
+		expect(fourth.status).toBe(403)
+		expect(fourth.body.errors?.[0]?.data ?? fourth.body.data).toMatchObject({
+			devices: expect.arrayContaining([
+				expect.objectContaining({ deviceId: 'phone-0001', name: 'Device phone-0001' }),
+			]),
+			limit: DEVICE_LIMIT,
+		})
 
-    // a device that is already connected can always sign in again
-    await signIn(u.email, 'laptop-0001')
-    const user = (await payload.findByID({ collection: 'users', id: u.id, overrideAccess: true })) as unknown as KVUser
-    expect(user.devices.map((d) => d.deviceId).sort()).toEqual(['laptop-0001', 'phone-0001', 'tv-000001'])
-  })
+		// a device that is already connected can always sign in again
+		await signIn(u.email, 'laptop-0001')
+		const user = (await payload.findByID({
+			collection: 'users',
+			id: u.id,
+			overrideAccess: true,
+		})) as unknown as KVUser
+		expect(user.devices.map((d) => d.deviceId).sort()).toEqual([
+			'laptop-0001',
+			'phone-0001',
+			'tv-000001',
+		])
+	})
 
-  test('requires a device id', async () => {
-    const u = await newUser()
-    expect((await api('POST', '/users/login', { body: { email: u.email, password: PASSWORD } })).status).toBe(400)
-  })
+	test('requires a device id', async () => {
+		const u = await newUser()
+		expect(
+			(await api('POST', '/users/login', { body: { email: u.email, password: PASSWORD } })).status,
+		).toBe(400)
+	})
 
-  test('logging out frees the slot immediately', async () => {
-    const u = await newUser()
-    const phone = await signIn(u.email, 'phone-0002')
-    await signIn(u.email, 'laptop-0002')
-    await signIn(u.email, 'tv-000002')
-    expect((await login(u.email, 'tablet-0002')).status).toBe(403)
+	test('logging out frees the slot immediately', async () => {
+		const u = await newUser()
+		const phone = await signIn(u.email, 'phone-0002')
+		await signIn(u.email, 'laptop-0002')
+		await signIn(u.email, 'tv-000002')
+		expect((await login(u.email, 'tablet-0002')).status).toBe(403)
 
-    expect((await api('POST', '/users/logout', { device: 'phone-0002', token: phone })).status).toBe(200)
-    await signIn(u.email, 'tablet-0002')
-  })
+		expect(
+			(await api('POST', '/users/logout', { device: 'phone-0002', token: phone })).status,
+		).toBe(200)
+		await signIn(u.email, 'tablet-0002')
+	})
 
-  test('a device idle for longer than the window frees its slot and must sign in again', async () => {
-    const u = await newUser()
-    const phone = await signIn(u.email, 'phone-0003')
-    await signIn(u.email, 'laptop-0003')
-    const tv = await signIn(u.email, 'tv-000003')
+	test('a device idle for longer than the window frees its slot and must sign in again', async () => {
+		const u = await newUser()
+		const phone = await signIn(u.email, 'phone-0003')
+		await signIn(u.email, 'laptop-0003')
+		const tv = await signIn(u.email, 'tv-000003')
 
-    // the phone keeps playing; the laptop and the TV go quiet
-    for (let i = 0; i < 6; i++) {
-      advance(10 * MINUTE)
-      expect((await api('POST', '/play', { device: 'phone-0003', token: phone })).status).toBe(200)
-    }
-    advance(5 * MINUTE) // 65 minutes after the laptop and TV were last seen
+		// the phone keeps playing; the laptop and the TV go quiet
+		for (let i = 0; i < 6; i++) {
+			advance(10 * MINUTE)
+			expect((await api('POST', '/play', { device: 'phone-0003', token: phone })).status).toBe(200)
+		}
+		advance(5 * MINUTE) // 65 minutes after the laptop and TV were last seen
 
-    // the window has passed for the idle devices: a new device fits again
-    const tablet = await signIn(u.email, 'tablet-0003')
-    const list = await api('GET', '/users/devices', { device: 'tablet-0003', token: tablet })
-    expect(list.status).toBe(200)
-    expect(list.body.devices.map((d: { current: boolean; deviceId: string }) => [d.deviceId, d.current])).toEqual([
-      ['tablet-0003', true],
-      ['phone-0003', false],
-    ])
+		// the window has passed for the idle devices: a new device fits again
+		const tablet = await signIn(u.email, 'tablet-0003')
+		const list = await api('GET', '/users/devices', { device: 'tablet-0003', token: tablet })
+		expect(list.status).toBe(200)
+		expect(
+			list.body.devices.map((d: { current: boolean; deviceId: string }) => [d.deviceId, d.current]),
+		).toEqual([
+			['tablet-0003', true],
+			['phone-0003', false],
+		])
 
-    // the TV's token is still valid, but the device is no longer connected
-    expect((await api('POST', '/play', { device: 'tv-000003', token: tv })).status).toBe(401)
-    // signing in again counts against the limit like any other device (2 connected → fits)
-    await signIn(u.email, 'tv-000003')
-    expect((await login(u.email, 'laptop-0003')).status).toBe(403)
-  })
+		// the TV's token is still valid, but the device is no longer connected
+		expect((await api('POST', '/play', { device: 'tv-000003', token: tv })).status).toBe(401)
+		// signing in again counts against the limit like any other device (2 connected → fits)
+		await signIn(u.email, 'tv-000003')
+		expect((await login(u.email, 'laptop-0003')).status).toBe(403)
+	})
 
-  test('heartbeats keep an idle client connected past the window', async () => {
-    const u = await newUser()
-    const tv = await signIn(u.email, 'tv-000004')
-    // 90 minutes with no other activity (the login token itself lasts 2 hours)
-    for (let i = 0; i < 3; i++) {
-      advance(30 * MINUTE)
-      expect((await api('POST', '/users/devices/heartbeat', { device: 'tv-000004', token: tv })).status).toBe(200)
-    }
-    expect((await api('POST', '/play', { device: 'tv-000004', token: tv })).status).toBe(200)
-  })
+	test('heartbeats keep an idle client connected past the window', async () => {
+		const u = await newUser()
+		const tv = await signIn(u.email, 'tv-000004')
+		// 90 minutes with no other activity (the login token itself lasts 2 hours)
+		for (let i = 0; i < 3; i++) {
+			advance(30 * MINUTE)
+			expect(
+				(await api('POST', '/users/devices/heartbeat', { device: 'tv-000004', token: tv })).status,
+			).toBe(200)
+		}
+		expect((await api('POST', '/play', { device: 'tv-000004', token: tv })).status).toBe(200)
+	})
 
-  test('signing out another device kicks it and frees its slot', async () => {
-    const u = await newUser()
-    const phone = await signIn(u.email, 'phone-0005')
-    const laptop = await signIn(u.email, 'laptop-0005')
-    await signIn(u.email, 'tv-000005')
+	test('signing out another device kicks it and frees its slot', async () => {
+		const u = await newUser()
+		const phone = await signIn(u.email, 'phone-0005')
+		const laptop = await signIn(u.email, 'laptop-0005')
+		await signIn(u.email, 'tv-000005')
 
-    const kick = await api('DELETE', '/users/devices/laptop-0005', { device: 'phone-0005', token: phone })
-    expect(kick).toEqual({ body: { removed: true }, status: 200 })
-    expect((await api('POST', '/play', { device: 'laptop-0005', token: laptop })).status).toBe(401)
-    await signIn(u.email, 'tablet-0005')
+		const kick = await api('DELETE', '/users/devices/laptop-0005', {
+			device: 'phone-0005',
+			token: phone,
+		})
+		expect(kick).toEqual({ body: { removed: true }, status: 200 })
+		expect((await api('POST', '/play', { device: 'laptop-0005', token: laptop })).status).toBe(401)
+		await signIn(u.email, 'tablet-0005')
 
-    // only devices of your own account
-    const other = await newUser()
-    const otherToken = await signIn(other.email, 'phone-0006')
-    expect((await api('DELETE', '/users/devices/phone-0005', { device: 'phone-0006', token: otherToken })).status).toBe(404)
-  })
+		// only devices of your own account
+		const other = await newUser()
+		const otherToken = await signIn(other.email, 'phone-0006')
+		expect(
+			(
+				await api('DELETE', '/users/devices/phone-0005', {
+					device: 'phone-0006',
+					token: otherToken,
+				})
+			).status,
+		).toBe(404)
+	})
 
-  test('users only see their own device sessions', async () => {
-    const alice = await newUser()
-    const bob = await newUser()
-    await signIn(alice.email, 'alice-phone')
-    const bobToken = await signIn(bob.email, 'bob-phone1')
-    const seen = await api('GET', '/device-sessions', { device: 'bob-phone1', token: bobToken })
-    expect(seen.status).toBe(200)
-    expect(seen.body.docs.map((d: { deviceId: string }) => d.deviceId)).toEqual(['bob-phone1'])
-  })
+	test('users only see their own device sessions', async () => {
+		const alice = await newUser()
+		const bob = await newUser()
+		await signIn(alice.email, 'alice-phone')
+		const bobToken = await signIn(bob.email, 'bob-phone1')
+		const seen = await api('GET', '/device-sessions', { device: 'bob-phone1', token: bobToken })
+		expect(seen.status).toBe(200)
+		expect(seen.body.docs.map((d: { deviceId: string }) => d.deviceId)).toEqual(['bob-phone1'])
+	})
 })
