@@ -189,7 +189,7 @@ const and = (...parts: (undefined | Where)[]): Where => {
  * filter takes a leaderboard fast path straight from the Redis index.
  */
 export class AttachedQuery {
-	constructor(
+	public constructor(
 		private readonly service: KVService,
 		private readonly slug: string,
 	) {}
@@ -223,7 +223,7 @@ export class AttachedQuery {
 	}
 
 	/** @description True when the where/sort references KV fields (so the query needs rewriting). */
-	touches(where: undefined | Where, sort: unknown): boolean {
+	public touches(where: undefined | Where, sort: unknown): boolean {
 		const names = new Set(this.defs.keys())
 		const walk = (w: unknown): boolean =>
 			Boolean(w) &&
@@ -429,7 +429,7 @@ export class AttachedQuery {
 	 * @description Splits a sort into a leading KV key (if any) and the rest (kvRef keys mapped to
 	 * storage).
 	 */
-	sortSplit(sort: unknown): { kv?: { def: KVFieldDef; desc: boolean }; rest: string[] } {
+	public sortSplit(sort: unknown): { kv?: { def: KVFieldDef; desc: boolean }; rest: string[] } {
 		const keys = parseSort(sort)
 		const rest: string[] = []
 		let kv: { def: KVFieldDef; desc: boolean } | undefined
@@ -649,7 +649,7 @@ export class AttachedQuery {
 	 * @description Rewrites the operation's arguments. For finds answered database-first, `SORT_STATE` carries the
 	 * page order and totals for afterOperation; for counts, the total.
 	 */
-	async run(a: AnyArgs, operation: string, req: PayloadRequest): Promise<AnyArgs> {
+	public async run(a: AnyArgs, operation: string, req: PayloadRequest): Promise<AnyArgs> {
 		const sort = operation === 'read' || operation === 'update' ? a.sort : undefined
 		if (!this.touches(a.where, sort)) {
 			return a

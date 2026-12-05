@@ -193,12 +193,12 @@ const parseManifest = (raw: unknown): Manifest => {
  * indexes.
  */
 export class KVCollectionStore {
-	constructor(
+	public constructor(
 		private readonly service: KVService,
-		readonly options: ResolvedKVCollection,
+		public readonly options: ResolvedKVCollection,
 	) {}
 
-	get slug() {
+	public get slug() {
 		return this.options.slug
 	}
 
@@ -228,7 +228,7 @@ export class KVCollectionStore {
 		return Date.now()
 	}
 
-	matches(doc: Record<string, unknown>, where: undefined | Where): boolean {
+	public matches(doc: Record<string, unknown>, where: undefined | Where): boolean {
 		return matchesWhere(doc, where, this.fields)
 	}
 
@@ -271,7 +271,7 @@ export class KVCollectionStore {
 	 * @description Loads documents by id in one round trip, preserving order and dropping (and
 	 * cleaning up) expired ones.
 	 */
-	async load(ids: string[], req?: Req): Promise<Doc[]> {
+	public async load(ids: string[], req?: Req): Promise<Doc[]> {
 		if (ids.length === 0) {
 			return []
 		}
@@ -307,7 +307,7 @@ export class KVCollectionStore {
 	}
 
 	/** @description Removes index entries of documents whose value is gone (expired or evicted). */
-	async cleanupMissing(ids: string[]): Promise<void> {
+	public async cleanupMissing(ids: string[]): Promise<void> {
 		if (ids.length === 0) {
 			return
 		}
@@ -343,7 +343,7 @@ export class KVCollectionStore {
 	 * pipeline; equality conditions are intersected inside Redis (SINTER), `in` lists are unioned
 	 * (SUNION) and range conditions use ZRANGEBYSCORE.
 	 */
-	async plan(where: undefined | Where): Promise<Plan> {
+	public async plan(where: undefined | Where): Promise<Plan> {
 		if (!where || Object.keys(where).length === 0) {
 			return { exact: true }
 		}
@@ -481,7 +481,7 @@ export class KVCollectionStore {
 	 * @description All documents matching `where` (unsorted). Loads candidates and evaluates the full
 	 * where in memory.
 	 */
-	async query(where: undefined | Where, req?: Req): Promise<Doc[]> {
+	public async query(where: undefined | Where, req?: Req): Promise<Doc[]> {
 		const plan = await this.plan(where)
 		let ids = plan.ids
 		if (!ids) {
@@ -650,7 +650,7 @@ export class KVCollectionStore {
 		return undefined
 	}
 
-	async find(args: FindArgs): Promise<Paginated<Doc>> {
+	public async find(args: FindArgs): Promise<Paginated<Doc>> {
 		const fast = await this.fastPage(args)
 		if (fast) {
 			return fast
@@ -690,7 +690,7 @@ export class KVCollectionStore {
 		return paginate(docs as Doc[], docs.length, args.limit, args.page, args.pagination)
 	}
 
-	async findOne(args: { req?: Req; where?: Where }): Promise<Doc | null> {
+	public async findOne(args: { req?: Req; where?: Where }): Promise<Doc | null> {
 		const plan = await this.plan(args.where)
 		if (plan.ids && directLoad(plan.ids.length, 1)) {
 			const docs = await this.load(plan.ids, args.req)
@@ -702,7 +702,7 @@ export class KVCollectionStore {
 		return (await this.find({ limit: 1, req: args.req, where: args.where })).docs[0] ?? null
 	}
 
-	async count(args: { where?: Where }): Promise<{ totalDocs: number }> {
+	public async count(args: { where?: Where }): Promise<{ totalDocs: number }> {
 		const plan = await this.plan(args.where)
 		if (plan.exact) {
 			if (!plan.ids) {
@@ -718,7 +718,7 @@ export class KVCollectionStore {
 		return { totalDocs: (await this.query(args.where)).length }
 	}
 
-	async findDistinct(args: {
+	public async findDistinct(args: {
 		field: string
 		limit?: number
 		page?: number
@@ -789,7 +789,7 @@ export class KVCollectionStore {
 	}
 
 	/** @description KvJoin index key for documents whose `on` field references `value`. */
-	joinKey(on: string, sort: string, desc: boolean, value: unknown): string {
+	public joinKey(on: string, sort: string, desc: boolean, value: unknown): string {
 		const info = resolveFieldInfo(this.fields, on)
 		return this.keys.join(this.slug, on, `${desc ? '-' : ''}${sort}`, coerce(value, info.type))
 	}
@@ -962,7 +962,7 @@ export class KVCollectionStore {
 		})
 	}
 
-	async create(args: {
+	public async create(args: {
 		customID?: number | string
 		data: Record<string, unknown>
 		req?: Req
@@ -1069,7 +1069,7 @@ export class KVCollectionStore {
 		return this.findOne({ req: args.req, where: args.where })
 	}
 
-	async updateOne(args: {
+	public async updateOne(args: {
 		data: Record<string, unknown>
 		id?: number | string
 		req?: Req
@@ -1082,7 +1082,7 @@ export class KVCollectionStore {
 		return this.update(previous, args.data, args.req)
 	}
 
-	async updateMany(args: {
+	public async updateMany(args: {
 		data: Record<string, unknown>
 		limit?: number
 		req?: Req
@@ -1103,7 +1103,11 @@ export class KVCollectionStore {
 		return out
 	}
 
-	async upsert(args: { data: Record<string, unknown>; req?: Req; where: Where }): Promise<Doc> {
+	public async upsert(args: {
+		data: Record<string, unknown>
+		req?: Req
+		where: Where
+	}): Promise<Doc> {
 		const existing = await this.findOne({ req: args.req, where: args.where })
 		const updated = existing ? await this.update(existing, args.data, args.req) : null
 		return updated ?? this.create({ data: args.data, req: args.req })
@@ -1159,7 +1163,11 @@ export class KVCollectionStore {
 		return deleted
 	}
 
-	async deleteOne(args: { id?: number | string; req?: Req; where: Where }): Promise<Doc | null> {
+	public async deleteOne(args: {
+		id?: number | string
+		req?: Req
+		where: Where
+	}): Promise<Doc | null> {
 		const doc = await this.current(args)
 		if (!doc) {
 			return null
@@ -1167,7 +1175,7 @@ export class KVCollectionStore {
 		return (await this.deleteDocs([doc], args.req))[0] ?? null
 	}
 
-	async deleteMany(args: { req?: Req; where: Where }): Promise<void> {
+	public async deleteMany(args: { req?: Req; where: Where }): Promise<void> {
 		const docs = await this.query(args.where, args.req)
 		if (docs.length > 0) {
 			await this.deleteDocs(docs, args.req)
@@ -1179,7 +1187,7 @@ export class KVCollectionStore {
 	 * removed. `rounds` bounds the work (reads call it with 1 so a page load never waits on a big
 	 * cleanup; the prune job and `getKV(payload).prune()` run until done).
 	 */
-	async prune(rounds = Infinity): Promise<number> {
+	public async prune(rounds = Infinity): Promise<number> {
 		let removed = 0
 		for (let round = 0; round < rounds; round++) {
 			const [ids] = (await this.driver.exec([
@@ -1221,7 +1229,7 @@ export class KVCollectionStore {
 	 * @description Rebuilds every index of the collection from the stored documents (after adding an index, a
 	 * kvJoin, or upgrading). Documents themselves are not rewritten.
 	 */
-	async reindex(): Promise<{ documents: number }> {
+	public async reindex(): Promise<{ documents: number }> {
 		const prefix = this.keys.collectionPrefix(this.slug)
 		// Only index keys (`e:` / `z:` / `j:` / `m:` directly after the prefix), never documents
 		const stale = (await this.driver.keys(prefix)).filter((k) =>
@@ -1242,7 +1250,7 @@ export class KVCollectionStore {
 		return { documents }
 	}
 
-	eqKey(field: string, value: unknown): string {
+	public eqKey(field: string, value: unknown): string {
 		const info = resolveFieldInfo(this.fields, field)
 		return this.keys.eq(this.slug, field, coerce(value, info.type))
 	}

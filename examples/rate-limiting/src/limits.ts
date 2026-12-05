@@ -24,7 +24,7 @@ export const BLOCKS = 'rate-limit-blocks'
  * `withRateLimit`).
  */
 export class RateLimitError extends APIError {
-	constructor(
+	public constructor(
 		rule: RateLimitRule,
 		public result: RateLimitResult,
 	) {

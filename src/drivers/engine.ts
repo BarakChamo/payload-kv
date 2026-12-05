@@ -32,7 +32,7 @@ export type ValueStore = {
 }
 
 class WrongTypeError extends Error {
-	constructor(key: string) {
+	public constructor(key: string) {
 		super(`WRONGTYPE Operation against a key holding the wrong kind of value: ${key}`)
 	}
 }

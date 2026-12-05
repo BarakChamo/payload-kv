@@ -9,7 +9,7 @@ import { APIError } from 'payload'
 type Doc = Record<string, unknown>
 
 export class KVQueryError extends APIError {
-	constructor(message: string) {
+	public constructor(message: string) {
 		super(`[payload-kv] ${message}`, 400, undefined, true)
 	}
 }

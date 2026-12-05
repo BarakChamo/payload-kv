@@ -45,11 +45,11 @@ const schedule: (fn: () => void) => void =
 export class ReadBatcher {
 	private pending = new Map<string, { cmd: KVCommand; waiters: Waiter[] }>()
 	private scheduled = false
-	readonly stats: BatcherStats = { batches: 0, commandsIn: 0, commandsOut: 0 }
+	public readonly stats: BatcherStats = { batches: 0, commandsIn: 0, commandsOut: 0 }
 
-	constructor(private readonly driver: KVDriver) {}
+	public constructor(private readonly driver: KVDriver) {}
 
-	async load(cmd: KVCommand): Promise<unknown> {
+	public async load(cmd: KVCommand): Promise<unknown> {
 		return new Promise((resolve, reject) => {
 			const key = JSON.stringify(cmd)
 			const entry = this.pending.get(key)

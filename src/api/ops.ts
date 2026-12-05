@@ -37,7 +37,7 @@ export type KVListResult<T = Record<string, unknown>> = {
 }
 
 class KVError extends APIError {
-	constructor(message: string, status = 400) {
+	public constructor(message: string, status = 400) {
 		super(`[payload-kv] ${message}`, status, undefined, true)
 	}
 }
@@ -52,7 +52,7 @@ type Resolved = {
 
 /** @description The Local API for KV fields. Get it with `getKV(payload)`. */
 export class KVApi {
-	constructor(
+	public constructor(
 		private readonly payload: Payload,
 		private readonly service: KVService,
 	) {}
@@ -271,18 +271,18 @@ export class KVApi {
 	}
 
 	/** @description The kind of a KV field (`counter`, `list`, `set`, `value`, ...), or undefined. */
-	kind(collection: string, field: string): KVFieldDef['kind'] | undefined {
+	public kind(collection: string, field: string): KVFieldDef['kind'] | undefined {
 		return this.service.fieldDef(collection, field)?.kind
 	}
 
 	/** @description Reads the field value (same as it appears on the document). */
-	async get(args: KVOpArgs): Promise<unknown> {
+	public async get(args: KVOpArgs): Promise<unknown> {
 		const r = await this.resolve(args, 'read')
 		return this.service.readField(r.slug, r.id, r.def, r.req)
 	}
 
 	/** @description Atomically increments a counter. Returns the new value. */
-	async incr(args: KVOpArgs & { by?: number }): Promise<number> {
+	public async incr(args: KVOpArgs & { by?: number }): Promise<number> {
 		const by = args.by ?? 1
 		if (typeof by !== 'number' || !Number.isFinite(by)) {
 			throw new KVError('"by" must be a finite number')
@@ -314,7 +314,7 @@ export class KVApi {
 	}
 
 	/** @description Sets a counter or value field. */
-	async set(args: KVOpArgs & { value: unknown }): Promise<unknown> {
+	public async set(args: KVOpArgs & { value: unknown }): Promise<unknown> {
 		const r = await this.resolve(args, 'set', args.value)
 		this.expect(r, 'counter', 'value')
 		if (args.value === null || args.value === undefined) {
@@ -346,7 +346,7 @@ export class KVApi {
 	}
 
 	/** @description Removes the stored value (the field reads as its default). */
-	async clear(args: KVOpArgs): Promise<void> {
+	public async clear(args: KVOpArgs): Promise<void> {
 		const r = await this.resolve(args, 'clear')
 		await this.write([
 			['del', r.key],
@@ -358,7 +358,7 @@ export class KVApi {
 	 * @description Prepends an item to a list (newest first), trimming it to `max`. Returns the
 	 * stored item.
 	 */
-	async push<T extends Record<string, unknown>>(
+	public async push<T extends Record<string, unknown>>(
 		args: KVOpArgs & { item: T },
 	): Promise<T & { createdAt: string; id: string }> {
 		if (!args.item || typeof args.item !== 'object' || Array.isArray(args.item)) {
@@ -378,7 +378,7 @@ export class KVApi {
 	}
 
 	/** @description Pages through a list (newest first). */
-	async list<T = Record<string, unknown>>(
+	public async list<T = Record<string, unknown>>(
 		args: KVOpArgs & { limit?: number; offset?: number },
 	): Promise<KVListResult<T>> {
 		const r = await this.resolve(args, 'read')
@@ -401,7 +401,7 @@ export class KVApi {
 	 * @description Adds a member to a set. Returns `true` if it was added. Defaults to the current
 	 * user's id.
 	 */
-	async add(args: KVOpArgs & { member?: number | string }): Promise<boolean> {
+	public async add(args: KVOpArgs & { member?: number | string }): Promise<boolean> {
 		return (await this.setMembership(args, 'add')).changed
 	}
 
@@ -409,7 +409,7 @@ export class KVApi {
 	 * @description Removes a member (list item id for lists). Returns `true` if something was
 	 * removed.
 	 */
-	async remove(args: KVOpArgs & { member?: number | string }): Promise<boolean> {
+	public async remove(args: KVOpArgs & { member?: number | string }): Promise<boolean> {
 		const def = this.service.fieldDef(args.collection, args.field)
 		if (def?.kind === 'list') {
 			const r = await this.resolve(args, 'remove', args.member)
@@ -430,12 +430,12 @@ export class KVApi {
 	 * @description Adds the member if absent, removes it otherwise (one atomic call). Returns
 	 * membership after the toggle.
 	 */
-	async toggle(args: KVOpArgs & { member?: number | string }): Promise<boolean> {
+	public async toggle(args: KVOpArgs & { member?: number | string }): Promise<boolean> {
 		return (await this.setMembership(args, 'toggle')).isMember
 	}
 
 	/** @description Whether `member` (default: current user) is in the set. */
-	async has(args: KVOpArgs & { member?: number | string }): Promise<boolean> {
+	public async has(args: KVOpArgs & { member?: number | string }): Promise<boolean> {
 		const r = await this.resolve(args, 'read')
 		this.expect(r, 'set')
 		const [isMember] = (await this.service.driver.exec([
@@ -445,7 +445,7 @@ export class KVApi {
 	}
 
 	/** @description All members of a set. */
-	async members(args: KVOpArgs): Promise<string[]> {
+	public async members(args: KVOpArgs): Promise<string[]> {
 		const r = await this.resolve(args, 'read')
 		this.expect(r, 'set')
 		const [members] = (await this.service.driver.exec([['smembers', r.key]])) as [string[]]
@@ -453,7 +453,7 @@ export class KVApi {
 	}
 
 	/** @description Remaining time to live of a value field in seconds (`null` = no expiry / missing). */
-	async ttl(args: KVOpArgs): Promise<null | number> {
+	public async ttl(args: KVOpArgs): Promise<null | number> {
 		const r = await this.resolve(args, 'read')
 		const [ms] = (await this.service.driver.exec([['pttl', r.key]])) as [number]
 		return ms >= 0 ? Math.ceil(ms / 1000) : null
@@ -507,7 +507,7 @@ export class KVApi {
 	// ---------------------------------------------------------------------------
 
 	/** @description Writes dirty KV values to their database snapshot columns. */
-	async sync(
+	public async sync(
 		options: { batchSize?: number; req?: Partial<PayloadRequest> } = {},
 	): Promise<{ fields: number; synced: number }> {
 		const { syncAll } = await import('../sync.js')
@@ -515,7 +515,7 @@ export class KVApi {
 	}
 
 	/** @description Removes index entries of expired KV-collection documents. */
-	async prune(): Promise<{ removed: number }> {
+	public async prune(): Promise<{ removed: number }> {
 		let removed = 0
 		const stores = (this.service as unknown as { stores?: Map<string, KVCollectionStore> }).stores
 		for (const store of stores?.values() ?? []) {
@@ -528,7 +528,7 @@ export class KVApi {
 	 * @description Rebuilds every index of a KV collection from its stored documents (after adding an index or a
 	 * kvJoin to existing data).
 	 */
-	async reindexCollection(collection: string): Promise<{ documents: number }> {
+	public async reindexCollection(collection: string): Promise<{ documents: number }> {
 		const store = (
 			this.service as unknown as { stores?: Map<string, KVCollectionStore> }
 		).stores?.get(collection)
@@ -539,7 +539,7 @@ export class KVApi {
 	}
 
 	/** @description Rebuilds the sorted-set index of an indexed attached field from KV values. */
-	async reindex(args: { collection: string; field: string }): Promise<{ indexed: number }> {
+	public async reindex(args: { collection: string; field: string }): Promise<{ indexed: number }> {
 		const def = this.service.fieldDef(args.collection, args.field)
 		if (!def || !('index' in def) || !def.index) {
 			throw new KVError(`"${args.field}" is not an indexed KV field of "${args.collection}"`)

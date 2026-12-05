@@ -17,16 +17,16 @@ export { ReadBatcher }
 export type FieldRegistry = Map<string, Map<string, KVFieldDef>>
 
 export class KVService {
-	readonly batcher: ReadBatcher
-	readonly collections: Map<string, ResolvedKVCollection>
-	readonly driver: KVDriver
-	readonly fields: FieldRegistry
-	readonly keys: Keys
-	readonly options: ResolvedKVPluginOptions
-	payload?: Payload
+	public readonly batcher: ReadBatcher
+	public readonly collections: Map<string, ResolvedKVCollection>
+	public readonly driver: KVDriver
+	public readonly fields: FieldRegistry
+	public readonly keys: Keys
+	public readonly options: ResolvedKVPluginOptions
+	public payload?: Payload
 	private readonly pendingByTx = new Map<number | string, KVCommand[]>()
 	/** @description Documents known to exist (atomic API with overrideAccess), id → expiry (ms). */
-	readonly existing = new Map<string, number>()
+	public readonly existing = new Map<string, number>()
 	/** @description Access checks of the atomic API, per request (see `KVApi.checkDocumentAccess`). */
 	private readonly accessChecks = new WeakMap<object, Map<string, Promise<void>>>()
 
@@ -35,7 +35,7 @@ export class KVService {
 	 * request keeps it, while Payload hands each GraphQL mutation its own copy of `req` (and nested
 	 * Local API calls replace `req.context`).
 	 */
-	accessChecksFor(req: Partial<PayloadRequest>): Map<string, Promise<void>> {
+	public accessChecksFor(req: Partial<PayloadRequest>): Map<string, Promise<void>> {
 		const scope = (req.payloadDataLoader as object | undefined) ?? req
 		let checks = this.accessChecks.get(scope)
 		if (!checks) {
@@ -46,13 +46,13 @@ export class KVService {
 	}
 
 	/** @description A document write in this request may change what its user can access: check again. */
-	forgetAccessChecks(req: Partial<PayloadRequest> | undefined): void {
+	public forgetAccessChecks(req: Partial<PayloadRequest> | undefined): void {
 		if (req) {
 			this.accessChecks.delete((req.payloadDataLoader as object | undefined) ?? req)
 		}
 	}
 
-	constructor(
+	public constructor(
 		options: ResolvedKVPluginOptions,
 		fields: FieldRegistry,
 		collections: Map<string, ResolvedKVCollection>,
@@ -77,7 +77,7 @@ export class KVService {
 	 * @description Runs KV commands after the request's database transaction commits (or now, if there is none).
 	 * Everything queued by one transaction is sent as a single atomic batch at commit.
 	 */
-	async afterCommit(
+	public async afterCommit(
 		req: Partial<PayloadRequest> | undefined,
 		commands: KVCommand[],
 	): Promise<void> {
@@ -101,7 +101,7 @@ export class KVService {
 	}
 
 	/** @description Drops cached reads (cacheTTL) of keys a batch wrote. */
-	invalidateWritten(commands: KVCommand[]): void {
+	public invalidateWritten(commands: KVCommand[]): void {
 		if (this.cache.size === 0) {
 			return
 		}
@@ -114,7 +114,7 @@ export class KVService {
 		}
 	}
 
-	async onCommit(tx: unknown): Promise<void> {
+	public async onCommit(tx: unknown): Promise<void> {
 		const id = (tx instanceof Promise ? await tx : tx) as number | string
 		const commands = this.pendingByTx.get(id)
 		this.pendingByTx.delete(id)
@@ -128,7 +128,7 @@ export class KVService {
 		}
 	}
 
-	async onRollback(tx: unknown): Promise<void> {
+	public async onRollback(tx: unknown): Promise<void> {
 		const id = (tx instanceof Promise ? await tx.catch(() => {}) : tx) as number | string
 		this.pendingByTx.delete(id)
 	}
@@ -137,12 +137,12 @@ export class KVService {
 	 * @description Values written in the current (uncommitted) request, so reads in the same request
 	 * see them.
 	 */
-	overlay(req: Partial<PayloadRequest> | undefined): Map<string, unknown> | undefined {
+	public overlay(req: Partial<PayloadRequest> | undefined): Map<string, unknown> | undefined {
 		const ctx = req?.context
 		return ctx?.[OVERLAY] as Map<string, unknown> | undefined
 	}
 
-	setOverlay(req: Partial<PayloadRequest> | undefined, key: string, value: unknown): void {
+	public setOverlay(req: Partial<PayloadRequest> | undefined, key: string, value: unknown): void {
 		if (!req) {
 			return
 		}
@@ -158,7 +158,7 @@ export class KVService {
 	 * reads the original document before every update, so document writes can skip values that did
 	 * not change.
 	 */
-	rememberRead(req: Partial<PayloadRequest> | undefined, key: string, value: unknown): void {
+	public rememberRead(req: Partial<PayloadRequest> | undefined, key: string, value: unknown): void {
 		if (!req) {
 			return
 		}
@@ -170,7 +170,7 @@ export class KVService {
 	}
 
 	/** @description True when `value` is what this request last read (or wrote) for `key`. */
-	unchanged(req: Partial<PayloadRequest> | undefined, key: string, value: unknown): boolean {
+	public unchanged(req: Partial<PayloadRequest> | undefined, key: string, value: unknown): boolean {
 		const ctx = req?.context
 		const previous = (ctx?.[READS] as Map<string, string> | undefined)?.get(key)
 		return (
@@ -179,7 +179,11 @@ export class KVService {
 		)
 	}
 
-	stashSnapshot(req: Partial<PayloadRequest> | undefined, key: string, value: unknown): void {
+	public stashSnapshot(
+		req: Partial<PayloadRequest> | undefined,
+		key: string,
+		value: unknown,
+	): void {
 		if (!req) {
 			return
 		}
@@ -190,7 +194,7 @@ export class KVService {
 		ctx[SNAPSHOTS] = map
 	}
 
-	snapshot(req: Partial<PayloadRequest> | undefined, key: string): unknown {
+	public snapshot(req: Partial<PayloadRequest> | undefined, key: string): unknown {
 		const ctx = req?.context
 		return (ctx?.[SNAPSHOTS] as Map<string, unknown> | undefined)?.get(key)
 	}
@@ -199,12 +203,12 @@ export class KVService {
 	// Field helpers
 	// ---------------------------------------------------------------------------
 
-	fieldDef(slug: string, name: string): KVFieldDef | undefined {
+	public fieldDef(slug: string, name: string): KVFieldDef | undefined {
 		return this.fields.get(slug)?.get(name)
 	}
 
 	/** @description Commands that keep the index / dirty set in step with a write that sets `score`. */
-	sideEffects(
+	public sideEffects(
 		slug: string,
 		id: number | string,
 		def: KVFieldDef,
@@ -225,12 +229,12 @@ export class KVService {
 		return cmds
 	}
 
-	markDirty(slug: string, id: number | string, def: KVFieldDef): KVCommand[] {
+	public markDirty(slug: string, id: number | string, def: KVFieldDef): KVCommand[] {
 		return isSynced(def) ? [['sadd', this.keys.dirty(slug, def.name), String(id)]] : []
 	}
 
 	/** @description The score an indexed `value` field contributes to its index. */
-	scoreOf(def: KVFieldDef, value: unknown): null | number {
+	public scoreOf(def: KVFieldDef, value: unknown): null | number {
 		if (value === null || value === undefined) {
 			return null
 		}
@@ -242,7 +246,7 @@ export class KVService {
 	}
 
 	/** @description Reads the raw value of a KV field (batched). */
-	async readField(
+	public async readField(
 		slug: string,
 		id: number | string,
 		def: KVFieldDef,
@@ -280,9 +284,9 @@ export class KVService {
 	 * @description Per-process cache for fields with `cacheTTL` (invalidated by writes made through
 	 * this process).
 	 */
-	readonly cache = new Map<string, { expires: number; value: unknown }>()
+	public readonly cache = new Map<string, { expires: number; value: unknown }>()
 
-	invalidate(key: string): void {
+	public invalidate(key: string): void {
 		this.cache.delete(key)
 	}
 
@@ -382,7 +386,12 @@ export class KVService {
 	 * @description Restores a missing KV value from its database snapshot (never overwrites a newer
 	 * value).
 	 */
-	async reseed(slug: string, id: number | string, def: KVFieldDef, snap: unknown): Promise<void> {
+	public async reseed(
+		slug: string,
+		id: number | string,
+		def: KVFieldDef,
+		snap: unknown,
+	): Promise<void> {
 		const key = this.keys.field(slug, id, def.name)
 		switch (def.kind) {
 			case 'counter': {
@@ -438,7 +447,11 @@ export class KVService {
 	}
 
 	/** @description Full value used for write-behind snapshots (lists and sets are read completely). */
-	snapshotCommand(slug: string, id: number | string, def: KVFieldDef): KVCommand | undefined {
+	public snapshotCommand(
+		slug: string,
+		id: number | string,
+		def: KVFieldDef,
+	): KVCommand | undefined {
 		const key = this.keys.field(slug, id, def.name)
 		switch (def.kind) {
 			case 'counter':
@@ -457,7 +470,7 @@ export class KVService {
 		}
 	}
 
-	decodeSnapshot(def: KVFieldDef, raw: unknown): unknown {
+	public decodeSnapshot(def: KVFieldDef, raw: unknown): unknown {
 		switch (def.kind) {
 			case 'counter': {
 				return toNumber(raw)
@@ -478,7 +491,7 @@ export class KVService {
 	}
 
 	/** @description Commands removing every KV key that belongs to a document. */
-	cleanupCommands(slug: string, id: number | string): KVCommand[] {
+	public cleanupCommands(slug: string, id: number | string): KVCommand[] {
 		const defs = this.fields.get(slug)
 		if (!defs) {
 			return []
@@ -500,7 +513,7 @@ export class KVService {
 	}
 
 	/** @description Whether the collection uses numeric ids in the database. */
-	numericIDs(slug: string): boolean {
+	public numericIDs(slug: string): boolean {
 		const collection = this.payload?.collections[slug as never] as
 			| { customIDType?: string }
 			| undefined
@@ -510,7 +523,7 @@ export class KVService {
 		return this.payload?.db.defaultIDType === 'number'
 	}
 
-	castID(slug: string, id: string): number | string {
+	public castID(slug: string, id: string): number | string {
 		if (this.numericIDs(slug)) {
 			const n = Number(id)
 			return Number.isNaN(n) ? id : n

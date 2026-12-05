@@ -73,10 +73,10 @@ const CF_MIN_TTL_MS = 60_000
  * response).
  */
 export class CloudflareKVError extends Error {
-	constructor(
+	public constructor(
 		message: string,
-		readonly status: number,
-		readonly retryAfterMs?: number,
+		public readonly status: number,
+		public readonly retryAfterMs?: number,
 	) {
 		super(message)
 	}

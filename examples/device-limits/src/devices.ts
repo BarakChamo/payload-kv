@@ -38,7 +38,7 @@ type UserLike = {
  * sign in.
  */
 export class DeviceNotConnectedError extends APIError {
-	constructor() {
+	public constructor() {
 		super('This device is not signed in. Please sign in again.', 401, undefined, true)
 	}
 }
@@ -48,7 +48,7 @@ export class DeviceNotConnectedError extends APIError {
  * them.
  */
 export class DeviceLimitError extends APIError {
-	constructor(devices: DeviceSession[]) {
+	public constructor(devices: DeviceSession[]) {
 		super(
 			`This account is already in use on ${devices.length} devices. Sign out of one of them, or wait for it to go idle.`,
 			403,
