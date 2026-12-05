@@ -302,7 +302,7 @@ export const createEngine = (store: ValueStore, now: () => number) => {
 			}
 			case 'smismember': {
 				const [, key, ...members] = cmd
-				const set = new Set((await typed(key, 'set'))?.v ?? [])
+				const set = new Set((await typed(key, 'set'))?.v)
 				return members.map((m) => (set.has(m) ? 1 : 0))
 			}
 			case 'scard': {
@@ -315,9 +315,7 @@ export const createEngine = (store: ValueStore, now: () => number) => {
 			case 'sinter':
 			case 'sunion': {
 				const [op, ...keys] = cmd
-				const sets = await Promise.all(
-					keys.map(async (k) => new Set((await typed(k, 'set'))?.v ?? [])),
-				)
+				const sets = await Promise.all(keys.map(async (k) => new Set((await typed(k, 'set'))?.v)))
 				if (op === 'sunion') {
 					return [...new Set(sets.flatMap((s) => [...s]))]
 				}
