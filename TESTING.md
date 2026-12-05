@@ -21,7 +21,7 @@ No accounts or long-lived services are needed:
 | `test/e2e` (Playwright) | Admin list showing and sorting by KV counters, atomic REST from the browser session, editing a document with KV fields, KV collection create/list/edit/delete in the admin, kvRef population |
 | `test/bench` (`npm run test:bench`) | Round trips, commands and database calls for common operations (numbers in [docs/performance.md](docs/performance.md)) |
 
-## Results (2026-12-05)
+## Results (2026-12-05, release 0.1.7)
 
 Payload 4 = 4.0.0-beta.12; Payload 3 = 3.94.2 (via `scripts/test-payload3.sh`).
 
