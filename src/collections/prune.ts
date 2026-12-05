@@ -1,0 +1,80 @@
+import { decodeValue } from '../drivers/types.js'
+import { groupCommands, PRUNE_CHUNK } from './commands.js'
+import type { Doc, StoreContext } from './context.js'
+import { deleteCommands, indexCommands } from './indexes.js'
+import { allIDs, cleanupMissing, load } from './load.js'
+
+/** @description Cleans up one batch of expired documents; returns how many ids it handled. */
+const pruneRound = async (ctx: StoreContext): Promise<number> => {
+	const [ids] = (await ctx.driver.exec([
+		[
+			'zrangebyscore',
+			ctx.keys.expiry(ctx.slug),
+			'-inf',
+			Date.now(),
+			{ count: PRUNE_CHUNK, offset: 0 },
+		],
+	])) as [string[]]
+	if (ids.length === 0) {
+		return 0
+	}
+	const [values] = (await ctx.driver.exec([
+		['mget', ...ids.map((id) => ctx.keys.doc(ctx.slug, id))],
+	])) as [unknown[]]
+	const gone = ids.filter((_, i) => values[i] === null || values[i] === undefined)
+	// Keys that have not been evicted yet: delete them now
+	const still = ids.filter((_, i) => values[i] !== null && values[i] !== undefined)
+	if (still.length > 0) {
+		await ctx.driver.exec(
+			groupCommands(
+				still.flatMap((id) => deleteCommands(ctx, decodeValue(values[ids.indexOf(id)]) as Doc)),
+			),
+			{ atomic: true },
+		)
+	}
+	await cleanupMissing(ctx, gone)
+	return ids.length
+}
+
+/**
+ * @description Cleans index entries of expired documents, `PRUNE_CHUNK` at a time. Returns how many were
+ * removed. `rounds` bounds the work (reads call it with 1 so a page load never waits on a big
+ * cleanup; the prune job and `getKV(payload).prune()` run until done).
+ */
+export const prune = async (ctx: StoreContext, rounds = Infinity): Promise<number> => {
+	let removed = 0
+	for (let round = 0; round < rounds; round += 1) {
+		const handled = await pruneRound(ctx)
+		removed += handled
+		if (handled < PRUNE_CHUNK) {
+			break
+		}
+	}
+	return removed
+}
+
+const INDEX_KEY = /^[ejmz]:/u
+
+/**
+ * @description Rebuilds every index of the collection from the stored documents (after adding an index, a
+ * kvJoin, or upgrading). Documents themselves are not rewritten.
+ */
+export const reindex = async (ctx: StoreContext): Promise<{ documents: number }> => {
+	const prefix = ctx.keys.collectionPrefix(ctx.slug)
+	// Only index keys (`e:` / `z:` / `j:` / `m:` directly after the prefix), never documents
+	const keys = await ctx.driver.keys(prefix)
+	const stale = keys.filter((k) => INDEX_KEY.test(k.slice(prefix.length)))
+	for (let i = 0; i < stale.length; i += 500) {
+		await ctx.driver.exec([['del', ...stale.slice(i, i + 500)]])
+	}
+	const ids = await allIDs(ctx)
+	let documents = 0
+	for (let i = 0; i < ids.length; i += 200) {
+		const docs = await load(ctx, ids.slice(i, i + 200))
+		if (docs.length > 0) {
+			await ctx.driver.exec(docs.flatMap((doc) => indexCommands(ctx, doc)))
+		}
+		documents += docs.length
+	}
+	return { documents }
+}
