@@ -63,7 +63,7 @@ When access is overridden, the plugin still checks that the document exists (one
 
 Mounted on every collection with KV fields (turn off with `endpoints: false`). Access is always enforced.
 
-```
+```text
 GET  /api/posts/:id/kv/views
 GET  /api/posts/:id/kv/comments?offset=0&limit=20
 GET  /api/posts/:id/kv/likes?member=<userId>

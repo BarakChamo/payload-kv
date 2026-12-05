@@ -56,3 +56,8 @@ bench-results.txt
 /.agents/skills/
 /.claude/skills/
 /.openhands/skills/
+
+# Tool caches and agent worktrees
+/.cache/
+/.rumdl_cache/
+/.claude/worktrees/

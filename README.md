@@ -45,13 +45,13 @@ Views, likes, comment feeds, presence, carts and reservations change constantly 
 
 ## Quick start
 
-**1. Install**
+### 1. Install
 
 ```bash
 npm install payload-kv
 ```
 
-**2. Add KV fields and the plugin**
+### 2. Add KV fields and the plugin
 
 ```ts
 import { kvCounter, kvList, kvPlugin, kvSet, kvSetHas } from 'payload-kv'
@@ -73,7 +73,7 @@ export default buildConfig({
 })
 ```
 
-**3. Connect a KV store**
+### 3. Connect a KV store
 
 Create a Redis database on [Upstash](https://upstash.com) (or add Upstash for Redis from the Vercel Marketplace) and set its REST credentials:
 
@@ -84,7 +84,7 @@ UPSTASH_REDIS_REST_TOKEN=...
 
 `kvPlugin()` picks them up, as well as Vercel's `KV_REST_API_URL` / `KV_REST_API_TOKEN`. In development and tests it runs in memory without them. For Cloudflare Workers KV or a custom setup, pass a [driver](docs/drivers.md).
 
-**4. Use it**
+### 4. Use it
 
 ```ts
 import { getKV } from 'payload-kv'

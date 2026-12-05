@@ -1,0 +1,14 @@
+#!/bin/sh
+# Fast checks on the staged files: formatting, lint and Markdown. CI runs everything (npm run check).
+# Enable with `npm run setup:hooks`; skip once with `git commit --no-verify`.
+set -e
+staged=$(git diff --cached --name-only --diff-filter=ACMR)
+[ -n "$staged" ] || exit 0
+
+code=$(printf '%s\n' "$staged" | grep -E '\.(ts|tsx|mts|cts|js|mjs|cjs)$' || true)
+markdown=$(printf '%s\n' "$staged" | grep -E '\.md$' || true)
+
+printf '%s\n' "$staged" | xargs npx oxfmt --check --no-error-on-unmatched-pattern ||
+	{ echo 'pre-commit: run `npm run format`, then stage the result.'; exit 1; }
+[ -z "$code" ] || printf '%s\n' "$code" | xargs npx oxlint
+[ -z "$markdown" ] || printf '%s\n' "$markdown" | xargs npx rumdl check
