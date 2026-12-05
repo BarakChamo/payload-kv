@@ -366,7 +366,7 @@ describe('KV collections', () => {
 		expect(codes).toContain('TTL-KEEP')
 		// The lazy cleanup removed index entries of the expired doc
 		const [member] = await t.driver.exec([
-			['sismember', `${t.prefix}:v1:c:reservations:e:status:held`, String(doc.id)],
+			['sismember', `${t.prefix}:v1:c:reservations:e:status:held`, doc.id],
 		])
 		expect(member).toBe(0)
 		expect(keep.id).toBeTruthy()
@@ -381,9 +381,7 @@ describe('KV collections', () => {
 		}
 		const { removed } = await getKV(t.payload).prune()
 		expect(removed).toBeGreaterThanOrEqual(1)
-		const [score] = await t.driver.exec([
-			['zscore', `${t.prefix}:v1:c:reservations:all`, String(doc.id)],
-		])
+		const [score] = await t.driver.exec([['zscore', `${t.prefix}:v1:c:reservations:all`, doc.id]])
 		expect(score).toBeNull()
 	})
 

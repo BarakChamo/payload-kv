@@ -105,11 +105,7 @@ describe.skipIf(!accountId || !apiToken || !namespaceId)(
 				const requests: string[] = []
 				const counting = (async (url: string, init?: RequestInit) => {
 					requests.push(
-						`${init?.method ?? 'GET'} ${
-							String(url)
-								.replace(/^.*\/namespaces\/[^/]+/, '')
-								.split('?')[0]
-						}`,
+						`${init?.method ?? 'GET'} ${url.replace(/^.*\/namespaces\/[^/]+/, '').split('?')[0]}`,
 					)
 					return fetch(url, init)
 				}) as typeof fetch

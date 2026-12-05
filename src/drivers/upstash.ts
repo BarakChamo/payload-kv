@@ -352,7 +352,7 @@ export const upstashDriver = (options: UpstashDriverOptions = {}): KVDriver => {
 					throw new Error(`[payload-kv] Redis SCAN failed: ${r.error}`)
 				}
 				const [next, keys] = r!.result as [string, string[]]
-				cursor = String(next)
+				cursor = next
 				out.push(...keys)
 			} while (cursor !== '0')
 			return [...new Set(out)]

@@ -190,7 +190,7 @@ describe('REST API', () => {
 			accountId: 'acc',
 			apiToken: 'token',
 			fetch: (async (url: string, init?: RequestInit) => {
-				calls.push(`${init?.method ?? 'GET'} ${String(url).split('/values/')[1] ?? url}`)
+				calls.push(`${init?.method ?? 'GET'} ${url.split('/values/')[1] ?? url}`)
 				const next = responses[Math.min(i++, responses.length - 1)]!
 				return next()
 			}) as typeof fetch,
@@ -257,7 +257,7 @@ describe('REST API', () => {
 			accountId: 'acc',
 			apiToken: 'token',
 			fetch: (async (url: string, init?: RequestInit) => {
-				if (String(url).endsWith('/bulk/get')) {
+				if (url.endsWith('/bulk/get')) {
 					return ok(JSON.stringify({ result: { values: { k: null } }, success: true }))
 				}
 				if (init?.method === 'PUT') {

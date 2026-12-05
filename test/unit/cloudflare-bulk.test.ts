@@ -35,7 +35,7 @@ const restAPI = (options: { reject?: (key: string, attempt: number) => boolean }
 		return options.reject?.(key, n) ?? false
 	}
 	const fetch = (async (url: string, init: RequestInit = {}) => {
-		const path = String(url).replace(/^.*\/namespaces\/ns/, '')
+		const path = url.replace(/^.*\/namespaces\/ns/, '')
 		const method = init.method ?? 'GET'
 		const body = init.body ? (JSON.parse(String(init.body)) as unknown) : undefined
 		if (path === '/bulk/get' && method === 'POST') {
@@ -88,7 +88,7 @@ const restAPI = (options: { reject?: (key: string, attempt: number) => boolean }
 			})
 		}
 		if (path.startsWith('/keys')) {
-			const prefix = new URL(String(url)).searchParams.get('prefix') ?? ''
+			const prefix = new URL(url).searchParams.get('prefix') ?? ''
 			calls.push({ route: 'list' })
 			return json({
 				result: [...data.keys()].filter((k) => k.startsWith(prefix)).map((name) => ({ name })),

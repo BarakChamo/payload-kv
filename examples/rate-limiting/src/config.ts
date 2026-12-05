@@ -27,7 +27,7 @@ export const rateLimitingConfig = async ({
 			// A custom endpoint with RateLimit-* headers and a Retry-After header on 429.
 			{
 				handler: limits.withRateLimit(RULES.search, async (req) => {
-					const q = String(req.searchParams.get('q') ?? '')
+					const q = req.searchParams.get('q') ?? ''
 					const { docs } = await req.payload.find({
 						collection: 'comments' as never,
 						limit: 10,

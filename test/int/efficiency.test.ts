@@ -355,7 +355,7 @@ describe('KV collections', () => {
 				} as never,
 				...O,
 			})
-			ids.push(String(r.id))
+			ids.push(r.id)
 		}
 	})
 

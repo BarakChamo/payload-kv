@@ -499,7 +499,7 @@ export class KVApi {
 			],
 		])
 		const [changed, isMember] = (result as [number, number]) ?? [0, 0]
-		return { changed: Boolean(Number(changed)), isMember: Boolean(Number(isMember)) }
+		return { changed: Boolean(changed), isMember: Boolean(isMember) }
 	}
 
 	// ---------------------------------------------------------------------------
