@@ -369,7 +369,7 @@ describe('KV collections', () => {
 			['sismember', `${t.prefix}:v1:c:reservations:e:status:held`, doc.id],
 		])
 		expect(member).toBe(0)
-		expect(keep.id).toBeTruthy()
+		expect(keep.id).toBe(true)
 	})
 
 	test('prune removes expired index entries', async () => {

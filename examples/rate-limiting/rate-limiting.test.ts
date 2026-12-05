@@ -314,7 +314,7 @@ describe('example: rate limiting a Payload app', () => {
 		}
 		const blocked = await api('GET', '/search?q=x', { ip })
 		expect(blocked.status).toBe(429)
-		expect(blocked.body.data.blockedUntil).toBeTruthy()
+		expect(blocked.body.data.blockedUntil).toBe(true)
 		expect(Number(blocked.headers.get('retry-after'))).toBeGreaterThan(BLOCK_SECONDS - 60)
 
 		// Blocked from every rule, including sign-in
@@ -346,7 +346,7 @@ describe('example: rate limiting a Payload app', () => {
 		for (let i = 0; i < RULES.search.limit + RULES.violations.limit + 1; i++) {
 			await api('GET', '/search?q=x', { ip })
 		}
-		expect((await api('GET', '/search?q=x', { ip })).body.data.blockedUntil).toBeTruthy()
+		expect((await api('GET', '/search?q=x', { ip })).body.data.blockedUntil).toBe(true)
 		advance(BLOCK_SECONDS * SECOND + MINUTE)
 		expect((await api('GET', '/search?q=x', { ip })).status).toBe(200)
 		// The block document expired with it
