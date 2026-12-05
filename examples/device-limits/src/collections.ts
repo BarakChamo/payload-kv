@@ -92,8 +92,8 @@ export const Users: CollectionConfig = {
 			saveToJWT: true,
 		},
 		// Stored in KV, but readable, sortable and filterable like a normal field:
-		//   Payload.find({ collection: 'users', sort: '-lastLoginAt' })
-		//   Payload.find({ collection: 'users', where: { lastLoginAt: { less_than: thirtyDaysAgo } } })
+		//   payload.find({ collection: 'users', sort: '-lastLoginAt' })
+		//   payload.find({ collection: 'users', where: { lastLoginAt: { less_than: thirtyDaysAgo } } })
 		kvValue({
 			name: 'lastLoginAt',
 			type: 'date',

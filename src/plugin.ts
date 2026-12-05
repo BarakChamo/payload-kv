@@ -7,10 +7,11 @@ import { getKV } from './api/ops.js'
 import { payloadKVAdapter } from './builtin.js'
 import { wireCollection } from './collection-hooks.js'
 import type { KVDriver } from './drivers/types.js'
+import { env } from './env.js'
 import { assertNoReferences, collectFieldDefs } from './field-defs.js'
 import { isSynced } from './fields.js'
 import { fail, setupKVCollections } from './kv-collections.js'
-import { env, NO_DRIVER, resolveDriver } from './resolve-driver.js'
+import { MEMORY_FALLBACK, NO_DRIVER, resolveDriver } from './resolve-driver.js'
 import { KVService } from './service.js'
 import type { FieldRegistry } from './service.js'
 import type { KVPluginOptions, ResolvedKVCollection, ResolvedKVPluginOptions } from './types.js'
@@ -97,12 +98,12 @@ const wireRuntime = (
 	}
 }
 
-/** @description Logs the missing-driver error once Payload starts. */
-const reportUnconfigured = (config: Config) => {
+/** @description Logs a message through Payload's logger once Payload starts. */
+const logOnInit = (config: Config, level: 'error' | 'warn', message: string) => {
 	const previousOnInit = config.onInit
 	config.onInit = async (payload) => {
 		await previousOnInit?.(payload)
-		payload.logger.error(NO_DRIVER)
+		payload.logger[level](message)
 	}
 }
 
@@ -136,7 +137,7 @@ export const kvPlugin =
 		// ------------------------------------------------------------------
 		// 2. KV fields on database collections
 		// ------------------------------------------------------------------
-		// Pass 1: collect defs, validate
+		// pass 1: collect defs, validate
 		const registry = collectFieldDefs(collections, options, driver, kvSlugs, kvCollections)
 		if (kvSlugs.size > 0 && !options.disabled) {
 			assertNoReferences(collections, config.globals, kvSlugs)
@@ -151,7 +152,9 @@ export const kvPlugin =
 		})
 		config.custom = { ...config.custom, [PLUGIN_KEY]: service }
 		if (driver?.name === 'unconfigured') {
-			reportUnconfigured(config)
+			logOnInit(config, 'error', NO_DRIVER)
+		} else if (!pluginOptions.driver && driver?.name === 'memory') {
+			logOnInit(config, 'warn', MEMORY_FALLBACK)
 		}
 
 		if (options.disabled) {

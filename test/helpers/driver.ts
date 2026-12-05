@@ -36,8 +36,8 @@ export const createTestDriver = async (
 		const url = hosted ? process.env.UPSTASH_REDIS_REST_URL! : localRedisURL()
 		const token = hosted ? process.env.UPSTASH_REDIS_REST_TOKEN! : LOCAL_REDIS_TOKEN
 		// Serverless-redis-http runs every request on one shared Redis connection: concurrent MULTI/EXEC
-		// Blocks collide ("MULTI calls can not be nested") and a pipeline arriving mid-transaction is queued
-		// Into it. Upstash itself isolates requests, so only the local proxy is serialized.
+		// blocks collide ("MULTI calls can not be nested") and a pipeline arriving mid-transaction is queued
+		// into it. Upstash itself isolates requests, so only the local proxy is serialized.
 		let chain: Promise<unknown> = Promise.resolve()
 		const local = !hosted
 		const serialFetch: typeof fetch = async (input, init) => {
@@ -84,7 +84,7 @@ export const createTestDriver = async (
 			}
 		}
 		// CF_MINIFLARE=1 runs the whole suite on the real Workers runtime (slow: one local HTTP call
-		// Per KV operation); by default an in-process namespace with the same API is used.
+		// per KV operation); by default an in-process namespace with the same API is used.
 		if (process.env.CF_MINIFLARE === '1') {
 			const { Miniflare } = await import('miniflare')
 			const mf = new Miniflare({

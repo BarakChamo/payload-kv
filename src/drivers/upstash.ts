@@ -1,3 +1,4 @@
+import { env, hasCredentials } from '../env.js'
 import { defined } from '../utils/invariant.js'
 import { LUA_SCRIPTS, sha1 } from './scripts.js'
 import type { KVCommand, KVDriver, ScriptName } from './types.js'
@@ -51,12 +52,6 @@ class RetryableError extends Error {
 	}
 }
 
-/** @description The process environment, where the runtime has one. */
-const processEnv = (): Record<string, string | undefined> | undefined =>
-	typeof process === 'undefined' ? undefined : process.env
-
-const env = (name: string): string | undefined => processEnv()?.[name]
-
 const sleep = async (ms: number) =>
 	new Promise((resolve) => {
 		setTimeout(resolve, ms)
@@ -69,9 +64,8 @@ const sleep = async (ms: number) =>
  */
 export const upstashDriver = (options: UpstashDriverOptions = {}): KVDriver => {
 	// UPSTASH_REDIS_REST_* unless only Vercel's KV_REST_API_* pair is complete; url and token always
-	// Come from the same pair
-	const complete = (prefix: string) => Boolean(env(`${prefix}_URL`) && env(`${prefix}_TOKEN`))
-	const vercel = !complete('UPSTASH_REDIS_REST') && complete('KV_REST_API')
+	// come from the same pair
+	const vercel = !hasCredentials('UPSTASH_REDIS_REST') && hasCredentials('KV_REST_API')
 	const url = (options.url ?? env(vercel ? 'KV_REST_API_URL' : 'UPSTASH_REDIS_REST_URL'))?.replace(
 		/\/+$/u,
 		'',

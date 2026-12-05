@@ -181,7 +181,7 @@ describe.skipIf(!configured)(`payload-kv on hosted ${kv}`, () => {
 				...O,
 			})
 			// Written with the atomic API, which throws right away: a used-up Cloudflare quota then skips the
-			// Test (a document save would defer the write until after the commit, where errors are only logged)
+			// test (a document save would defer the write until after the commit, where errors are only logged)
 			await getKV(t.payload).set({
 				collection: 'posts',
 				field: 'banner',

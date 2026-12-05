@@ -2,7 +2,7 @@ import type { CollectionConfig, PayloadRequest } from 'payload'
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest'
 
 import { getKV, kvCounter, kvValue } from '../../src/index.js'
-import { createLocalRequest } from '../../src/utils/localReq.js'
+import { createLocalRequest } from '../../src/utils/local-req.js'
 import { setupTestPayload } from '../helpers/payload.js'
 import type { TestContext } from '../helpers/payload.js'
 

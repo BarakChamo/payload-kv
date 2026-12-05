@@ -1,3 +1,4 @@
+// oxlint-disable-next-line import/no-namespace -- probes for an export that only Payload 3 has; a named import of it fails to load on Payload 4
 import * as payloadExports from 'payload'
 
 /**

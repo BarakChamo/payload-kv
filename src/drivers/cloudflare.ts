@@ -134,8 +134,8 @@ export const cloudflareKVDriver = (options: CloudflareKVDriverOptions): KVDriver
 	}
 	const toPut = (key: string, entry: StoredEntry): KVBulkPut => {
 		// A relative TTL (not an absolute expiration) so clock skew can't push it under Cloudflare's
-		// Minimum. Shorter TTLs are stored with the minimum: reads already treat the key as gone at
-		// Its exact expiry (`e`), and Cloudflare removes it shortly after.
+		// minimum. Shorter TTLs are stored with the minimum: reads already treat the key as gone at
+		// its exact expiry (`e`), and Cloudflare removes it shortly after.
 		const put: KVBulkPut = { key, value: JSON.stringify(entry) }
 		if (entry.e !== undefined) {
 			put.expirationTtl = Math.max(CF_MIN_TTL_MS / 1000, Math.ceil((entry.e - now()) / 1000))
@@ -180,7 +180,7 @@ export const cloudflareKVDriver = (options: CloudflareKVDriverOptions): KVDriver
 				remember(key, put.value)
 			},
 			// A batch's changes go out as one bulk write and one bulk delete (REST API), instead of a
-			// Request per key: Cloudflare's API allows 1,200 requests per 5 minutes per token.
+			// request per key: Cloudflare's API allows 1,200 requests per 5 minutes per token.
 			writeMany: async (puts, deletes) => {
 				const entries = puts.map(([key, entry]) => toPut(key, entry))
 				const [wrote, deleted] = await Promise.allSettled([
@@ -207,7 +207,7 @@ export const cloudflareKVDriver = (options: CloudflareKVDriverOptions): KVDriver
 		now,
 	)
 	// Batches run one at a time within this process so emulated structures (index sets, counters)
-	// Are not clobbered by concurrent read-modify-writes. Other isolates/instances can still race.
+	// are not clobbered by concurrent read-modify-writes. Other isolates/instances can still race.
 	let queue: Promise<unknown> = Promise.resolve()
 	const serial = async <T>(fn: () => Promise<T>): Promise<T> => {
 		const result = queue.then(fn)

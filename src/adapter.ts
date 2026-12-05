@@ -79,7 +79,7 @@ const documentWriteCommands = (
 	for (const { def, value } of writes) {
 		const key = service.keys.field(slug, id, def.name)
 		// Payload passes the whole merged document: leave values this request read and that did not
-		// Change alone (no write, the TTL keeps running, concurrent `kv.set`s are not overwritten)
+		// change alone (no write, the TTL keeps running, concurrent `kv.set`s are not overwritten)
 		if (!service.unchanged(req, key, value)) {
 			service.rememberRead(req, key, value)
 			if (value === null) {

@@ -290,7 +290,7 @@ describe('read batcher: coalescing', () => {
 
 describe('KV condition semantics', () => {
 	// The id-list path (ranges over stored scores + "missing matches") must agree with the
-	// Database-first path (testScore on each document's score)
+	// database-first path (testScore on each document's score)
 	const score = (v: unknown) => (v === null || v === undefined || v === '' ? null : Number(v))
 	const inRange = (s: number, [min, max]: [unknown, unknown]) => {
 		const lo =
@@ -348,12 +348,12 @@ describe('KV condition semantics', () => {
 
 describe('review regressions', () => {
 	test('ULIDs stay strictly increasing on random-part overflow and when the clock goes backwards', async () => {
-		const { __setULIDState, ulid } = await import('../../src/utils/ulid.js')
+		const { setULIDState, ulid } = await import('../../src/utils/ulid.js')
 		const A = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
 		const time = (id: string) => [...id.slice(0, 10)].reduce((n, c) => n * 32 + A.indexOf(c), 0)
 		const t0 = 1_800_000_000_000
 		// The largest possible id for t0: the next id in the same millisecond must move to t0 + 1
-		__setULIDState(
+		setULIDState(
 			t0,
 			Array.from({ length: 16 }, () => 31),
 		)

@@ -7,5 +7,7 @@ import { APIError } from 'payload'
 export class KVError extends APIError {
 	public constructor(message: string, status = 400) {
 		super(`[payload-kv] ${message}`, status, undefined, true)
+		// Set explicitly, as Payload asks of APIError subclasses (minifiers rename classes)
+		this.name = 'KVError'
 	}
 }

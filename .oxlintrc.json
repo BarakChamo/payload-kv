@@ -159,6 +159,8 @@
 		// Type aliases, not interfaces: Payload's option types take `Record<string, unknown>`, which an
 		// interface (no implicit index signature) can't be assigned to.
 		"typescript/consistent-type-definitions": ["error", "type"],
+		// A `//` comment wrapped over several lines is one sentence: only its first line is capitalized.
+		"eslint/capitalized-comments": ["error", "always", { "ignoreConsecutiveComments": true }],
 		// Tests are written with `test`, inside describe blocks too.
 		"vitest/consistent-test-it": ["error", { "fn": "test", "withinDescribe": "test" }],
 		"typescript/consistent-type-imports": "error",
@@ -184,6 +186,11 @@
 				// Vitest, Playwright and Next.js load these files by their default export.
 				"import/no-default-export": "off"
 			}
+		},
+		{
+			// The plugin's single read of the environment (driver credentials, NODE_ENV, cron secret).
+			"files": ["src/env.ts"],
+			"rules": { "node/no-process-env": "off" }
 		},
 		{
 			"files": ["test/**", "dev/**", "examples/**", "scripts/**", "**/*.config.ts"],

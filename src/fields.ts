@@ -105,7 +105,7 @@ export const kvValue = (options: KVValueFieldOptions): Field => {
 	}
 	if (!validate) {
 		// Payload skips validation of virtual fields that bring no validator; a kvValue is written through
-		// Documents, so give it the field type's own (required, email format, select options, ...)
+		// documents, so give it the field type's own (required, email format, select options, ...)
 		const builtIn = (validations as Record<string, (value: unknown, options: unknown) => unknown>)[
 			options.type
 		]

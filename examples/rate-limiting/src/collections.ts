@@ -27,7 +27,7 @@ export const createCollections = ({
 		hooks: {
 			beforeOperation: [
 				// Brute-force protection per IP, across all accounts. Runs before the password check,
-				// So a correct password does not get through once the IP is over the limit.
+				// so a correct password does not get through once the IP is over the limit.
 				async ({ args, operation, req }) => {
 					if (operation === 'login' && isExternal(req)) {
 						await limits.enforce(req, RULES.login, `ip:${ipOf(req)}`)
@@ -45,7 +45,7 @@ export const createCollections = ({
 				saveToJWT: true,
 			},
 			// How often this account was rate limited. In KV, so counting costs no database write;
-			// Indexed, so admins can sort users by it.
+			// indexed, so admins can sort users by it.
 			kvCounter({
 				name: 'rateLimited',
 				admin: { readOnly: true },

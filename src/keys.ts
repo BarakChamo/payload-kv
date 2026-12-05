@@ -27,6 +27,7 @@ export const MAX_KEY_VALUE_LENGTH = 200
 const fnv1a64 = (text: string): string => {
 	let hash = 0xcb_f2_9c_e4_84_22_23_25n
 	for (const byte of new TextEncoder().encode(text)) {
+		// oxlint-disable-next-line eslint/no-bitwise -- FNV-1a is defined by XOR; another hash would change stored index keys
 		hash ^= BigInt(byte)
 		hash = BigInt.asUintN(64, hash * 0x1_00_00_00_01_b3n)
 	}

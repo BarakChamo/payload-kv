@@ -11,8 +11,8 @@ import type { ScriptName } from './types.js'
  */
 export const LUA_SCRIPTS: Record<ScriptName, string> = {
 	// Redis Lua formats numbers with 14 significant digits (tostring): replies are passed through as
-	// Strings, and numbers the script computes are formatted explicitly, so large or float counters
-	// Keep full precision.
+	// strings, and numbers the script computes are formatted explicitly, so large or float counters
+	// keep full precision.
 	incr: `
 local raw
 if ARGV[3] == '1' then
@@ -35,7 +35,7 @@ if KEYS[3] ~= '' then redis.call('SADD', KEYS[3], ARGV[1]) end
 return raw
 `,
 	// Checks every guard, then runs the commands only if all passed. Returns the (0-based) indexes
-	// Of failed guards; an empty array means the writes ran.
+	// of failed guards; an empty array means the writes ran.
 	guarded_write: `
 local guards = cjson.decode(ARGV[1])
 local failed = {}

@@ -114,7 +114,7 @@ describe('attached KV fields', () => {
 		})
 		expect(result.docs).toHaveLength(12)
 		// 12 docs × (views, likes, likedByMe, comments, score, featuredUntil, banner, secretNote, reservations) → 1 pipeline,
-		// Plus one more for kvJoin's second stage (scores)
+		// plus one more for kvJoin's second stage (scores)
 		expect(driver.roundTrips - before).toBeLessThanOrEqual(2)
 	})
 

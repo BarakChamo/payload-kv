@@ -138,7 +138,7 @@ const wireFields = (
 		const afterRead = [hook, ...(f.hooks?.afterRead ?? [])]
 		if (def.kind === 'value') {
 			// Last: what the document shows (after the field's own hooks) is what an unchanged save
-			// Submits back, so that is the value to compare writes against
+			// submits back, so that is the value to compare writes against
 			afterRead.push(rememberHook(service, slug, def.name))
 		}
 		return { ...f, hooks: { ...f.hooks, afterRead } }

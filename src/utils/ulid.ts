@@ -51,7 +51,7 @@ export const ulid = (nowArg: number = Date.now()): string => {
 }
 
 /** @description Test hook: sets the generator state. */
-export const __setULIDState = (time: number, random: number[]): void => {
+export const setULIDState = (time: number, random: number[]): void => {
 	state.lastTime = time
 	state.lastRandom = random
 }
