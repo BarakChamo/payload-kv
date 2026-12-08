@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, test } from 'vitest'
 import type { MemoryDriver } from '../../src/drivers/memory.js'
 import { getKV } from '../../src/index.js'
 import { defined } from '../../src/utils/invariant.js'
+import { createLocalRequest } from '../../src/utils/local-req.js'
 import { testKV } from '../helpers/driver.js'
 import { setupTestPayload } from '../helpers/payload.js'
 import type { TestContext } from '../helpers/payload.js'
@@ -223,5 +224,26 @@ describe('attached KV fields', () => {
 		await expect(failing).rejects.toThrow('failing after the database write (test)')
 		const found = await t.payload.findByID({ collection: 'posts', id: post.id, ...O })
 		expect(found.score).toBe(1)
+	})
+
+	test('after a rollback, the same request reads and re-saves the value KV actually holds', async () => {
+		const post = await createPost({ score: 1, title: 'Rollback, same request' })
+		const req = await createLocalRequest(t.payload, {})
+		const update = async (failAfter: boolean) =>
+			t.payload.update({
+				collection: 'posts',
+				context: { failAfter },
+				data: { score: 999 },
+				id: post.id,
+				req,
+				...O,
+			})
+		await expect(update(true)).rejects.toThrow('failing after the database write (test)')
+		const found = await t.payload.findByID({ collection: 'posts', id: post.id, req, ...O })
+		expect(found.score).toBe(1)
+		await update(false)
+		await expect(
+			getKV(t.payload).get({ collection: 'posts', field: 'score', id: post.id, ...O }),
+		).resolves.toBe(999)
 	})
 })

@@ -69,3 +69,18 @@ export const requestSnapshot = (req: Req, key: string): unknown => {
 	const ctx = req?.context
 	return (ctx?.[SNAPSHOTS] as Map<string, unknown> | undefined)?.get(key)
 }
+
+/**
+ * @description Forgets this request's overlay entries and remembered reads of `keys`, after the
+ * writes that set them were rolled back: later reads go to KV and later saves are not skipped as
+ * unchanged.
+ */
+export const forgetRequestWrites = (req: Partial<PayloadRequest>, keys: string[]): void => {
+	const ctx = req.context
+	for (const name of [OVERLAY, READS]) {
+		const map = ctx?.[name] as Map<string, unknown> | undefined
+		for (const key of keys) {
+			map?.delete(key)
+		}
+	}
+}
