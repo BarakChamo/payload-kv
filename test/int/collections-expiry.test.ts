@@ -48,6 +48,7 @@ const raceAfter = (op: string, target: string, race: () => Promise<unknown>) => 
 	}
 }
 
+// @lat: [[tests#Integration tests#Expired and missing documents]]
 describe('KV collections: expired and missing documents', () => {
 	test('an id reused after expiry (before prune) leaves no stale index entries', async () => {
 		vi.useFakeTimers({ now: Date.now(), toFake: ['Date'] })

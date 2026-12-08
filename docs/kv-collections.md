@@ -16,7 +16,7 @@ Some collections don't belong in your database at all: reservations that hold a 
 
 Mark a collection with `custom: { kv: true }` or `custom: { kv: { ...options } }`, or list it in `kvPlugin({ collections: { reservations: options } })`. `custom.kv` is typed (Payload's `CollectionCustom` is augmented), so your editor checks and autocompletes the options.
 
-What works as usual: the admin UI, hooks, access control (including Where results), validation, `unique`, the Local API, REST, GraphQL, `depth`, `select`, `findDistinct`, and bulk update/delete.
+What works as usual: the admin UI, hooks, access control (including Where results), validation, `unique` (on top-level fields without `hasMany`; anything else is refused when the config is built), the Local API, REST, GraphQL, `depth`, `select`, `findDistinct`, and bulk update/delete.
 
 ## Options
 
@@ -25,9 +25,9 @@ What works as usual: the admin UI, hooks, access control (including Where result
 | `ttl`                | —                               | A [duration](fields.md#durations) (`900`, `'15m'`, `'7d'`) counted from creation, which adds an editable `expiresAt` field. Or `{ field: 'someDate' }` to expire at a date of your own |
 | `refreshTTLOnUpdate` | `false`                         | Restart a duration TTL on every update (sessions, presence)                                                                                                                            |
 | `indexes`            | fields with `index` or `unique` | Equality index for text/select/checkbox/relationship fields, range index for number/date fields                                                                                        |
-| `maxScan`            | 10,000                          | Refuse queries that would scan more unindexed documents than this                                                                                                                      |
+| `maxScan`            | 10,000                          | Refuse queries that would scan more unindexed documents than this, including lists with `pagination: false`                                                                            |
 
-Expired documents disappear immediately. Their index entries are cleaned up lazily, or by `getKV(payload).prune()`, the `payload-kv-prune` job task, or `/api/_kv/prune`. Cleanup works 500 documents at a time, and a page load that runs into expired documents only cleans up one such chunk.
+Expired documents disappear immediately. Their index entries are cleaned up lazily, or by `getKV(payload).prune()`, the `payload-kv-prune` job task, or `/api/_kv/prune`. Cleanup works 500 documents at a time, and a page load that runs into expired documents only cleans up one such chunk. A backlog of expired documents doesn't count against `maxScan`. Cleanup only removes a document's index entries if the document is still gone, so it never touches one created again under the same id.
 
 ## Relationships
 

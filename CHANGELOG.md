@@ -1,5 +1,33 @@
 # Changelog
 
+## Unreleased
+
+### Changes you might notice
+
+- **Set members under enforced access.** `add`, `remove` and `toggle` with a `member` other than the current user now get a 403 whenever access is enforced. Before, the check only ran with an explicit `overrideAccess: false`, so it was skipped for Payload 4 Local API calls that left `overrideAccess` unset. Calls without a user that name a `member` are refused too. Calls with access overridden can still name any member.
+- **`unique` in KV collections** must be on a top-level field without `hasMany`. Configs with `unique` inside a named group, tab, array or block, or on a `hasMany` field, now fail when the config is built. Before, those values were never checked.
+- **Index keys of long multibyte values.** Index values are now hashed when they're over 200 UTF-8 bytes, not 200 characters, so Cloudflare's 512-byte key limit is never exceeded. ASCII values keep their keys. In KV collections, multibyte text of roughly 67 to 200 characters (accents, CJK, emoji) in an indexed or `kvJoin` field gets new index keys: run `getKV(payload).reindexCollection(slug)` after upgrading. Indexes of KV fields on database documents aren't affected.
+- **`find` with `pagination: false` on a KV collection** is now held to `maxScan`, like every other path.
+- **Indexed `kvValue` fields with a `defaultValue`** now match filters and sort as that default when no value is stored, as they already read.
+
+### Fixes
+
+- **KV collections:**
+  - Creating a document with the id of one that expired but wasn't pruned yet left the old document's index entries in place. Queries could return the new document for the old values, `unique` could fail falsely, and a Where access rule could return another user's document. The old entries are now removed in the same atomic write.
+  - With `refreshTTLOnUpdate`, an update retried after a concurrent one could roll the expiry back to the value it first read.
+  - Cleanup of missing documents and prune could remove the index entries of a document created again (or updated) under the same id in the meantime. Both are now guarded.
+  - A backlog of expired documents made plain list pages fail with a `maxScan` error, and one page load could clean up three chunks. Totals for `maxScan` now count live documents, and a page load cleans up at most one chunk.
+- **Write-behind sync:**
+  - A sync run that failed after taking ids from the dirty set lost them. They now go back.
+  - A read during a sync run could restore a value that had just been cleared, from the snapshot the run was about to replace.
+- **Fields:**
+  - After a rolled-back save, later reads in the same request still saw the unsaved values, and saving the same values again was skipped as unchanged.
+  - With `cacheTTL`, a read that a write overtook could cache the old value for the full TTL.
+- **Upstash:**
+  - When Redis's script cache had been flushed, an atomic batch could be applied twice: Redis runs the other commands of a `MULTI` even when one fails with `NOSCRIPT`, and the batch was then resent. Atomic batches now always send scripts as `EVAL`.
+  - A timed-out `SET NX` was retried, and the retry's reply made restoring a value from its snapshot skip the index update. Batches holding `SET NX` are no longer retried.
+- **Cloudflare:** after a write failed part-way, this process kept serving older remembered values for keys that had been written, for up to 65 seconds. Those keys are now read from Cloudflare again.
+
 ## 0.1.8 (2026-12-05)
 
 ### Changes you might notice

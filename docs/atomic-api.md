@@ -37,7 +37,7 @@ Collection slugs autocomplete from your generated Payload types.
 
 - The document must be readable by the user.
 - Writes need the field's `writeAccess`, which defaults to the collection's `update` access.
-- In sets, users can only add or remove **themselves**.
+- In sets, users can only add or remove **themselves**. Without a user, naming a `member` is refused.
 - A field's `access.read` gets the document (`doc`, `data`), as it does in Payload. It's only loaded when the field has that rule.
 - `user` passed alongside `req` applies to that call only; the request's own `req.user` is left alone. A partial `req` (such as `{ transactionID }` or `{ user }`) is kept.
 

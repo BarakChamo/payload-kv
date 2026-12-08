@@ -37,6 +37,7 @@ const asAlice = async () => {
 	return { ...(await club()), user: alice }
 }
 
+// @lat: [[tests#Integration tests#Set members under enforced access]]
 describe('set members under enforced access', () => {
 	test.runIf(payloadMajorVersion() === 4)(
 		'the Local API default enforces the member rule on Payload 4',

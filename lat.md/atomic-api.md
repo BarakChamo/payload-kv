@@ -27,7 +27,7 @@ With access enforced, the document must be readable, writes need update access, 
 - One id-only database count applies the read access, plus update access for writes. Both may be Where rules.
 - A field's `writeAccess` (default: the collection's update access) runs after that count, so it only sees readable documents.
 - A missing or unreadable document is 404; a readable but not writable one is 403.
-- [[src/api/guards.ts#memberOf]] defaults a set member to the current user and rejects other members.
+- [[src/api/guards.ts#memberOf]] defaults a set member to the current user. Whenever access is enforced (as [[src/api/resolve.ts#resolveTarget]] decided it), a member other than the user is a 403, and so is any explicit member without a user.
 
 The result is cached per request ([[src/service.ts#KVService#accessChecksFor]]), so several GraphQL aliases on one document cost one count. Any document update or delete in the request clears that cache.
 

@@ -151,6 +151,10 @@ The REST endpoints apply access control, and viewers cannot touch documents they
 
 The `kv` GraphQL mutation runs atomic operations ([[atomic-api#REST and GraphQL]]).
 
+### Set members under enforced access
+
+With access enforced (the Payload 4 default, REST and GraphQL), a user can only add or remove themselves, and a call without a user can't name a member ([[atomic-api#Access control]]).
+
 ### REST route params
 
 A malformed route parameter, such as a literal `%`, returns 404 instead of a server error.
@@ -170,6 +174,10 @@ KV collections get no database table, support CRUD, validation and `unique`, que
 ### KV collection queries
 
 Indexed and scanned filters, sort, pagination, bulk update and delete, TTL expiry and pruning ([[kv-collections#Query planning]], [[kv-collections#TTL and pruning]]).
+
+### Expired and missing documents
+
+Reusing an expired id leaves no stale index entries, cleanup and prune skip ids changed meanwhile, and a backlog of expired documents neither breaks lists nor gets pruned at once ([[kv-collections#TTL and pruning]]).
 
 ### KV collection access and APIs
 

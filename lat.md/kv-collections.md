@@ -20,7 +20,7 @@ Each document is one JSON value, plus index structures written atomically with i
 
 Per collection there are an `all` sorted set (score: `createdAt`), equality sets per indexed value, range sorted sets for number and date fields, `kvJoin` indexes, an expiry sorted set, and a per-document manifest of the index keys it belongs to. The manifest lets cleanup remove index entries after the document itself has expired. See [[drivers#Key layout]].
 
-Fields with `index` or `unique` are indexed by default: equality for text, select, checkbox and relationship; range for number and date.
+`unique` must be on a top-level field without `hasMany`; anything else is rejected at config time, because only those values can be guarded. Fields with `index` or `unique` are indexed by default: equality for text, select, checkbox and relationship; range for number and date.
 
 ## Query planning
 
@@ -35,12 +35,16 @@ Equality conditions are intersected (`SINTER`), `in` lists unioned (`SUNION`), r
 
 ## Guarded writes
 
-Every write is checked and applied in one atomic step through the driver's `guarded` command ([[src/collections/write.ts#guarded]]), so concurrent writers cannot corrupt indexes or `unique`.
+Every write is checked and applied in one atomic step through the driver's `guarded` command ([[src/collections/guard.ts#guarded]]), so concurrent writers cannot corrupt indexes or `unique`.
 
 - **Create** lands only if the id is free and no other live document holds its `unique` values. The loser gets a `ValidationError`, as with a database constraint.
-- **Update and delete** land only if the document is still stored exactly as read ([[src/collections/write.ts#unchangedGuard]]). Otherwise the write is re-applied to the latest version, up to [[src/collections/commands.ts#WRITE_ATTEMPTS]] times. This is last-writer-wins, as in a database.
+- **Create over an expired id.** A create also guards that the id has no manifest ([[src/collections/guard.ts#manifestGuard]]). If an expired, unpruned document left one, the create removes that document's index entries in the same atomic write, so they can't match the new document.
+- **Cleanup and prune** are guarded too ([[src/collections/guard.ts#guardedCleanup]]): an index entry is only removed if its document is still missing, or still stored as read. An id created or updated meanwhile is skipped.
+- **Update and delete** land only if the document is still stored exactly as read ([[src/collections/guard.ts#unchangedGuard]]). Otherwise the write is re-applied to the latest version, up to [[src/collections/commands.ts#WRITE_ATTEMPTS]] times. This is last-writer-wins, as in a database.
 
 On Cloudflare KV these guards are atomic only within one process, so `unique` is not guaranteed across instances and concurrent updates from different instances can be lost.
+
+With `refreshTTLOnUpdate`, an expiry equal to the one the caller read is not explicit, so a retried update restarts the TTL instead of restoring the old expiry.
 
 Within one request, an update or delete reuses the document Payload just read, skips re-checking unchanged `unique` values, and writes only changed index entries.
 
@@ -50,7 +54,7 @@ Within one request, an update or delete reuses the document Payload just read, s
 
 `refreshTTLOnUpdate` restarts a duration TTL on every update, for sessions and presence. Expired documents disappear from reads immediately. Their index entries are cleaned up lazily, or in chunks of [[src/collections/commands.ts#PRUNE_CHUNK]] by [[src/collections/prune.ts#prune]], which runs from `getKV(payload).prune()`, the `payload-kv-prune` job task, or `/api/_kv/prune`.
 
-A page load that runs into expired documents cleans up at most one chunk, to keep reads bounded.
+A page load that runs into expired documents cleans up at most one chunk, to keep reads bounded. `maxScan` checks on the whole collection count live documents only, so a backlog of expired ones doesn't make lists fail.
 
 ## Relationships
 
