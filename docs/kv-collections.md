@@ -57,6 +57,8 @@ Then the plan picks the cheapest way to answer:
 - **Anything else** loads the candidates and evaluates Payload's full `where` semantics in memory, guarded by `maxScan`.
 - **No filter:** the default sort (`-createdAt`) pages straight from Redis. Totals exclude expired documents that haven't been cleaned up yet.
 
+As in Payload, `pagination: false` still honors a `limit`. Numeric custom ids sort as numbers on every path.
+
 Within one request, an update or delete reuses the document Payload just read instead of reading it again. Unchanged `unique` values aren't re-checked, and only changed index entries are written.
 
 **Concurrent writes.** Every write is checked and applied in one atomic step:

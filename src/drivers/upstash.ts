@@ -271,10 +271,15 @@ export const upstashDriver = (options: UpstashDriverOptions = {}): KVDriver => {
  * `KV_REST_API_URL` / `KV_REST_API_TOKEN` by default.
  */
 export const vercelKVDriver = (options: UpstashDriverOptions = {}): KVDriver => {
+	// KV_REST_API_* unless only the UPSTASH_REDIS_REST_* pair is complete; never a mix of the two
+	const prefix =
+		!hasCredentials('KV_REST_API') && hasCredentials('UPSTASH_REDIS_REST')
+			? 'UPSTASH_REDIS_REST'
+			: 'KV_REST_API'
 	const driver = upstashDriver({
 		...options,
-		token: options.token ?? env('KV_REST_API_TOKEN') ?? env('UPSTASH_REDIS_REST_TOKEN'),
-		url: options.url ?? env('KV_REST_API_URL') ?? env('UPSTASH_REDIS_REST_URL'),
+		token: options.token ?? env(`${prefix}_TOKEN`),
+		url: options.url ?? env(`${prefix}_URL`),
 	})
 	return { ...driver, name: 'vercel-kv' }
 }

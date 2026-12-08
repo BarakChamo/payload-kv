@@ -232,19 +232,28 @@ export class ReadBatcher {
 		for (let i = 0; i < units.length; i += MAX_COMMANDS_PER_REQUEST) {
 			chunks.push(units.slice(i, i + MAX_COMMANDS_PER_REQUEST))
 		}
-		await Promise.all(
-			chunks.map(async (chunk) => {
-				try {
-					const results = await this.driver.exec(chunk.map((u) => u.cmd))
-					for (const [i, u] of chunk.entries()) {
-						u.settle(results[i])
-					}
-				} catch (error) {
-					for (const u of chunk) {
-						u.fail(error)
-					}
-				}
-			}),
-		)
+		await Promise.all(chunks.map(async (chunk) => this.send(chunk)))
+	}
+
+	/**
+	 * @description Sends a chunk. A driver throws for the whole batch when any one command fails (e.g.
+	 * a key holding the wrong type), so a failed multi-command chunk is re-sent one command per
+	 * request (reads are safe to repeat) and only the failing command's waiters reject.
+	 */
+	private async send(chunk: Unit[]): Promise<void> {
+		try {
+			const results = await this.driver.exec(chunk.map((u) => u.cmd))
+			for (const [i, u] of chunk.entries()) {
+				u.settle(results[i])
+			}
+		} catch (error) {
+			if (chunk.length > 1) {
+				await Promise.all(chunk.map(async (u) => this.send([u])))
+				return
+			}
+			for (const u of chunk) {
+				u.fail(error)
+			}
+		}
 	}
 }

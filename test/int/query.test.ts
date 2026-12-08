@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, test } from 'vitest'
 
 import { getKV } from '../../src/index.js'
+import { getService } from '../../src/service.js'
 import { defined } from '../../src/utils/invariant.js'
 import { setupTestPayload } from '../helpers/payload.js'
 import type { TestContext } from '../helpers/payload.js'
@@ -20,6 +21,9 @@ const SEED: [string, number, string, boolean, number | null][] = [
 
 /** @description The id of the seeded post with this title. */
 const id = (title: string) => defined(ids[title], `seeded post ${title}`)
+
+/** @description An id no post has, in the database's id format (number or ObjectId). */
+const missingID = () => (typeof id('a') === 'number' ? '999999' : 'ffffffffffffffffffffffff')
 
 const seed = async () => {
 	const kv = getKV(t.payload)
@@ -62,6 +66,16 @@ const sortedTitles = async (args: Record<string, unknown>) => {
 }
 
 type TitlesPage = { docs: { title: string }[]; totalDocs: number }
+
+/** @description Runs `fn` with the KV condition sent database-first (above `inListThreshold`). */
+const databaseFirst = async <T>(fn: () => Promise<T>): Promise<T> => {
+	getService(t.payload).options.query = { inListThreshold: 0 }
+	try {
+		return await fn()
+	} finally {
+		getService(t.payload).options.query = {}
+	}
+}
 
 // @lat: [[tests#Integration tests#Where on KV fields]]
 describe('where on KV fields', () => {
@@ -143,6 +157,26 @@ describe('where on KV fields', () => {
 		expect(visible.docs.map((d) => d.title)).toStrictEqual(['a'])
 	})
 
+	test('database-first keeps the default order of the id-list path', async () => {
+		const where = { views: { greater_than: 1 } }
+		const byIDList = await titles({ where })
+		await expect(databaseFirst(async () => titles({ where }))).resolves.toStrictEqual(byIDList)
+	})
+
+	test('database-first honors a limit with pagination: false', async () => {
+		const args = {
+			collection: 'posts',
+			limit: 2,
+			pagination: false,
+			where: { views: { greater_than: 1 } },
+			...O,
+		} as const
+		const { docs, ...meta } = await t.payload.find(args)
+		const first = await databaseFirst(async () => t.payload.find(args))
+		expect(first.docs.map((d) => d.title)).toStrictEqual(docs.map((d) => d.title))
+		expect(first).toMatchObject(meta)
+	})
+
 	test('count respects KV conditions', async () => {
 		const { totalDocs } = await t.payload.count({
 			collection: 'posts',
@@ -164,9 +198,10 @@ describe('where on KV fields', () => {
 // @lat: [[tests#Integration tests#Sort by KV fields]]
 describe('sort by KV fields', () => {
 	test('desc / asc with pagination', async () => {
+		// Equal scores (b, e) keep Payload's default order: newest first
 		await expect(
 			titles({ sort: '-views', where: { title: { in: ['a', 'b', 'c', 'd', 'e'] } } }),
-		).resolves.toStrictEqual(['d', 'a', 'b', 'e', 'c'])
+		).resolves.toStrictEqual(['d', 'a', 'e', 'b', 'c'])
 		await expect(titles({ sort: ['views', 'title'] })).resolves.toStrictEqual([
 			'c',
 			'b',
@@ -181,7 +216,7 @@ describe('sort by KV fields', () => {
 			sort: '-views',
 			...O,
 		})
-		expect(page2.docs.map((d) => d.title)).toStrictEqual(['b', 'e'])
+		expect(page2.docs.map((d) => d.title)).toStrictEqual(['e', 'b'])
 		expect(page2).toMatchObject({
 			hasNextPage: true,
 			hasPrevPage: true,
@@ -211,8 +246,19 @@ describe('sort by KV fields', () => {
 	test('sort with filters and access control over REST', async () => {
 		const res = await t.api('GET', '/posts?sort=-views&limit=2', { as: 'alice' })
 		const body = (await res.json()) as TitlesPage
-		expect(body.docs.map((d) => d.title)).toStrictEqual(['a', 'b'])
+		expect(body.docs.map((d) => d.title)).toStrictEqual(['a', 'e'])
 		expect(body.totalDocs).toBe(4)
+	})
+
+	test('the leaderboard path skips stale ids ranked before the page', async () => {
+		const stale = missingID()
+		const key = `${t.prefix}:v1:i:posts:views`
+		await t.driver.exec([['zadd', key, 1000, stale]])
+		try {
+			await expect(titles({ limit: 1, page: 2, sort: '-views' })).resolves.toStrictEqual(['a'])
+		} finally {
+			await t.driver.exec([['zrem', key, stale]])
+		}
 	})
 
 	test('KV sort must be the first key and indexed', async () => {

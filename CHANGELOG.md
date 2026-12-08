@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### Changes you might notice
+
+- **Ties in KV sorts** now keep Payload's default order (the collection's `defaultSort`, else newest first) on every path. Before, the database-first path could order them differently.
+- **`INCRBY` on the memory and Cloudflare drivers** refuses a non-integer increment or stored value, as Redis does, instead of producing a float.
+- **REST**: a `limit` or `offset` that isn't a non-negative integer is a 400 (was a 500), and an id the collection could never hold is a 404.
+
+### Fixes
+
+- `find` with `pagination: false` and a `limit` now returns at most `limit` documents, as Payload does, on KV collections and on the database-first query path.
+- Numeric custom ids in KV collections sort numerically on the index path.
+- The leaderboard path falls back to the general path when a stale index entry ranks before the page, so pages no longer come back short.
+- A failing command in a batched read rejects only its own callers; the other reads in the batch still resolve.
+- The memory and Cloudflare drivers apply the rest of a batch when one command fails, then throw, matching a Redis pipeline. Sorted-set members named like `__proto__` or `constructor` work.
+- `vercelKVDriver()` takes its URL and token from one complete credential pair.
+
 ## 0.2.0 (2026-12-08)
 
 ### Changes you might notice

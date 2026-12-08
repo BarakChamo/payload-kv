@@ -33,6 +33,8 @@ Equality conditions are intersected (`SINTER`), `in` lists unioned (`SUNION`), r
 - **Otherwise** candidates are loaded and Payload's full `where` semantics run in memory ([[src/collections/where.ts#matchesWhere]]), guarded by `maxScan` (default 10,000).
 - **No filter** with the default `-createdAt` sort pages straight from the `all` index.
 
+On every path, `pagination: false` still honors a `limit` ([[src/collections/paginate.ts#paginate]]), and numeric custom ids sort as numbers.
+
 ## Guarded writes
 
 Every write is checked and applied in one atomic step through the driver's `guarded` command ([[src/collections/guard.ts#guarded]]), so concurrent writers cannot corrupt indexes or `unique`.
