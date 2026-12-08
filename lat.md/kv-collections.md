@@ -70,4 +70,8 @@ Versions and drafts, auth, uploads, localized fields, `join` fields and querying
 
 Payload 4 turns versions on by default; the plugin turns them off. Payload still opens an empty database transaction around KV-collection writes, which callers can skip with `disableTransaction: true` in hot paths.
 
+## Reindexing
+
 After adding an index or a `kvJoin` to existing data, rebuild with `getKV(payload).reindexCollection(slug)`.
+
+[[src/collections/prune.ts#reindex]] deletes the index keys, then rewrites each batch's entries guarded on every document being stored as loaded, reloading the ones that changed, so a concurrent update can't leave stale entries.

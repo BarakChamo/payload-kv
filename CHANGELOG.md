@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Changes you might notice
+
+- **Numeric ids in KV collections are returned as numbers.** A KV collection with a `number` id field used to return ids as strings (`'42'`) from `find`, `findByID`, `create`, `update` and `delete`, and in `kvJoin` values. They are now numbers, as from a database. Code that compared them as strings needs updating. Stored data doesn't change.
+- **`kvJoin` tie order.** Documents with equal sort values are now ordered by id the same way whatever the reader's access, so users with Where-based access see the same order as admins.
+
+### Fixes
+
+- `reindexCollection` no longer leaves stale index entries when a document is updated during the rebuild. Each batch is written only if its documents are unchanged; changed ones are reloaded and retried.
+- `reindex` of an attached field no longer empties the index while it rebuilds, reads values in batches, and indexes a value changed during the rebuild at its latest value (it used to keep the old score).
+- Cloudflare: the driver no longer deletes expired keys when it reads or lists them. Cloudflare removes them itself, and a stale read from its edge cache could delete a newer write from another instance.
+- The memory and Cloudflare drivers' `INCRBYFLOAT` refuses an empty or space-padded value and an infinite result, as Redis does.
+
 ## 0.2.1 (2026-12-08)
 
 ### Changes you might notice

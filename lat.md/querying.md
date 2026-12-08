@@ -39,3 +39,5 @@ Unindexed KV fields in `where` or `sort`, and KV fields inside access-control Wh
 ## Reindexing
 
 Adding `index: true` to a field that already has data needs a rebuild: `getKV(payload).reindex({ collection, field })`, implemented by [[src/api/maintenance.ts#reindexField]].
+
+It rebuilds in batches without emptying the index, so queries keep working. Writers change a value and its index entry atomically, so after each batch's index write the values are read again and changed ones redone; entries whose value is gone are removed.

@@ -219,6 +219,8 @@ export const cloudflareKVDriver = (options: CloudflareKVDriverOptions): KVDriver
 			},
 		},
 		now,
+		// Cloudflare removes expired keys itself (expirationTtl); a stale edge read must not delete a newer write
+		{ deleteExpired: false },
 	)
 	// Batches run one at a time within this process so emulated structures (index sets, counters)
 	// are not clobbered by concurrent read-modify-writes. Other isolates/instances can still race.

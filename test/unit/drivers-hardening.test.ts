@@ -134,6 +134,18 @@ describe('cloudflare driver', () => {
 		await d.exec([['sadd', 's', 'b']])
 		expect(puts).toHaveLength(4)
 	})
+
+	test('expired entries read as missing but are never deleted (a stale read could hit a fresh write)', async () => {
+		const { binding, deletes } = recordingBinding()
+		let clock = 1_000_000
+		const d = cloudflareKVDriver({ binding, now: () => clock, readYourWrites: false })
+		await d.exec([['set', 'lock', 'old', { ex: 5 }]])
+		clock += 6000
+		await expect(d.exec([['get', 'lock']])).resolves.toStrictEqual([null])
+		await expect(d.keys('')).resolves.toStrictEqual([])
+		// Cloudflare removes it through expirationTtl
+		expect(deletes).toHaveLength(0)
+	})
 })
 
 // @lat: [[tests#Unit tests#Upstash retries and timeouts]]

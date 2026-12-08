@@ -50,7 +50,7 @@ A KV field must be the first sort key; the remaining keys break ties. Without th
 
 Queries over the limits fail with a clear error rather than slowing down.
 
-Added `index: true` to a field that already has data? Rebuild its index with `getKV(payload).reindex({ collection: 'posts', field: 'views' })`.
+Added `index: true` to a field that already has data? Rebuild its index with `getKV(payload).reindex({ collection: 'posts', field: 'views' })`. The rebuild is safe while the app is running: the index stays usable, and values that change meanwhile are indexed at their latest value.
 
 ## Not supported
 
