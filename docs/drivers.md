@@ -83,7 +83,27 @@ Use Cloudflare KV for TTL values, cached blobs and documents looked up by id. Us
 import { memoryDriver } from 'payload-kv/memory'
 ```
 
-Every command the plugin uses, in process memory: for tests and local development. Data is lost on restart and isn't shared between processes.
+Every command the plugin uses, in process memory: for tests and local development. Data isn't shared between processes, and without `file` it's lost on restart.
+
+To keep data across restarts in local development, without a Redis server or container, give it a file:
+
+```ts
+import { memoryDriver } from 'payload-kv/memory'
+import { upstashDriver } from 'payload-kv/upstash'
+
+kvPlugin({
+	driver:
+		process.env.NODE_ENV === 'production'
+			? upstashDriver()
+			: memoryDriver({ file: '.payload-kv/dev.json' }),
+})
+```
+
+- The file is read on first use, saved shortly after each write and when the process exits, and replaced in one step, so a crash never leaves half a file. Expired values aren't saved.
+- A relative path resolves from the working directory, so each checkout (or git worktree) started from its root gets its own data. Add the file to `.gitignore`, and delete it to start empty.
+- Use one process per file: two processes writing the same file overwrite each other's changes. Scripts that only read config (type generation, migrations) don't touch it.
+- A file that can't be read (not JSON, or from an incompatible version) makes every KV operation fail with an error naming it. It's never overwritten, so nothing is lost by accident.
+- Node only. The memory fallback `kvPlugin()` picks in development without a driver doesn't use a file.
 
 ## Payload's built-in KV
 

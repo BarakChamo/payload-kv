@@ -199,6 +199,11 @@
 			"rules": { "node/no-sync": "off" }
 		},
 		{
+			// The memory driver saves its file from a process `exit` handler, which can't wait for promises.
+			"files": ["src/drivers/memory-file.ts"],
+			"rules": { "node/no-sync": "off" }
+		},
+		{
 			// Next.js (Turbopack) leaves import.meta.dirname undefined when it bundles the dev config.
 			"files": ["dev/payload.config.ts"],
 			"rules": { "unicorn/prefer-import-meta-properties": "off" }

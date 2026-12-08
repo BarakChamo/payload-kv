@@ -1,3 +1,7 @@
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+
 import { cloudflareKVDriver } from '../../src/drivers/cloudflare.js'
 import { memoryDriver } from '../../src/drivers/memory.js'
 import type { KVDriver } from '../../src/drivers/types.js'
@@ -5,7 +9,7 @@ import { upstashDriver } from '../../src/drivers/upstash.js'
 import { LOCAL_REDIS_TOKEN, localRedisURL } from './local-redis.js'
 import { workersKVNamespace } from './workers-kv.js'
 
-export type TestKV = 'cloudflare' | 'memory' | 'upstash'
+export type TestKV = 'cloudflare' | 'memory' | 'memory-file' | 'upstash'
 
 export const testKV = (): TestKV => {
 	const value = (process.env.TEST_KV ?? 'memory').toLowerCase()
@@ -15,13 +19,46 @@ export const testKV = (): TestKV => {
 	if (value === 'cloudflare' || value === 'cf') {
 		return 'cloudflare'
 	}
-	return 'memory'
+	return value === 'memory-file' ? 'memory-file' : 'memory'
+}
+
+/**
+ * @description A memory driver saving to a temporary file. Teardown saves, reloads the file into a
+ * second driver and checks it holds the same keys and saves the same contents, then removes it.
+ */
+const persistedMemory = async (prefix: string) => {
+	const dir = await mkdtemp(path.join(tmpdir(), 'pkv-int-'))
+	const file = path.join(dir, 'kv.json')
+	const driver = memoryDriver({ file })
+	return {
+		cleanup: async () => {
+			try {
+				await driver.save()
+				const saved = await readFile(file, 'utf8')
+				const reloaded = memoryDriver({ file })
+				const [before, after] = await Promise.all([driver.keys(''), reloaded.keys('')])
+				if (after.toSorted().join('\n') !== before.toSorted().join('\n')) {
+					throw new Error('memory driver file did not reload the same keys')
+				}
+				await reloaded.save()
+				if ((await readFile(file, 'utf8')) !== saved) {
+					throw new Error('memory driver file changed after a reload and save')
+				}
+			} finally {
+				await rm(dir, { force: true, recursive: true })
+			}
+		},
+		driver,
+		kind: 'memory-file' as const,
+		prefix,
+	}
 }
 
 /**
  * @description Builds the KV driver for a test run:
  *
  * - Memory: in-process (default)
+ * - Memory-file: in-process, persisted to a temporary file; teardown checks the file reloads exactly
  * - Upstash: the local serverless-redis-http container (`npm run redis:up`), or with KV_LIVE=1 the
  *   hosted database in UPSTASH_REDIS_REST_URL/TOKEN
  * - Cloudflare: a Miniflare KV namespace (real Workers KV runtime, locally)
@@ -108,6 +145,9 @@ export const createTestDriver = async (
 			kind,
 			prefix,
 		}
+	}
+	if (kind === 'memory-file') {
+		return persistedMemory(prefix)
 	}
 	return { cleanup: async () => {}, driver: memoryDriver(), kind, prefix }
 }

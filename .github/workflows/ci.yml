@@ -44,6 +44,7 @@ jobs:
         db: [sqlite, mongodb, postgres]
         kv: [memory]
         include:
+          - { payload: '4', db: sqlite, kv: memory-file }
           - { payload: '4', db: sqlite, kv: upstash }
           - { payload: '4', db: sqlite, kv: cloudflare }
           - { payload: '3', db: postgres, kv: upstash }

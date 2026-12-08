@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Features
+
+- **`memoryDriver({ file })`** keeps the memory driver's data in a JSON file, so local development keeps KV data across restarts without a Redis server or container, with one file per checkout or worktree. The file is saved shortly after each write and when the process exits, replaced atomically, and never overwritten when it can't be read. See [Drivers](docs/drivers.md#memory).
+
 ## 0.3.0 (2026-12-08)
 
 ### Changes you might notice

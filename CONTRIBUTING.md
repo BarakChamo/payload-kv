@@ -7,11 +7,13 @@ Issues and pull requests are welcome. For anything bigger than a fix, open an is
 ```bash
 bun install
 npm run setup:hooks  # pre-commit: format, lint and Markdown checks on staged files
-npm run dev          # http://payload-kv.localhost/admin (SQLite + in-memory KV)
+npm run dev          # http://payload-kv.localhost/admin (SQLite + in-memory KV, both kept in dev/)
 npm run check        # everything CI checks except e2e and the matrix
 ```
 
 The dev app and the tests need no accounts or long-lived services: databases are throwaway (SQLite files, embedded Postgres, in-memory MongoDB) and KV runs in memory unless you ask for something else.
+
+The dev app keeps its KV data next to its SQLite file (`dev/dev.db-kv.json`, with `DEV_DB_FILE` renaming both), so restarts keep both and each worktree has its own. Delete `dev/dev.db*` to start fresh, or run with `KV_DRIVER=memory` to keep nothing.
 
 | Command                                                                  | What it does                                                                                                   |
 | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |

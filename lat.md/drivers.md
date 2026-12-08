@@ -49,6 +49,14 @@ Failures carry their HTTP status in [[src/drivers/cloudflare-types.ts#Cloudflare
 
 Both the memory and Cloudflare drivers run commands through the JavaScript engine from [[src/drivers/engine.ts#createEngine]], which implements strings, lists, sets, sorted sets, scripts and `guarded` over a value store. On real Redis the same scripts run as Lua ([[src/drivers/scripts.ts#LUA_SCRIPTS]]). Unit tests check that both agree. Like a Redis pipeline, a batch with a failing command still applies the others, then throws the first error; `INCRBY` refuses non-integer values as Redis does.
 
+### Persistence
+
+With `file`, [[src/drivers/memory-file.ts#fileStore]] keeps the data in one JSON file, so local development survives restarts without a Redis server or container: one file per worktree.
+
+The file is read on first use, saved [[src/drivers/memory-file.ts#SAVE_DELAY_MS]] after a write and synchronously on process exit, and replaced atomically. Expired entries are dropped. A file that can't be read fails every operation and is never overwritten, so its data isn't lost. One process per file: two processes would overwrite each other's writes.
+
+The plugin's development fallback stays file-free, so it never writes into a project unasked. The dev app saves next to its SQLite file (`dev.db` → `dev.db-kv.json`), so both are kept and reset together.
+
 ## Built-in Payload KV
 
 `builtinKV: true` backs Payload's own `payload.kv` store with the same driver, through [[src/builtin.ts#payloadKVAdapter]]. The adapter can also be used without the plugin.

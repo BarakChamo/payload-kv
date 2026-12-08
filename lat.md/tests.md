@@ -13,6 +13,8 @@ Every suite except the live one runs on throwaway services: SQLite files, embedd
 
 _Inferred:_ the matrix exists because the plugin patches database adapters and emulates Redis, and either can diverge per backend.
 
+`TEST_KV=memory-file` runs the suites on a memory driver saving to a temporary file; teardown reloads the file and checks it holds the same keys and saves identically ([[test/helpers/driver.ts]]).
+
 TTL tests fake `Date` on the memory and Cloudflare drivers; on Redis, expiry is simulated by deleting the key.
 
 ## Unit tests
@@ -26,6 +28,10 @@ Strings, counters, TTLs, lists, sets, sorted sets and wrong-type errors behave l
 ### Memory driver batches
 
 Memory driver batches run atomically, and the driver counts the commands and round trips the efficiency tests rely on.
+
+### Persistent memory driver
+
+With `file`, every structure and its TTL survive a restart, expired entries aren't saved, writes are saved shortly after and on process exit, and an unreadable file fails every operation without being overwritten ([[drivers#Memory and the command engine#Persistence]]).
 
 ### Upstash protocol
 
