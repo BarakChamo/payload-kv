@@ -110,6 +110,20 @@ export const cloudflareKVDriver = (options: CloudflareKVDriverOptions): KVDriver
 		}
 	}
 	/**
+	 * @description Runs a write; if it fails, drops `keys` from read-your-writes so they are read from
+	 * Cloudflare again (some may have been written, so a remembered older value can't be trusted).
+	 */
+	const forgetOnFailure = async (keys: string[], write: () => Promise<unknown>) => {
+		try {
+			await write()
+		} catch (error) {
+			for (const key of keys) {
+				recent.delete(key)
+			}
+			throw error
+		}
+	}
+	/**
 	 * @description This process's recent write of `key` (null: deleted), or undefined when there's
 	 * none to trust.
 	 */
@@ -140,7 +154,7 @@ export const cloudflareKVDriver = (options: CloudflareKVDriverOptions): KVDriver
 	const engine = createEngine(
 		{
 			delete: async (key) => {
-				await ns.delete(key)
+				await forgetOnFailure([key], async () => ns.delete(key))
 				remember(key, null)
 			},
 			get: async (key) => parse(await getRaw(key)),
@@ -171,16 +185,21 @@ export const cloudflareKVDriver = (options: CloudflareKVDriverOptions): KVDriver
 			},
 			put: async (key, entry) => {
 				const put = toPut(key, entry)
-				await ns.put(key, put.value, put.expirationTtl ? { expirationTtl: put.expirationTtl } : {})
+				await forgetOnFailure([key], async () =>
+					ns.put(key, put.value, put.expirationTtl ? { expirationTtl: put.expirationTtl } : {}),
+				)
 				remember(key, put.value)
 			},
 			// A batch's changes go out as one bulk write and one bulk delete (REST API), instead of a
 			// request per key: Cloudflare's API allows 1,200 requests per 5 minutes per token.
 			writeMany: async (puts, deletes) => {
 				const entries = puts.map(([key, entry]) => toPut(key, entry))
+				const keys = entries.map((e) => e.key)
 				const [wrote, deleted] = await Promise.allSettled([
-					entries.length > 0 ? ns.putMany(entries) : undefined,
-					deletes.length > 0 ? ns.deleteMany(deletes) : undefined,
+					entries.length > 0 ? forgetOnFailure(keys, async () => ns.putMany(entries)) : undefined,
+					deletes.length > 0
+						? forgetOnFailure(deletes, async () => ns.deleteMany(deletes))
+						: undefined,
 				])
 				if (wrote.status === 'fulfilled') {
 					for (const e of entries) {

@@ -206,6 +206,27 @@ describe('REST bulk calls', () => {
 		await expect(d.exec([['get', 'new']])).resolves.toStrictEqual(['v'])
 	})
 
+	test('a failed bulk write forgets every key it tried, so none serves an older remembered value', async () => {
+		// Writes of `b` fail; `a` in the same bulk write is stored
+		const api = restAPI({ reject: rejectKey('b') })
+		const d = cloudflareKVDriver({ ...opts, fetch: api.fetch, readYourWrites: {}, retries: 0 })
+		await d.exec([['set', 'a', '1']])
+		await expect(
+			d.exec([
+				['set', 'a', '2'],
+				['set', 'b', '2'],
+			]),
+		).rejects.toThrow(/bulk put failed/u)
+		api.calls.length = 0
+		await expect(
+			d.exec([
+				['get', 'a'],
+				['get', 'b'],
+			]),
+		).resolves.toStrictEqual(['2', null])
+		expect(api.routes()).toStrictEqual(['bulk get'])
+	})
+
 	test('key listing reads the listed keys in bulk and drops expired ones', async () => {
 		let t = 1_000_000
 		const ns = workersKVNamespace()
