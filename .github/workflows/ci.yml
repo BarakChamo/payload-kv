@@ -17,6 +17,9 @@ jobs:
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
       - run: npm run check:static
+      # The lat.md knowledge graph: links, source references and test specs (lat.md/tests.md).
+      # Pinned and run through npx so its dependencies stay out of every job's install.
+      - run: npx --yes lat.md@0.13.14 check
 
   node22:
     # The package supports Node 22; the rest of CI runs on 26.

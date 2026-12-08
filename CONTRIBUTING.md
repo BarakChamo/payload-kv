@@ -38,6 +38,8 @@ The dev app and the tests need no accounts or long-lived services: databases are
 | `npm run knip`         | [knip](https://knip.dev): unused files, exports and dependencies (`knip.jsonc`)            |
 | `npm run typecheck`    | TypeScript 7                                                                               |
 
+CI also runs `lat check` on the [lat.md](lat.md/lat.md) knowledge graph: every link must resolve, and every test spec in `lat.md/tests.md` must keep exactly one `// @lat:` comment on its test. Install `lat` with `npm i -g lat.md` to run it locally.
+
 Lint findings are fixed, not suppressed. A rule that doesn't fit this codebase is turned off in `.oxlintrc.json`, with the reason next to it.
 
 About portless:

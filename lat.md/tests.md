@@ -7,7 +7,7 @@ lat:
 
 Test specs for payload-kv. Tests check both results and cost: round trips, command counts and database calls are asserted, not just returned values.
 
-Each leaf section below is one spec, referenced by exactly one `// @lat:` comment on the `describe` block (or standalone test) that covers it.
+Each leaf section below is one spec, referenced by exactly one `// @lat:` comment on the `describe` block (or standalone test) that covers it. CI's quality job runs `lat check`, so a spec without its test fails the build.
 
 Every suite except the live one runs on throwaway services: SQLite files, embedded Postgres, an in-memory MongoDB replica set, and KV in memory, on a local Redis behind the Upstash REST protocol, or on an in-process Workers KV namespace. `TEST_DB` and `TEST_KV` select the combination ([[test/helpers/env.ts]]), and [[scripts/test-payload3.sh]] reruns the suites on Payload 3. [[TESTING.md]] lists the matrix and the latest results: every database and driver on Payload 4, and only the memory driver on Payload 3.
 
