@@ -94,7 +94,8 @@ export const databaseFirst = async (
 	},
 ): Promise<OperationArgs> => {
 	const usePagination = a.pagination !== false && a.limit !== 0
-	const limit = usePagination ? ((a.limit as number | undefined) ?? 10) : 0
+	// As Payload: `pagination: false` still honors a limit (first page only)
+	const limit = (a.limit as number | undefined) ?? (usePagination ? 10 : 0)
 	const page = usePagination ? Math.max(1, (a.page as number | undefined) ?? 1) : 1
 	const base = await baseWhere(ctx, a, req)
 	if (base === false) {
@@ -136,13 +137,13 @@ export const databaseFirst = async (
 		where: next.where,
 	})
 	const pageIds =
-		usePagination && operation === 'read' ? ids.slice((page - 1) * limit, page * limit) : ids
+		operation === 'read' && limit > 0 ? ids.slice((page - 1) * limit, page * limit) : ids
 	return finish(ctx, next, operation, {
 		ids: pageIds,
 		limit,
 		page,
 		pagination: usePagination,
-		total: ids.length,
+		total: usePagination ? ids.length : pageIds.length,
 	})
 }
 
@@ -168,7 +169,7 @@ export const applyQueryState = (
 		docs: ordered,
 		hasNextPage: state.page < totalPages,
 		hasPrevPage: state.page > 1,
-		limit: state.pagination ? limit : 0,
+		limit,
 		nextPage: state.page < totalPages ? state.page + 1 : null,
 		page: state.page,
 		pagingCounter: (state.page - 1) * limit + 1,

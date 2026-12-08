@@ -160,6 +160,20 @@ describe('where on KV fields', () => {
 		await expect(databaseFirst(async () => titles({ where }))).resolves.toStrictEqual(byIDList)
 	})
 
+	test('database-first honors a limit with pagination: false', async () => {
+		const args = {
+			collection: 'posts',
+			limit: 2,
+			pagination: false,
+			where: { views: { greater_than: 1 } },
+			...O,
+		} as const
+		const { docs, ...meta } = await t.payload.find(args)
+		const first = await databaseFirst(async () => t.payload.find(args))
+		expect(first.docs.map((d) => d.title)).toStrictEqual(docs.map((d) => d.title))
+		expect(first).toMatchObject(meta)
+	})
+
 	test('count respects KV conditions', async () => {
 		const { totalDocs } = await t.payload.count({
 			collection: 'posts',
