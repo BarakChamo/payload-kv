@@ -127,8 +127,18 @@ describe('KV collections', () => {
 
 	test('numeric ids sort numerically on every path', async () => {
 		for (let id = 1; id <= 12; id += 1) {
-			await t.payload.create({ collection: 'tickets' as never, data: { id } as never, ...O })
+			const created = await t.payload.create({
+				collection: 'tickets' as never,
+				data: { id } as never,
+				...O,
+			})
+			// Returned as numbers, as from a database
+			expect((created as { id: unknown }).id).toBe(id)
 		}
+		const one = await t.payload.findByID({ collection: 'tickets' as never, id: 3, ...O })
+		expect((one as { id: unknown }).id).toBe(3)
+		const all = await t.payload.find({ collection: 'tickets' as never, limit: 3, ...O })
+		expect((all.docs as { id: unknown }[]).every((d) => typeof d.id === 'number')).toBe(true)
 		// More candidates than a direct load: ordered by the index
 		await expect(ticketIDs({ limit: 3, sort: 'id' })).resolves.toStrictEqual([1, 2, 3])
 		await expect(ticketIDs({ limit: 3, sort: '-id' })).resolves.toStrictEqual([12, 11, 10])

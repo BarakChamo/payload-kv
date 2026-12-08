@@ -160,7 +160,7 @@ export const readJoin = async (
 	def: JoinDef,
 	id: number | string,
 	req: PayloadRequest | undefined,
-): Promise<string[]> => {
+): Promise<(number | string)[]> => {
 	const store = (service as unknown as { stores?: Map<string, KVCollectionStore> }).stores?.get(
 		def.collection,
 	)
@@ -183,7 +183,7 @@ export const readJoin = async (
 		const allowed = await accessPlanFor(req, store, access)
 		if (allowed) {
 			const ranked = await unexpired(await rankAllowed(service, key, allowed, desc))
-			return ranked.slice(0, limit)
+			return ranked.slice(0, limit).map((rid) => store.outputID(rid))
 		}
 	}
 
@@ -212,5 +212,5 @@ export const readJoin = async (
 		offset += window
 		window *= 2
 	}
-	return out.slice(0, limit)
+	return out.slice(0, limit).map((rid) => store.outputID(rid))
 }

@@ -185,7 +185,7 @@ const patchAdapter = (adapter: BaseDatabaseAdapter, payload: Payload, service: K
 		}
 		a[name] = async function routed(this: BaseDatabaseAdapter, args: AnyArgs) {
 			const store = args.collection ? stores.get(args.collection) : undefined
-			return store ? kv(store, args) : original.call(this, args)
+			return store ? store.output(await kv(store, args)) : original.call(this, args)
 		}
 	}
 
