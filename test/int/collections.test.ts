@@ -83,6 +83,12 @@ describe('KV collections', () => {
 			...O,
 		})
 		expect(longer.totalDocs).toBe(0)
+		// Hashing goes by UTF-8 bytes: 70 CJK characters (210 bytes) are verified, not trusted
+		const { stores } = getService(t.payload) as unknown as {
+			stores: Map<string, { plan: (where: unknown) => Promise<{ exact: boolean }> }>
+		}
+		const cjk = { code: { equals: '漢'.repeat(70) } }
+		await expect(stores.get('reservations')?.plan(cjk)).resolves.toMatchObject({ exact: false })
 		await expect(reserve({ code: long })).rejects.toThrow('The following field is invalid: code')
 		// A value starting with "!" never collides with "no value"
 		await reserve({ code: '!null' })
@@ -170,6 +176,9 @@ describe('KV collections', () => {
 		try {
 			await expect(
 				t.payload.find({ collection: 'reservations', sort: 'seats', ...O }),
+			).rejects.toThrow(/maxScan/u)
+			await expect(
+				t.payload.find({ collection: 'reservations', pagination: false, ...O }),
 			).rejects.toThrow(/maxScan/u)
 		} finally {
 			options.maxScan = previous

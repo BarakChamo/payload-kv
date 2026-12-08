@@ -29,6 +29,8 @@ export type Resolved = {
 	def: KVFieldDef
 	id: number | string
 	key: string
+	/** @description Whether access checks were skipped (`overrideAccess`, after its default). */
+	overrideAccess: boolean
 	req: PayloadRequest
 	slug: string
 }

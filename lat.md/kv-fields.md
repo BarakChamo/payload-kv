@@ -32,7 +32,7 @@ This keeps a value's TTL running and stops a concurrent `kv.set` from being over
 
 `kvValue` writes from document saves are held until the database transaction commits, and dropped on rollback.
 
-[[src/service.ts#KVService#afterCommit]] queues them; [[src/adapter.ts#patchTransactions]] runs [[src/service.ts#KVService#onCommit]] or [[src/service.ts#KVService#onRollback]] after the adapter's own handlers. Reads later in the same request see the pending values through [[src/request-context.ts#requestOverlay]].
+[[src/service.ts#KVService#afterCommit]] queues them; [[src/adapter.ts#patchTransactions]] runs [[src/service.ts#KVService#onCommit]] or [[src/service.ts#KVService#onRollback]] after the adapter's own handlers. Reads later in the same request see the pending values through [[src/request-context.ts#requestOverlay]]. On rollback, [[src/request-context.ts#forgetRequestWrites]] drops them from the overlay and from the remembered reads, so the request sees KV's real state and a retried save is written.
 
 Atomic API writes are different: they apply immediately even inside a transaction. See [[atomic-api#Writes ignore transactions]].
 

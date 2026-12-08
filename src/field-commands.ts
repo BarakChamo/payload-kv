@@ -28,6 +28,18 @@ export const sideEffectCommands = (
 	return cmds
 }
 
+/**
+ * @description The keys a batch of commands may write (script keys, and every string argument of a
+ * plain command: a superset, which is fine for dropping cached or remembered values).
+ */
+export const writtenKeys = (commands: KVCommand[]): string[] =>
+	commands.flatMap((cmd) => {
+		if (cmd[0] === 'script') {
+			return cmd[2]
+		}
+		return cmd.slice(1).filter((k): k is string => typeof k === 'string')
+	})
+
 /** @description Commands removing every KV key that belongs to a document. */
 export const cleanupCommandsFor = (
 	keys: Keys,

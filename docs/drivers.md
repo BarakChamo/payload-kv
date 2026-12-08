@@ -28,10 +28,10 @@ kvPlugin({ driver: upstashDriver({ url, token }) }) // both default to the env v
 ```
 
 - REST over `fetch`, so it runs on Node, the edge and serverless, with no SDK to install.
-- Batches use `/pipeline`, atomic writes use `/multi-exec`, and write scripts are Lua, sent as `EVALSHA` once Redis knows them (falling back to `EVAL` if the script cache was flushed).
+- Batches use `/pipeline`, atomic writes use `/multi-exec`, and write scripts are Lua. Pipelines send them as `EVALSHA` once Redis knows them, falling back to `EVAL` if the script cache was flushed. Atomic batches always send `EVAL`: inside `MULTI`, Redis still runs the other commands when one fails with `NOSCRIPT`, so the batch could be neither resent nor rolled back.
 - **Read-your-writes** (`readYourWrites`, default `true`). The driver passes Upstash's `upstash-sync-token` along, as the official SDK does, so global databases with read replicas never serve state older than this process's last write.
 - Works with any server that speaks the Upstash REST protocol, such as [serverless-redis-http](https://github.com/hiett/serverless-redis-http) in front of your own Redis.
-- **Timeouts and retries.** A request is aborted after `timeout` (default 10s). Network errors, timeouts, 429s and 5xx responses are retried with backoff (`retries`, default 2), but only for batches that are safe to repeat: increments, list pushes, `SPOP` and scripts are sent once, because a request that timed out may still have been applied.
+- **Timeouts and retries.** A request is aborted after `timeout` (default 10s). Network errors, timeouts, 429s and 5xx responses are retried with backoff (`retries`, default 2), but only for batches that are safe to repeat: increments, list pushes, `SPOP`, `SET NX` and scripts are sent once, because a request that timed out may still have been applied.
 - Options: `url`, `token`, `readYourWrites`, `timeout`, `retries`, and `fetch` (for instrumentation).
 
 ## Vercel KV
@@ -63,7 +63,7 @@ Options: `binding` (in a Worker), or `accountId`, `namespaceId` and `apiToken` (
 **Consistency (measured on a real account).** Cloudflare caches KV reads at the edge:
 
 - Over the REST API, a new key was readable after about 0.7s, but an overwrite stayed invisible for about 52s.
-- So the driver keeps **read-your-writes**: what this process wrote is remembered for 65s and served locally, and a single instance always sees its own writes. Tune it with `readYourWrites: { seconds, maxKeys }`, or turn it off with `false`.
+- So the driver keeps **read-your-writes**: what this process wrote is remembered for 65s and served locally, and a single instance always sees its own writes. When a write fails, the keys it tried are forgotten and read from Cloudflare again, because some of them may have been written. Tune it with `readYourWrites: { seconds, maxKeys }`, or turn it off with `false`.
 - Writes from other instances or isolates usually show up within a minute, but Cloudflare gives no fixed deadline. A key read as missing can also stay "missing" for a while after another instance creates it.
 - Concurrent writers to the same key can lose updates, and Cloudflare limits writes to one key to about one per second (more fail with 429). Every counter increment in a collection also rewrites the same index and sync keys, so a busy counter hits that limit across the whole collection, not just per document.
 

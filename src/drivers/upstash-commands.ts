@@ -98,7 +98,7 @@ export const scriptCall = (cmd: KVCommand): ScriptCall | undefined => {
  * @description Commands that change state differently when applied twice: batches holding them are
  * never retried.
  */
-export const NOT_REPEATABLE = new Set<KVCommand[0]>([
+const NOT_REPEATABLE = new Set<KVCommand[0]>([
 	'guarded',
 	'incrby',
 	'incrbyfloat',
@@ -108,6 +108,13 @@ export const NOT_REPEATABLE = new Set<KVCommand[0]>([
 	'spop',
 	'zincrby',
 ])
+
+/**
+ * @description Whether a batch holding `cmd` may be retried. Also excludes `SET NX`: a retry of one
+ * that was applied replies null, as if another writer had set the key first.
+ */
+export const isRepeatable = (cmd: KVCommand): boolean =>
+	!NOT_REPEATABLE.has(cmd[0]) && !(cmd[0] === 'set' && cmd[3]?.nx)
 
 const num = (v: unknown): null | number => (v === null || v === undefined ? null : Number(v))
 

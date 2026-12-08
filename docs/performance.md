@@ -30,7 +30,7 @@ Measured with `npm run test:bench` on the in-memory driver.
 - **Skipped when not needed.** Payload loads `req.user` on every authenticated request; KV fields of auth collections are skipped during that lookup (`skipKVOnAuth`). Fields the current user isn't allowed to read aren't read.
 - **Expiry checks for free.** A `kvJoin` to a collection with a TTL checks, in the same round trip, whether any expired document is still waiting to be pruned. Only then does it filter the page by expiry, which costs one more round trip.
 - **Read-your-writes on Upstash.** Upstash's `upstash-sync-token` is passed along, so global databases with read replicas never serve state older than this process's last write.
-- **Scripts.** Write scripts are sent as `EVALSHA` once Redis knows them, falling back to `EVAL` if its script cache was flushed.
+- **Scripts.** In pipelines, write scripts are sent as `EVALSHA` once Redis knows them, falling back to `EVAL` if its script cache was flushed. Atomic batches send `EVAL`.
 - **Cloudflare KV.** Each batch reads every key it touches once, in parallel, and writes back only the keys that changed.
 
 ## Select only what you show

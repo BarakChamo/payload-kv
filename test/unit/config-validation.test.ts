@@ -29,6 +29,28 @@ describe('plugin configuration', () => {
 		expect(() => apply([{ ...Res, custom: { kv: { ttl: { field: 'nope' } } } }])).toThrow(
 			/ttl.field/u,
 		)
+		// `unique` is only enforced on top-level single-value fields: anything else is rejected
+		const unique = { name: 'u', type: 'text', unique: true } as const
+		expect(() =>
+			apply([{ ...Res, fields: [{ name: 'g', type: 'group', fields: [unique] }] }]),
+		).toThrow(/unique field "g.u"/u)
+		expect(() =>
+			apply([{ ...Res, fields: [{ type: 'tabs', tabs: [{ name: 't', fields: [unique] }] }] }]),
+		).toThrow(/unique field "t.u"/u)
+		expect(() => apply([{ ...Res, fields: [{ ...unique, hasMany: true }] }])).toThrow(
+			/unique field "u"/u,
+		)
+		expect(() =>
+			apply([
+				{
+					...Res,
+					fields: [
+						{ type: 'row', fields: [unique] },
+						{ ...unique, name: 'v' },
+					],
+				},
+			]),
+		).not.toThrow()
 		expect(() =>
 			kvPlugin({ collections: { missing: true }, driver: memoryDriver() })({
 				collections: [],

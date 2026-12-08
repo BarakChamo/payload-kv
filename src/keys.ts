@@ -5,6 +5,8 @@
  * f:{slug}:{id}:{field}         value / counter / list / set
  * i:{slug}:{field}              sorted-set index (member = doc id, score = value)
  * d:{slug}:{field}              dirty set for write-behind sync.
+ * s:{slug}:{field}              ids a sync round popped and has not written yet
+ * p:{slug}                      sync rounds moving ids from dirty to in-flight (a counter)
  *
  * KV collections: c:{slug}:d:{id} document JSON c:{slug}:all sorted set of ids, score = createdAt
  * (ms) c:{slug}:z:{field} range index (number / date) c:{slug}:e:{field}:{value} equality index
@@ -18,15 +20,15 @@
 export type Keys = ReturnType<typeof createKeys>
 
 /**
- * @description Values longer than this are hashed in index keys (Cloudflare KV keys are limited to
- * 512 bytes).
+ * @description Values over this many UTF-8 bytes are hashed in index keys (Cloudflare KV keys are
+ * limited to 512 bytes).
  */
 export const MAX_KEY_VALUE_LENGTH = 200
 
-/** @description 64-bit FNV-1a (sync, dependency-free) as 16 hex characters. */
-const fnv1a64 = (text: string): string => {
+/** @description 64-bit FNV-1a (sync, dependency-free) of UTF-8 bytes, as 16 hex characters. */
+const fnv1a64 = (bytes: Uint8Array): string => {
 	let hash = 0xcb_f2_9c_e4_84_22_23_25n
-	for (const byte of new TextEncoder().encode(text)) {
+	for (const byte of bytes) {
 		// oxlint-disable-next-line eslint/no-bitwise -- FNV-1a is defined by XOR; another hash would change stored index keys
 		hash ^= BigInt(byte)
 		hash = BigInt.asUintN(64, hash * 0x1_00_00_00_01_b3n)
@@ -53,10 +55,10 @@ const toText = (value: unknown): string => {
 }
 
 /**
- * @description Encodes a value for an index key. Only printable characters (Cloudflare rejects control
- * characters in keys): "no value" is `!null`, and values starting with `!` get it doubled so they
- * can't collide with it. Long values are hashed (`!h:` + 64-bit hash); queries on them are not
- * treated as exact, so a collision can never return a wrong document.
+ * @description Encodes a value for an index key. Only printable characters (Cloudflare rejects
+ * control characters in keys): "no value" is `!null`, and values starting with `!` get it doubled
+ * so they can't collide with it. Values over 200 UTF-8 bytes are hashed (`!h:` + 64-bit hash);
+ * queries on them are not treated as exact, so a collision can never return a wrong document.
  */
 const enc = (value: unknown): string => {
 	if (value === null || value === undefined) {
@@ -67,8 +69,9 @@ const enc = (value: unknown): string => {
 		return `${v.relationTo}|${enc(v.value)}`
 	}
 	const text = toText(value)
-	if (text.length > MAX_KEY_VALUE_LENGTH) {
-		return `!h:${fnv1a64(text)}`
+	const bytes = new TextEncoder().encode(text)
+	if (bytes.length > MAX_KEY_VALUE_LENGTH) {
+		return `!h:${fnv1a64(bytes)}`
 	}
 	return text.startsWith('!') ? `!${text}` : text
 }
@@ -89,7 +92,9 @@ export const createKeys = (prefix: string) => {
 		join: (slug: string, on: string, sort: string, value: unknown) =>
 			`${p}:c:${slug}:j:${on}:${sort}:${enc(value)}`,
 		manifest: (slug: string, id: number | string) => `${p}:c:${slug}:m:${id}`,
+		popping: (slug: string) => `${p}:p:${slug}`,
 		prefix: p,
 		range: (slug: string, field: string) => `${p}:c:${slug}:z:${field}`,
+		syncing: (slug: string, field: string) => `${p}:s:${slug}:${field}`,
 	}
 }

@@ -245,6 +245,7 @@ export const resolveTarget = async (
 		id,
 		def,
 		key: service.keys.field(args.collection, id, def.name),
+		overrideAccess,
 		req,
 		slug: args.collection,
 	}

@@ -17,6 +17,8 @@ kvPlugin({ sync: { schedule: '*/5 * * * *' } }) // every 5 minutes, via Payload 
    - Each document gets one update covering all its synced fields; updates run `sync.concurrency` at a time (default 10).
    - Failed updates go back to the dirty set for the next run.
 3. If a key is missing from Redis (a flush or an eviction), reads serve the snapshot and re-seed the key (`SET NX`). Turn this off with `hydrateOnMiss: false`.
+   - A value that was cleared on purpose is never brought back: the snapshot is only used when the document has no pending change and no sync run is copying it at that moment.
+   - If a sync run fails part-way, every id it took goes back to the dirty set.
 
 A `kvValue` with a `ttl` can't be synced: the snapshot would bring expired values back.
 

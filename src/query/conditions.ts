@@ -2,6 +2,7 @@ import type { Where } from 'payload'
 
 import { KVQueryError } from '../collections/where.js'
 import type { ScoreBound } from '../drivers/types.js'
+import { scoreOfValue } from '../field-read.js'
 import { refStorageName } from '../fields.js'
 import type { KVFieldDef } from '../types.js'
 import { defined } from '../utils/invariant.js'
@@ -27,7 +28,8 @@ export const defaultOf = (def: KVFieldDef): null | number => {
 	if (def.kind === 'set') {
 		return 0
 	}
-	return null
+	// What a missing value reads as (its defaultValue), scored like a stored one
+	return def.kind === 'value' ? scoreOfValue(def, def.defaultValue) : null
 }
 
 const list = (operand: unknown): unknown[] => {

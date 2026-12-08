@@ -25,9 +25,9 @@ The third rule exists so production data is never silently kept in process memor
 [[src/drivers/upstash.ts#upstashDriver]] speaks Upstash's REST protocol over `fetch`, with no SDK, so it runs on Node, the edge and serverless. [[src/drivers/upstash.ts#vercelKVDriver]] is the same driver with Vercel's variable names.
 
 - Batches use `/pipeline`; atomic batches use `/multi-exec`.
-- Scripts go as `EVALSHA`, falling back to `EVAL` when the script cache was flushed.
+- Pipelines send scripts as `EVALSHA`, re-running only the scripts that hit `NOSCRIPT` as `EVAL` (so they run after the rest of the pipeline). Atomic batches always send `EVAL`, because Redis still applies a `MULTI`'s other commands when one fails with `NOSCRIPT`, so the batch can't be resent.
 - **Read-your-writes:** the `upstash-sync-token` is passed along, so global read replicas never serve state older than this process's last write.
-- **Retries** cover network errors, timeouts, 429 and 5xx, but only for batches safe to repeat. Increments, list pushes, `SPOP` and scripts ([[src/drivers/upstash-commands.ts#NOT_REPEATABLE]]) are sent once, because a timed-out request may still have applied.
+- **Retries** cover network errors, timeouts, 429 and 5xx, but only for batches safe to repeat. Increments, list pushes, `SPOP`, scripts and `SET NX` are sent once ([[src/drivers/upstash-commands.ts#isRepeatable]]), because a timed-out request may still have applied.
 
 ## Cloudflare Workers KV
 
@@ -35,7 +35,7 @@ The third rule exists so production data is never silently kept in process memor
 
 Counters, lists, sets and indexes are emulated by read-modify-write, and need `allowNonAtomic: true`. Batches are serialized within a process; other instances can race and lose updates.
 
-- **Read-your-writes** (default 65s): measured edge caching kept overwrites invisible for about 52s, so the driver serves its own recent writes locally.
+- **Read-your-writes** (default 65s): measured edge caching kept overwrites invisible for about 52s, so the driver serves its own recent writes locally. A failed write forgets every key it tried, since some may have been written.
 - **Retries:** 429, 5xx and network errors are retried with backoff and jitter ([[src/drivers/cloudflare-retries.ts#isRetryableKVError]]). The free plan's daily quota and client errors are not.
 - **Cost:** each batch reads each key once and writes back only changed keys. REST batches use bulk read, write and delete; [[src/drivers/cloudflare-rest.ts#cloudflareKVRestNamespace]] wraps the REST API as a namespace.
 - **TTLs** under Cloudflare's 60-second minimum are honored at read time and stored with the minimum.
@@ -58,10 +58,10 @@ Both the memory and Cloudflare drivers run commands through the JavaScript engin
 Every key lives under `{prefix}:v1:` from [[src/keys.ts#createKeys]], so the layout can be versioned and several environments can share one database with different prefixes.
 
 - `f:{slug}:{id}:{field}` — an attached field's value, counter, list or set.
-- `i:{slug}:{field}` — a field's sorted-set index; `d:{slug}:{field}` — its sync dirty set.
+- `i:{slug}:{field}` — a field's sorted-set index; `d:{slug}:{field}` — its sync dirty set; `s:{slug}:{field}` — ids a sync round has in flight; `p:{slug}` — the count of rounds popping ids.
 - `c:{slug}:…` — KV collection documents, indexes, join indexes, manifests and expiry.
 - `kv:{key}` — Payload's built-in KV.
 
-Index keys contain values, so they are encoded to printable characters (Cloudflare rejects control characters). Values longer than [[src/keys.ts#MAX_KEY_VALUE_LENGTH]] are hashed to stay under Cloudflare's 512-byte key limit; queries on hashed values are never treated as exact, so a hash collision cannot return a wrong document.
+Index keys contain values, so they are encoded to printable characters (Cloudflare rejects control characters). Values over [[src/keys.ts#MAX_KEY_VALUE_LENGTH]] UTF-8 bytes are hashed to stay under Cloudflare's 512-byte key limit; queries on hashed values are never treated as exact, so a hash collision cannot return a wrong document.
 
 Changing key encoding changes stored keys, so it needs a migration or reindex.

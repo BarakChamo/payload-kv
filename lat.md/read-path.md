@@ -32,7 +32,7 @@ They hold the pending-write overlay (so a request reads its own uncommitted `kvV
 
 `cacheTTL` on a field keeps its values in process memory for that long.
 
-Writes through the same process invalidate entries via [[src/service.ts#KVService#invalidateWritten]]. Writes from other instances show up only after the TTL expires, so this trades freshness for fewer reads.
+[[src/read-cache.ts#ReadCache]] holds them. Writes through the same process invalidate entries via [[src/service.ts#KVService#invalidateWritten]], and a read that a write overtook is not cached. Writes from other instances show up only after the TTL expires, so this trades freshness for fewer reads.
 
 ## Missing keys
 

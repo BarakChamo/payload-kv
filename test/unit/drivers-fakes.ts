@@ -64,10 +64,13 @@ const scriptReply = async (args: unknown[], known: Set<string>) => {
 
 /**
  * @description An Upstash REST server that caches scripts like Redis does (EVAL loads, EVALSHA
- * needs a loaded script) and hands out a new sync token per request.
+ * needs a loaded script) and hands out a new sync token per request. `applied` lists every command
+ * that took effect: like Redis's EXEC, a `/multi-exec` applies its other commands even when an
+ * EVALSHA in it fails with NOSCRIPT.
  */
 export const upstashMockServer = () => {
 	const calls: { body: unknown[][]; headers: Record<string, string>; path: string }[] = []
+	const applied: unknown[][] = []
 	const known = new Set<string>()
 	let token = 0
 	const fetchMock = (async (url: string, init: RequestInit) => {
@@ -78,10 +81,12 @@ export const upstashMockServer = () => {
 			path: new URL(url).pathname,
 		})
 		const results = await Promise.all(body.map(async (args) => scriptReply(args, known)))
+		applied.push(...body.filter((_, i) => !('error' in defined(results[i], 'a reply'))))
 		token += 1
 		return Response.json(results, { headers: { 'upstash-sync-token': `t${token}` } })
 	}) as unknown as typeof fetch
 	return {
+		applied,
 		calls,
 		fetchMock,
 		flushScripts: () => {

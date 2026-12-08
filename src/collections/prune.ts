@@ -1,6 +1,8 @@
 import { decodeValue } from '../drivers/types.js'
-import { groupCommands, PRUNE_CHUNK } from './commands.js'
+import { defined } from '../utils/invariant.js'
+import { PRUNE_CHUNK } from './commands.js'
 import type { Doc, StoreContext } from './context.js'
+import { guardedCleanup, unchangedGuard } from './guard.js'
 import { deleteCommands, indexCommands } from './indexes.js'
 import { allIDs, cleanupMissing, load } from './load.js'
 
@@ -21,17 +23,14 @@ const pruneRound = async (ctx: StoreContext): Promise<number> => {
 	const [values] = (await ctx.driver.exec([
 		['mget', ...ids.map((id) => ctx.keys.doc(ctx.slug, id))],
 	])) as [unknown[]]
-	const gone = ids.filter((_, i) => values[i] === null || values[i] === undefined)
-	// Keys that have not been evicted yet: delete them now
-	const still = ids.filter((_, i) => values[i] !== null && values[i] !== undefined)
-	if (still.length > 0) {
-		await ctx.driver.exec(
-			groupCommands(
-				still.flatMap((id) => deleteCommands(ctx, decodeValue(values[ids.indexOf(id)]) as Doc)),
-			),
-			{ atomic: true },
-		)
-	}
+	const stored = new Map(ids.map((id, i) => [id, decodeValue(values[i]) as Doc | null | undefined]))
+	const gone = ids.filter((id) => !stored.get(id))
+	// Keys that have not been evicted yet: delete them now, unless updated since they were read
+	const still = ids.filter((id) => stored.get(id))
+	await guardedCleanup(ctx, still, {
+		commands: (id) => deleteCommands(ctx, defined(stored.get(id), `stored ${id}`)),
+		guards: (id) => [unchangedGuard(ctx, id, stored.get(id) ?? null)],
+	})
 	await cleanupMissing(ctx, gone)
 	return ids.length
 }

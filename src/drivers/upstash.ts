@@ -2,7 +2,7 @@ import { env, hasCredentials } from '../env.js'
 import { defined } from '../utils/invariant.js'
 import { LUA_SCRIPTS, sha1 } from './scripts.js'
 import type { KVCommand, KVDriver, ScriptName } from './types.js'
-import { NOT_REPEATABLE, normalizeReply, scriptCall, toRedisArgs } from './upstash-commands.js'
+import { isRepeatable, normalizeReply, scriptCall, toRedisArgs } from './upstash-commands.js'
 
 export { normalizeReply, toRedisArgs } from './upstash-commands.js'
 
@@ -16,10 +16,10 @@ export type UpstashDriverOptions = {
 	 */
 	readYourWrites?: boolean | undefined
 	/**
-	 * @description How often a failed request is retried (network error, timeout, HTTP 429 or 5xx), with
-	 * exponential backoff. Only batches that are safe to repeat are retried: anything containing a
-	 * counter increment, a list push, an SPOP or a script is sent once, because a request that timed
-	 * out may still have been applied. Default `2`.
+	 * @description How often a failed request is retried (network error, timeout, HTTP 429 or 5xx),
+	 * with exponential backoff. Only batches that are safe to repeat are retried: anything containing
+	 * a counter increment, a list push, an SPOP, a `SET NX` or a script is sent once, because a
+	 * request that timed out may still have been applied. Default `2`.
 	 */
 	retries?: number | undefined
 	/**
@@ -157,10 +157,13 @@ export const upstashDriver = (options: UpstashDriverOptions = {}): KVDriver => {
 		atomic: boolean,
 		useSha: boolean,
 	): Promise<RestReply[]> => {
+		const multi = atomic && commands.length > 1
 		const body = await Promise.all(
 			commands.map(async (cmd) => {
 				const script = scriptCall(cmd)
-				if (script && useSha && loaded.has(script.name)) {
+				// Never EVALSHA inside MULTI: Redis applies the other commands even when one fails with
+				// NOSCRIPT, so the batch could be neither resent nor rolled back
+				if (script && useSha && !multi && loaded.has(script.name)) {
 					return [
 						'EVALSHA',
 						await scriptSha(script.name),
@@ -172,9 +175,9 @@ export const upstashDriver = (options: UpstashDriverOptions = {}): KVDriver => {
 				return toRedisArgs(cmd)
 			}),
 		)
-		const repeatable = commands.every((cmd) => !NOT_REPEATABLE.has(cmd[0]))
+		const repeatable = commands.every((cmd) => isRepeatable(cmd))
 		const results = (await post(
-			atomic && commands.length > 1 ? '/multi-exec' : '/pipeline',
+			multi ? '/multi-exec' : '/pipeline',
 			body,
 			repeatable,
 		)) as RestReply[]
@@ -185,8 +188,9 @@ export const upstashDriver = (options: UpstashDriverOptions = {}): KVDriver => {
 	}
 
 	/**
-	 * @description Pipelines are not transactional: only re-run the script commands that hit
-	 * NOSCRIPT.
+	 * @description Re-runs, as EVAL, only the script commands that hit NOSCRIPT (a pipeline is not
+	 * transactional, so the rest already ran). The re-run scripts therefore run after the commands
+	 * that followed them in the batch.
 	 */
 	const retryScripts = async (
 		commands: KVCommand[],
@@ -212,16 +216,16 @@ export const upstashDriver = (options: UpstashDriverOptions = {}): KVDriver => {
 			return []
 		}
 		let results = await send(commands, atomic, true)
+		// Only a pipeline sends EVALSHA (see `send`), so this never resends a MULTI
 		if (results.some((r) => typeof r?.error === 'string' && r.error.includes('NOSCRIPT'))) {
 			// The script cache was flushed (or another process never loaded it): resend as EVAL.
-			// Only scripts failed with NOSCRIPT, but a MULTI aborts as a whole, so the batch is retried.
 			for (const cmd of commands) {
 				const script = scriptCall(cmd)
 				if (script) {
 					loaded.delete(script.name)
 				}
 			}
-			results = atomic ? await send(commands, atomic, false) : await retryScripts(commands, results)
+			results = await retryScripts(commands, results)
 		}
 		return results.map((r, i) => {
 			const cmd = defined(commands[i], 'the command for a reply')

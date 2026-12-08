@@ -126,12 +126,21 @@ describe('upstash driver: scripts and read-your-writes', () => {
 			['EVAL', LUA_SCRIPTS.incr, 3, 'a', '', '', '1', 1, 0, '', ''],
 		])
 
+		// Redis applies a MULTI's other commands even when its EVALSHA fails, so an atomic batch never
+		// sends EVALSHA: a resend would apply the increment twice
 		server.flushScripts()
-		await expect(d.exec([['get', 'x'], cmd], { atomic: true })).resolves.toStrictEqual([
+		const calls = server.calls.length
+		await expect(d.exec([['incrby', 'n', 1], cmd], { atomic: true })).resolves.toStrictEqual([
 			'OK',
 			'ok-eval',
 		])
-		expect(defined(server.calls.at(-1), 'atomic request').path).toBe('/multi-exec')
+		expect(server.calls.slice(calls).map((c) => c.path)).toStrictEqual(['/multi-exec'])
+		expect(server.applied.filter((c) => c[0] === 'INCRBY')).toHaveLength(1)
+		await expect(d.exec([['incrby', 'n', 1], cmd], { atomic: true })).resolves.toStrictEqual([
+			'OK',
+			'ok-eval',
+		])
+		expect(server.applied.filter((c) => c[0] === 'INCRBY')).toHaveLength(2)
 	})
 
 	test('sends back the latest upstash-sync-token (unless disabled)', async () => {

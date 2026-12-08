@@ -156,4 +156,14 @@ describe('key schema', () => {
 		expect(long).not.toMatch(/\p{Cc}/u)
 		expect(k.builtin('a')).toBe('app:v1:kv:a')
 	})
+
+	test('values over 200 UTF-8 bytes are hashed, however few characters they have', () => {
+		const k = createKeys('app')
+		expect(k.eq('res', 'code', 'x'.repeat(200))).toBe(`app:v1:c:res:e:code:${'x'.repeat(200)}`)
+		expect(k.eq('res', 'code', 'x'.repeat(201))).toMatch(/:e:code:!h:[0-9a-f]{16}$/u)
+		// 66 characters, 198 bytes: kept; 67 characters, 201 bytes: hashed
+		expect(k.eq('res', 'code', '中'.repeat(66))).toBe(`app:v1:c:res:e:code:${'中'.repeat(66)}`)
+		expect(k.eq('res', 'code', '中'.repeat(67))).toMatch(/:e:code:!h:[0-9a-f]{16}$/u)
+		expect(k.eq('res', 'code', '中'.repeat(200))).toMatch(/:e:code:!h:[0-9a-f]{16}$/u)
+	})
 })

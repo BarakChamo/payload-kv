@@ -4,7 +4,7 @@ Indexed KV fields on database collections work in `where` and `sort`, mixed with
 
 A `beforeOperation` hook ([[src/collection-hooks.ts#queryHook]]) hands queries that mention KV fields to [[src/query/attached.ts#AttachedQuery]], which rewrites the operation's arguments. An `afterOperation` hook restores page order and totals.
 
-Documents without a stored value count as the field's default (`0` for counters and sets), per [[src/query/conditions.ts#defaultOf]].
+Documents without a stored value count as the field's default (`0` for counters and sets, `defaultValue` for values), per [[src/query/conditions.ts#defaultOf]], the same default reads return.
 
 ## Strategy per condition
 
