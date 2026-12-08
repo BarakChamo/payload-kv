@@ -1,11 +1,33 @@
 import type { KVCommand } from '../drivers/types.js'
 import { decodeValue } from '../drivers/types.js'
-import { chunk, groupCommands, MGET_CHUNK, mgetCommand, parseManifest } from './commands.js'
+import { chunk, MGET_CHUNK, mgetCommand, parseManifest, PRUNE_CHUNK } from './commands.js'
 import type { Doc, Req, StoreContext } from './context.js'
 import { remember } from './context.js'
 import { KVQueryError } from './errors.js'
+import { guardedCleanup, manifestGuard, unchangedGuard } from './guard.js'
 
-/** @description Removes index entries of documents whose value is gone (expired or evicted). */
+/**
+ * @description Commands removing every index entry (and the manifest) of a document whose value is
+ * gone, from its stored manifest `raw`.
+ */
+export const staleCommands = (ctx: StoreContext, id: string, raw: unknown): KVCommand[] => {
+	const manifest = parseManifest(raw)
+	return [
+		...manifest.s.map((key): KVCommand => ['srem', key, id]),
+		...manifest.z.map((key): KVCommand => ['zrem', key, id]),
+		['zrem', ctx.keys.all(ctx.slug), id],
+		['zrem', ctx.keys.expiry(ctx.slug), id],
+		...ctx.options.indexes
+			.filter((idx) => idx.type === 'range')
+			.map((idx): KVCommand => ['zrem', ctx.keys.range(ctx.slug, idx.field), id]),
+		['del', ctx.keys.manifest(ctx.slug, id)],
+	]
+}
+
+/**
+ * @description Removes index entries of documents whose value is gone (expired or evicted). Ids
+ * recreated (or whose manifest changed) since they were found missing are skipped.
+ */
 export const cleanupMissing = async (ctx: StoreContext, ids: string[]): Promise<void> => {
 	if (ids.length === 0) {
 		return
@@ -13,25 +35,11 @@ export const cleanupMissing = async (ctx: StoreContext, ids: string[]): Promise<
 	const results = (await ctx.driver.exec(
 		chunk(ids, MGET_CHUNK).map((c) => mgetCommand(c.map((id) => ctx.keys.manifest(ctx.slug, id)))),
 	)) as unknown[][]
-	const manifests = results.flat()
-	const cmds: KVCommand[] = []
-	for (const [i, id] of ids.entries()) {
-		const manifest = parseManifest(manifests[i])
-		for (const key of manifest.s) {
-			cmds.push(['srem', key, id])
-		}
-		for (const key of manifest.z) {
-			cmds.push(['zrem', key, id])
-		}
-		cmds.push(['zrem', ctx.keys.all(ctx.slug), id], ['zrem', ctx.keys.expiry(ctx.slug), id])
-		for (const idx of ctx.options.indexes) {
-			if (idx.type === 'range') {
-				cmds.push(['zrem', ctx.keys.range(ctx.slug, idx.field), id])
-			}
-		}
-		cmds.push(['del', ctx.keys.manifest(ctx.slug, id)])
-	}
-	await ctx.driver.exec(groupCommands(cmds), { atomic: true })
+	const manifests = new Map(results.flat().map((raw, i) => [ids[i], raw]))
+	await guardedCleanup(ctx, ids, {
+		commands: (id) => staleCommands(ctx, id, manifests.get(id)),
+		guards: (id) => [unchangedGuard(ctx, id, null), manifestGuard(ctx, id, manifests.get(id))],
+	})
 }
 
 /**
@@ -61,9 +69,8 @@ export const load = async (ctx: StoreContext, ids: string[], req?: Req): Promise
 			}
 		}
 	}
-	if (missing.length > 0) {
-		await cleanupMissing(ctx, missing)
-	}
+	// At most one chunk per load, so a read never waits on a big cleanup
+	await cleanupMissing(ctx, missing.slice(0, PRUNE_CHUNK))
 	remember(ctx.slug, req, out)
 	return out
 }

@@ -78,8 +78,10 @@ const collect = (w: Where, into: Conjunction): void => {
 
 /** @description Plans an equality / `in` lookup; returns false when matches must still be verified. */
 const planEq = (ctx: StoreContext, path: string, values: unknown[], into: Lookups): boolean => {
-	// Hashed index key: verify matches against the documents
-	const exact = !values.some((v) => v !== null && toText(v).length > MAX_KEY_VALUE_LENGTH)
+	// Hashed index key (over MAX_KEY_VALUE_LENGTH UTF-8 bytes): verify matches against the documents
+	const exact = !values.some(
+		(v) => v !== null && new TextEncoder().encode(toText(v)).length > MAX_KEY_VALUE_LENGTH,
+	)
 	const keys = [...new Set(values.map((v) => ctx.keys.eq(ctx.slug, path, v)))]
 	const [first] = keys
 	if (first === undefined) {
