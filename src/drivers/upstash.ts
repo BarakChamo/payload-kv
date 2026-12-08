@@ -2,7 +2,7 @@ import { env, hasCredentials } from '../env.js'
 import { defined } from '../utils/invariant.js'
 import { LUA_SCRIPTS, sha1 } from './scripts.js'
 import type { KVCommand, KVDriver, ScriptName } from './types.js'
-import { NOT_REPEATABLE, normalizeReply, scriptCall, toRedisArgs } from './upstash-commands.js'
+import { isRepeatable, normalizeReply, scriptCall, toRedisArgs } from './upstash-commands.js'
 
 export { normalizeReply, toRedisArgs } from './upstash-commands.js'
 
@@ -16,10 +16,10 @@ export type UpstashDriverOptions = {
 	 */
 	readYourWrites?: boolean | undefined
 	/**
-	 * @description How often a failed request is retried (network error, timeout, HTTP 429 or 5xx), with
-	 * exponential backoff. Only batches that are safe to repeat are retried: anything containing a
-	 * counter increment, a list push, an SPOP or a script is sent once, because a request that timed
-	 * out may still have been applied. Default `2`.
+	 * @description How often a failed request is retried (network error, timeout, HTTP 429 or 5xx),
+	 * with exponential backoff. Only batches that are safe to repeat are retried: anything containing
+	 * a counter increment, a list push, an SPOP, a `SET NX` or a script is sent once, because a
+	 * request that timed out may still have been applied. Default `2`.
 	 */
 	retries?: number | undefined
 	/**
@@ -175,7 +175,7 @@ export const upstashDriver = (options: UpstashDriverOptions = {}): KVDriver => {
 				return toRedisArgs(cmd)
 			}),
 		)
-		const repeatable = commands.every((cmd) => !NOT_REPEATABLE.has(cmd[0]))
+		const repeatable = commands.every((cmd) => isRepeatable(cmd))
 		const results = (await post(
 			multi ? '/multi-exec' : '/pipeline',
 			body,

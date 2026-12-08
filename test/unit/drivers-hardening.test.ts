@@ -148,10 +148,11 @@ describe('upstash driver', () => {
 		expect(fetch).toHaveBeenCalledTimes(3)
 	})
 
-	test('never retries increments, pushes or scripts (the first attempt may have been applied)', async () => {
+	test('never retries increments, pushes, SET NX or scripts (the first attempt may have been applied)', async () => {
 		for (const cmd of [
 			['incrby', 'n', 1],
 			['lpush', 'l', 'x'],
+			['set', 'k', 'v', { nx: true }],
 			['script', 'incr', ['n', '', ''], ['1', 1, 0, '', '']],
 		] as const) {
 			const fetch = vi
