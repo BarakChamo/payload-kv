@@ -109,6 +109,30 @@ describe('read batcher: coalescing', () => {
 			['mget', 500],
 		])
 	})
+
+	test('a failing command rejects only its own waiters', async () => {
+		const { d, sent } = recordingDriver()
+		await d.exec([
+			['set', 'str', 'x'],
+			['set', 'b', '2'],
+			['sadd', 's', 'm'],
+		])
+		sent.length = 0
+		const b = new ReadBatcher(d)
+		const results = await Promise.allSettled([
+			b.load(['sismember', 'str', 'm']),
+			b.load(['get', 'b']),
+			b.load(['sismember', 's', 'm']),
+		])
+		expect(results.map((r) => (r.status === 'fulfilled' ? r.value : 'rejected'))).toStrictEqual([
+			'rejected',
+			'2',
+			1,
+		])
+		expect(String((results[0] as PromiseRejectedResult).reason)).toMatch(/WRONGTYPE/u)
+		// One batch, then each of its 3 commands alone
+		expect(sent).toHaveLength(4)
+	})
 })
 
 // @lat: [[tests#Unit tests#Condition strategies agree]]
