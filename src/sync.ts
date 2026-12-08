@@ -72,18 +72,14 @@ const readUpdatedAt = async (
 }
 
 /**
- * @description One sync round of a collection: pops, reads and writes a batch. Returns how many
- * field values were synced and whether the collection is done for this run.
+ * @description Reads the popped documents' synced fields and `updatedAt`, and writes their snapshot
+ * columns. Returns the ids whose update failed.
  */
-const syncRound = async (ctx: SyncContext): Promise<{ done: boolean; synced: number }> => {
-	const { batchSize, concurrency, payload, req, service, slug, syncedDefs } = ctx
-	const popped = (await service.driver.exec(
-		syncedDefs.map((def) => ['spop', service.keys.dirty(slug, def.name), batchSize] as KVCommand),
-	)) as (string[] | null | undefined)[]
-	const dirtyBy = groupDirty(popped, syncedDefs)
-	if (dirtyBy.size === 0) {
-		return { done: true, synced: 0 }
-	}
+const writeSnapshots = async (
+	ctx: SyncContext,
+	dirtyBy: Map<string, KVFieldDef[]>,
+): Promise<{ failed: [string, KVFieldDef[]][]; synced: number }> => {
+	const { concurrency, payload, req, service, slug, syncedDefs } = ctx
 	const ids = [...dirtyBy.keys()]
 	// Through the read batcher: GETs of all documents merge into one MGET
 	const values = await Promise.all(
@@ -124,12 +120,40 @@ const syncRound = async (ctx: SyncContext): Promise<{ done: boolean; synced: num
 			payload.logger.warn({ err: error, msg: `[payload-kv] could not sync ${slug}/${id}` })
 		}
 	})
-	if (failed.length > 0) {
+	return { failed, synced }
+}
+
+/** @description Puts popped ids back into their dirty sets, for the next run. */
+const putBack = async ({ service, slug }: SyncContext, ids: [string, KVFieldDef[]][]) => {
+	if (ids.length > 0) {
 		await service.driver.exec(
-			failed.flatMap(([id, ds]) =>
+			ids.flatMap(([id, ds]) =>
 				ds.map((def) => ['sadd', service.keys.dirty(slug, def.name), id] as KVCommand),
 			),
 		)
+	}
+}
+
+/**
+ * @description One sync round of a collection: pops, reads and writes a batch. Returns how many
+ * field values were synced and whether the collection is done for this run.
+ */
+const syncRound = async (ctx: SyncContext): Promise<{ done: boolean; synced: number }> => {
+	const { batchSize, service, slug, syncedDefs } = ctx
+	const popped = (await service.driver.exec(
+		syncedDefs.map((def) => ['spop', service.keys.dirty(slug, def.name), batchSize] as KVCommand),
+	)) as (string[] | null | undefined)[]
+	const dirtyBy = groupDirty(popped, syncedDefs)
+	if (dirtyBy.size === 0) {
+		return { done: true, synced: 0 }
+	}
+	const { failed, synced } = await writeSnapshots(ctx, dirtyBy).catch(async (error: unknown) => {
+		// Popped ids are only in memory now: never drop them
+		await putBack(ctx, [...dirtyBy])
+		throw error
+	})
+	if (failed.length > 0) {
+		await putBack(ctx, failed)
 		// Retry those on the next run instead of spinning
 		return { done: true, synced }
 	}
