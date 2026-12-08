@@ -123,15 +123,67 @@ const writeSnapshots = async (
 	return { failed, synced }
 }
 
-/** @description Puts popped ids back into their dirty sets, for the next run. */
-const putBack = async ({ service, slug }: SyncContext, ids: [string, KVFieldDef[]][]) => {
-	if (ids.length > 0) {
-		await service.driver.exec(
-			ids.flatMap(([id, ds]) =>
+/**
+ * @description Ends a round: ids in `retry` go back into their dirty sets for the next run, and every
+ * popped id leaves the in-flight sets (one atomic batch, so readers always see one or the other).
+ */
+const release = async (
+	{ service, slug, syncedDefs }: SyncContext,
+	dirtyBy: Map<string, KVFieldDef[]>,
+	retry: [string, KVFieldDef[]][],
+) => {
+	const ids = [...dirtyBy.keys()]
+	await service.driver.exec(
+		[
+			...retry.flatMap(([id, ds]) =>
 				ds.map((def) => ['sadd', service.keys.dirty(slug, def.name), id] as KVCommand),
 			),
-		)
+			...(ids.length > 0
+				? syncedDefs.map(
+						(def) => ['srem', service.keys.syncing(slug, def.name), ...ids] as KVCommand,
+					)
+				: []),
+		],
+		{ atomic: true },
+	)
+}
+
+/**
+ * @description Pops a batch of dirty ids (SPOP: no double processing) and marks them in flight until
+ * their snapshots are written, so hydrate-on-miss does not restore a value from a snapshot that is
+ * about to change. While ids move between the two sets, a per-collection counter (expiring, in case
+ * the process dies) tells readers a pop is under way.
+ */
+const popDirty = async (
+	ctx: SyncContext,
+): Promise<{ dirtyBy: Map<string, KVFieldDef[]>; full: boolean }> => {
+	const { batchSize, service, slug, syncedDefs } = ctx
+	const popping = service.keys.popping(slug)
+	const results = await service.driver.exec([
+		['incrby', popping, 1],
+		['expire', popping, 60],
+		...syncedDefs.map(
+			(def) => ['spop', service.keys.dirty(slug, def.name), batchSize] as KVCommand,
+		),
+	])
+	const popped = results.slice(2) as (string[] | null | undefined)[]
+	const dirtyBy = groupDirty(popped, syncedDefs)
+	const ids = [...dirtyBy.keys()]
+	try {
+		await service.driver.exec([
+			...(ids.length > 0
+				? syncedDefs.flatMap((def): KVCommand[] => [
+						['sadd', service.keys.syncing(slug, def.name), ...ids],
+						['expire', service.keys.syncing(slug, def.name), 3600],
+					])
+				: []),
+			['incrby', popping, -1],
+		])
+	} catch (error) {
+		await release(ctx, dirtyBy, [...dirtyBy])
+		throw error
 	}
+	return { dirtyBy, full: popped.some((p) => (p?.length ?? 0) >= batchSize) }
 }
 
 /**
@@ -139,25 +191,18 @@ const putBack = async ({ service, slug }: SyncContext, ids: [string, KVFieldDef[
  * field values were synced and whether the collection is done for this run.
  */
 const syncRound = async (ctx: SyncContext): Promise<{ done: boolean; synced: number }> => {
-	const { batchSize, service, slug, syncedDefs } = ctx
-	const popped = (await service.driver.exec(
-		syncedDefs.map((def) => ['spop', service.keys.dirty(slug, def.name), batchSize] as KVCommand),
-	)) as (string[] | null | undefined)[]
-	const dirtyBy = groupDirty(popped, syncedDefs)
+	const { dirtyBy, full } = await popDirty(ctx)
 	if (dirtyBy.size === 0) {
 		return { done: true, synced: 0 }
 	}
 	const { failed, synced } = await writeSnapshots(ctx, dirtyBy).catch(async (error: unknown) => {
 		// Popped ids are only in memory now: never drop them
-		await putBack(ctx, [...dirtyBy])
+		await release(ctx, dirtyBy, [...dirtyBy])
 		throw error
 	})
-	if (failed.length > 0) {
-		await putBack(ctx, failed)
-		// Retry those on the next run instead of spinning
-		return { done: true, synced }
-	}
-	return { done: popped.every((p) => (p?.length ?? 0) < batchSize), synced }
+	await release(ctx, dirtyBy, failed)
+	// Retry failures on the next run instead of spinning
+	return { done: failed.length > 0 || !full, synced }
 }
 
 /**
@@ -165,11 +210,12 @@ const syncRound = async (ctx: SyncContext): Promise<{ done: boolean; synced: num
  *
  * Each KV write adds the document id to a per-field dirty set. Per collection, a sync round:
  *
- * 1. Pops a batch of dirty ids from every synced field (SPOP — atomic, no double processing)
+ * 1. Pops a batch of dirty ids from every synced field (SPOP — atomic, no double processing) into
+ *    in-flight sets that hydrate-on-miss respects until step 4 is done
  * 2. Reads every synced field of those documents in one pipeline
  * 3. Reads their `updatedAt` in one database query (a snapshot is not an edit, so it is kept)
- * 4. Writes one update per document with all its snapshot columns, `concurrency` at a time Ids whose
- *    update fails are put back into the dirty sets for the next run.
+ * 4. Writes one update per document with all its snapshot columns, `concurrency` at a time. Ids whose
+ *    update fails, or every popped id when the round fails, are put back into the dirty sets.
  */
 export const syncAll = async (
 	payload: Payload,

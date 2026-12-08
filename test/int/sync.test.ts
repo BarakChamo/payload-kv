@@ -130,6 +130,34 @@ describe('write-behind sync', () => {
 		expect(row.viewsSnapshot).toBe(4)
 	})
 
+	test('hydrate does not restore a cleared value while a sync of it is in flight', async () => {
+		const post = await t.payload.create({ collection: 'posts', data: { title: 'Race' }, ...O })
+		const kv = getKV(t.payload)
+		const base = { collection: 'posts', field: 'views', id: post.id, ...O }
+		await kv.incr({ ...base, by: 5 })
+		await kv.sync()
+		await kv.clear(base)
+		// Hold the sync's database write until the document has been read
+		const gate: { open?: () => void } = {}
+		const held = new Promise<void>((resolve) => {
+			gate.open = resolve
+		})
+		const { updateOne } = t.payload.db
+		const spy = vi.spyOn(t.payload.db, 'updateOne').mockImplementation(async (args) => {
+			await held
+			return updateOne.call(t.payload.db, args)
+		})
+		const syncing = kv.sync()
+		await vi.waitUntil(() => spy.mock.calls.length > 0)
+		const during = await t.payload.findByID({ collection: 'posts', id: post.id, ...O })
+		gate.open?.()
+		await syncing
+		spy.mockRestore()
+		expect(during.views).toBe(0)
+		expect(snapshot(await raw(post.id), 'viewsSnapshot')).toBeNull()
+		await expect(kv.get(base)).resolves.toBe(0)
+	})
+
 	test('the payload-kv-sync job task runs through Payload jobs', async () => {
 		const post = await t.payload.create({
 			collection: 'posts',

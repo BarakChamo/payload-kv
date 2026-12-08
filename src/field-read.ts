@@ -178,12 +178,13 @@ export const readFieldFromKV = async (
 			if (snap !== null && snap !== undefined) {
 				// A pending (not yet synced) change means KV is authoritative and the value is empty on
 				// purpose (cleared, last member removed): only a lost key is restored from the snapshot.
-				const pending = await ctx.batcher.load([
-					'sismember',
-					ctx.keys.dirty(slug, def.name),
-					String(id),
+				// Pending includes a sync round that popped the id but has not written the snapshot yet.
+				const pending = await Promise.all([
+					ctx.batcher.load(['sismember', ctx.keys.dirty(slug, def.name), String(id)]),
+					ctx.batcher.load(['sismember', ctx.keys.syncing(slug, def.name), String(id)]),
+					ctx.batcher.load(['get', ctx.keys.popping(slug)]),
 				])
-				if (!Number(pending)) {
+				if (!pending.some(Number)) {
 					await reseedField(ctx, slug, id, def, snap)
 					return ctx.readField(slug, id, def)
 				}
