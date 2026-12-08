@@ -171,6 +171,9 @@ describe('KV collections', () => {
 			await expect(
 				t.payload.find({ collection: 'reservations', sort: 'seats', ...O }),
 			).rejects.toThrow(/maxScan/u)
+			await expect(
+				t.payload.find({ collection: 'reservations', pagination: false, ...O }),
+			).rejects.toThrow(/maxScan/u)
 		} finally {
 			options.maxScan = previous
 		}

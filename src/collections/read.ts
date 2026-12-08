@@ -20,9 +20,13 @@ export type FindArgs = {
 	where?: Where | undefined
 }
 
+/** @description Live documents: index size minus documents that expired but are still indexed. */
 const countAll = async (ctx: StoreContext): Promise<number> => {
-	const [count] = (await ctx.driver.exec([['zcard', ctx.keys.all(ctx.slug)]])) as [number]
-	return count
+	const [total, expired] = (await ctx.driver.exec([
+		['zcard', ctx.keys.all(ctx.slug)],
+		['zcount', ctx.keys.expiry(ctx.slug), '-inf', Date.now()],
+	])) as [number, number]
+	return total - expired
 }
 
 /**
@@ -65,6 +69,7 @@ const fastPage = async (ctx: StoreContext, args: FindArgs): Promise<Paginated<Do
 	const desc = first.desc
 	const zkey = ctx.keys.all(ctx.slug)
 	const { limit, page, usePagination } = pageWindow(args)
+	let pruned = false
 	for (let attempt = 0; attempt < 3; attempt += 1) {
 		const start = usePagination ? (page - 1) * limit : 0
 		const stop = usePagination ? start + limit - 1 : -1
@@ -73,9 +78,17 @@ const fastPage = async (ctx: StoreContext, args: FindArgs): Promise<Paginated<Do
 			['zcount', ctx.keys.expiry(ctx.slug), '-inf', Date.now()],
 			['zrange', zkey, start, stop, { rev: desc }],
 		])) as [number, number, string[]]
+		if (!usePagination) {
+			guardScan(ctx, total - expired)
+		}
 		if (expired > 0 && ctx.options.ttl) {
-			// Expired documents are still indexed: clean them up so totals and pages are exact
+			if (pruned) {
+				// More than one chunk expired: the index path skips the rest without loading them
+				return undefined
+			}
+			// Expired documents are still indexed: clean up one chunk so totals and pages are exact
 			await prune(ctx, 1)
+			pruned = true
 		} else {
 			const docs = await load(ctx, ids, args.req)
 			if (docs.length === ids.length) {
@@ -161,12 +174,7 @@ export const count = async (
 	const planned = await plan(ctx, args.where)
 	if (planned.exact) {
 		if (!planned.ids) {
-			// Every document: index size minus documents that expired but are still indexed
-			const [total, expired] = (await ctx.driver.exec([
-				['zcard', ctx.keys.all(ctx.slug)],
-				['zcount', ctx.keys.expiry(ctx.slug), '-inf', Date.now()],
-			])) as [number, number]
-			return { totalDocs: total - expired }
+			return { totalDocs: await countAll(ctx) }
 		}
 		const live = await alive(ctx, planned.ids)
 		return { totalDocs: live.length }
