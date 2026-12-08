@@ -18,6 +18,7 @@ import {
 import { isSynced } from './fields.js'
 import type { Keys } from './keys.js'
 import { createKeys } from './keys.js'
+import { ReadCache } from './read-cache.js'
 import {
 	forgetRequestWrites,
 	rememberRequestRead,
@@ -123,11 +124,11 @@ export class KVService {
 
 	/** @description Drops cached reads (cacheTTL) of keys a batch wrote. */
 	public invalidateWritten(commands: KVCommand[]): void {
-		if (this.cache.size === 0) {
+		if (this.cache.empty) {
 			return
 		}
 		for (const k of writtenKeys(commands)) {
-			this.cache.delete(k)
+			this.cache.invalidate(k)
 		}
 	}
 
@@ -215,33 +216,23 @@ export class KVService {
 			return overlay.get(key)
 		}
 		const ttl = 'cacheTTL' in def ? def.cacheTTL : undefined
-		if (ttl) {
-			const hit = this.cache.get(key)
-			if (hit && hit.expires > Date.now()) {
-				return hit.value
-			}
+		const hit = ttl ? this.cache.get(key) : undefined
+		if (hit) {
+			return hit.value
 		}
+		const token = ttl ? this.cache.start(key) : undefined
 		const value = await readFieldFromKV(this, slug, id, def, key, req)
 		if (def.kind === 'value') {
 			this.rememberRead(req, key, value)
 		}
-		if (ttl) {
-			this.cache.set(key, { expires: Date.now() + ttl * 1000, value })
-			if (this.cache.size > 10_000) {
-				// Drop the oldest entries (Map keeps insertion order)
-				for (const k of [...this.cache.keys()].slice(0, 1000)) {
-					this.cache.delete(k)
-				}
-			}
+		if (ttl && token) {
+			this.cache.set(key, token, value, ttl)
 		}
 		return value
 	}
 
-	/**
-	 * @description Per-process cache for fields with `cacheTTL` (invalidated by writes made through
-	 * this process).
-	 */
-	public readonly cache = new Map<string, { expires: number; value: unknown }>()
+	/** @description Per-process cache for fields with `cacheTTL`. */
+	public readonly cache = new ReadCache()
 
 	/**
 	 * @description Restores a missing KV value from its database snapshot (never overwrites a newer

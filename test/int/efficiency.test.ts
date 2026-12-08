@@ -138,6 +138,31 @@ describe('reading KV fields on database documents', () => {
 		).resolves.toBe(51)
 		await expect(read()).resolves.toBe(51)
 	})
+
+	test('cacheTTL: a read in flight during a write does not cache what it read', async () => {
+		const post = await t.payload.create({ collection: 'posts', data: { title: 'Race' }, ...O })
+		const kv = getKV(t.payload)
+		const base = { collection: 'posts', field: 'impressions', id: post.id, ...O }
+		await kv.incr({ ...base, by: 3 })
+		// Hold the read's KV reply until a write has gone through
+		const gate: { open?: () => void } = {}
+		const held = new Promise<void>((resolve) => {
+			gate.open = resolve
+		})
+		const { exec } = t.driver
+		const spy = vi.spyOn(t.driver, 'exec').mockImplementationOnce(async (commands, options) => {
+			const reply = await exec(commands, options)
+			await held
+			return reply
+		})
+		const reading = kv.get(base)
+		await vi.waitUntil(() => spy.mock.calls.length > 0)
+		spy.mockRestore()
+		await expect(kv.incr(base)).resolves.toBe(4)
+		gate.open?.()
+		await expect(reading).resolves.toBe(3)
+		await expect(kv.get(base)).resolves.toBe(4)
+	})
 })
 
 // @lat: [[tests#Efficiency tests#Query cost]]
