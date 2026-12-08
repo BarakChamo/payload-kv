@@ -98,7 +98,7 @@ export const scriptCall = (cmd: KVCommand): ScriptCall | undefined => {
  * @description Commands that change state differently when applied twice: batches holding them are
  * never retried.
  */
-export const NOT_REPEATABLE = new Set<KVCommand[0]>([
+const NOT_REPEATABLE = new Set<KVCommand[0]>([
 	'guarded',
 	'incrby',
 	'incrbyfloat',
