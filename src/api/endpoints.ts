@@ -8,6 +8,7 @@ import {
 	routeParam,
 	searchParam,
 } from '../utils/request.js'
+import { KVError } from './errors.js'
 import { getKV } from './ops.js'
 
 const handle =
@@ -27,6 +28,19 @@ const handle =
 			return errorResponse(500, 'Something went wrong')
 		}
 	}
+
+/** @description An integer query parameter, undefined when absent; anything else is a 400. */
+const intParam = (req: PayloadRequest, name: string): number | undefined => {
+	const raw = searchParam(req, name)
+	if (raw === undefined) {
+		return undefined
+	}
+	const n = Number(raw)
+	if (!Number.isInteger(n)) {
+		throw new KVError(`"${name}" must be an integer`)
+	}
+	return n
+}
 
 const params = (req: PayloadRequest, slug: string) => ({
 	collection: slug,
@@ -50,18 +64,12 @@ export const collectionEndpoints = (slug: string): Endpoint[] => [
 		handler: handle(async (req) => {
 			const kv = getKV(req.payload)
 			const p = params(req, slug)
-			const offset = searchParam(req, 'offset')
-			const limit = searchParam(req, 'limit')
+			const offset = intParam(req, 'offset')
+			const limit = intParam(req, 'limit')
 			const member = searchParam(req, 'member')
 			const kind = kv.kind(slug, p.field)
 			if (kind === 'list' && (offset !== undefined || limit !== undefined)) {
-				return jsonResponse(
-					await kv.list({
-						...p,
-						limit: limit ? Number(limit) : undefined,
-						offset: offset ? Number(offset) : undefined,
-					}),
-				)
+				return jsonResponse(await kv.list({ ...p, limit, offset }))
 			}
 			if (kind === 'set' && member !== undefined) {
 				return jsonResponse({ member, value: await kv.has({ ...p, member }) })

@@ -1,8 +1,10 @@
 import type { KVCommand } from '../drivers/types.js'
 import { toNumber } from '../drivers/types.js'
 import { defined } from '../utils/invariant.js'
+import { coerce, compare } from './coerce.js'
 import { chunk } from './commands.js'
 import type { StoreContext } from './context.js'
+import { resolveFieldInfo } from './where.js'
 
 type Scores = (null | number)[]
 
@@ -133,9 +135,11 @@ export const orderByIndex = async (
 		.map((id, i) => ({ i, id }))
 		.filter(({ i }) => exists[i] !== null && (!withTTL || notExpired(expiries[i], now)))
 	if (source === 'id') {
+		// As sortDocs: numeric when the collection's id field is a number
+		const { type } = resolveFieldInfo(ctx.fields, 'id')
 		return live
 			.map((x) => x.id)
-			.toSorted((a, b) => (desc ? b.localeCompare(a) : a.localeCompare(b)))
+			.toSorted((a, b) => compare(coerce(desc ? b : a, type), coerce(desc ? a : b, type)))
 	}
 	return live
 		.map(({ i, id }) => ({ id, score: scores[i] ?? null }))

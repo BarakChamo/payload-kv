@@ -216,6 +216,12 @@ const checkAccess = async (
 	}
 }
 
+/** @description A finite number, and an integer unless the collection has a custom number id. */
+const possibleNumericID = (payload: Payload, slug: string, id: number | string): boolean => {
+	const { customIDType } = payload.collections[slug as CollectionSlug] as { customIDType?: string }
+	return customIDType === 'number' ? Number.isFinite(id) : Number.isSafeInteger(id)
+}
+
 /**
  * @description Resolves an operation's field, request and document id, running the access checks
  * (or, with `overrideAccess`, the existence check).
@@ -235,6 +241,10 @@ export const resolveTarget = async (
 	// Same default as the installed Payload's Local API (v3: true, v4: false)
 	const overrideAccess = args.overrideAccess ?? payloadMajorVersion() === 3
 	const id = service.castID(args.collection, String(args.id))
+	if (service.numericIDs(args.collection) && !possibleNumericID(ctx.payload, args.collection, id)) {
+		// The database would reject it (e.g. Postgres): no such document
+		throw new NotFound(req.t)
+	}
 
 	if (!overrideAccess) {
 		await checkAccess(ctx, { args, def, id, mode, req, value })
