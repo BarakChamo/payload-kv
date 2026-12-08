@@ -16,6 +16,7 @@ const exhaust = async (ip: string): Promise<void> => {
 	}
 }
 
+// @lat: [[tests#Examples#Escalating blocks]]
 describe('example: rate limiting a Payload app', () => {
 	beforeAll(async () => {
 		app = await startTestApp()

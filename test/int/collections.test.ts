@@ -21,6 +21,7 @@ afterEach(() => {
 	vi.useRealTimers()
 })
 
+// @lat: [[tests#Integration tests#KV collection basics]]
 describe('KV collections', () => {
 	test('no database table/collection is created for KV collections', async () => {
 		const stored = storedCollections(t)

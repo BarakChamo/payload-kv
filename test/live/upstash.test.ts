@@ -6,6 +6,7 @@ import { defined } from '../../src/utils/invariant.js'
 /** @description The Upstash driver against a real database. Needs UPSTASH_REDIS_REST_URL / _TOKEN. */
 const { UPSTASH_REDIS_REST_TOKEN: token, UPSTASH_REDIS_REST_URL: url } = process.env
 
+// @lat: [[tests#Live services#Live Upstash driver]]
 describe.skipIf(!url || !token)('upstash driver (live)', () => {
 	test('commands, Lua scripts (EVAL then EVALSHA, cjson), MULTI and read-your-writes', async () => {
 		const seen: (null | string)[] = []

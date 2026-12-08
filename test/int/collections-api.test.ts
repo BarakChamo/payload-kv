@@ -20,6 +20,7 @@ afterEach(() => {
 	vi.useRealTimers()
 })
 
+// @lat: [[tests#Integration tests#KV collection access and APIs]]
 describe('KV collections', () => {
 	test('access control (read access returning a where) and REST', async () => {
 		const mine = await t.api('POST', '/reservations', {
@@ -72,6 +73,7 @@ describe('KV collections', () => {
 	})
 })
 
+// @lat: [[tests#Integration tests#Cross-store relationships]]
 describe('relationships between database and KV documents', () => {
 	test('KV → database: relationship fields populate with depth', async () => {
 		const post = await t.payload.create({

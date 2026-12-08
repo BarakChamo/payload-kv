@@ -41,6 +41,7 @@ const uniqueCode = (id: string) => ({
 	type: 'unique' as const,
 })
 
+// @lat: [[tests#Unit tests#Guarded writes]]
 describe('guarded writes (engine)', () => {
 	test('writes run only when every guard holds, and report the failed guards', async () => {
 		const d = memoryDriver()
@@ -96,6 +97,7 @@ describe('guarded writes (engine)', () => {
 	})
 })
 
+// @lat: [[tests#Unit tests#Cloudflare minimal writes]]
 describe('cloudflare driver', () => {
 	test('TTLs under 60s are stored with the 60s minimum (so Cloudflare still removes the key)', async () => {
 		const { binding, puts } = recordingBinding()
@@ -133,6 +135,7 @@ describe('cloudflare driver', () => {
 	})
 })
 
+// @lat: [[tests#Unit tests#Upstash retries and timeouts]]
 describe('upstash driver', () => {
 	test('retries a failed request when the batch is safe to repeat', async () => {
 		const fetch = vi
@@ -200,6 +203,7 @@ describe('upstash driver', () => {
 	})
 })
 
+// @lat: [[tests#Unit tests#Integer counter bounds]]
 describe('counters', () => {
 	test('integer counters reject non-integer bounds when the config is built', () => {
 		expect(() => kvCounter({ name: 'n', min: 0.5 })).toThrow(/min must be an integer/u)

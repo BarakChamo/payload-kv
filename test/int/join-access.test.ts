@@ -31,6 +31,7 @@ const sourceOf = (i: number) => (i < 25 ? 'app' : 'web')
 
 type PostWithReservations = { reservations: { code: string }[] }
 
+// @lat: [[tests#Integration tests#kvJoin under unindexed access]]
 describe('kvJoin when access cannot be answered by indexes', () => {
 	test('candidates are filtered with one batched MGET per window until the limit is filled', async () => {
 		const post = await t.payload.create({

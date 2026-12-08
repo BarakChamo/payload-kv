@@ -9,6 +9,7 @@ import { workersKVNamespace } from '../helpers/workers-kv.js'
 import { bindingWithGet, singleKeyBinding, stringKeyBinding } from './cloudflare-binding-fakes.js'
 import { scripted } from './cloudflare-fakes.js'
 
+// @lat: [[tests#Unit tests#Workers binding bulk reads]]
 describe('Workers binding', () => {
 	test("a batch's reads go out as one multi-key get, chunked at 100 keys", async () => {
 		const ns = workersKVNamespace()

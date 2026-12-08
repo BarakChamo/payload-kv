@@ -63,6 +63,7 @@ const sortedTitles = async (args: Record<string, unknown>) => {
 
 type TitlesPage = { docs: { title: string }[]; totalDocs: number }
 
+// @lat: [[tests#Integration tests#Where on KV fields]]
 describe('where on KV fields', () => {
 	test('range operators, including documents without KV data (counter default 0)', async () => {
 		await expect(sortedTitles({ where: { views: { greater_than: 5 } } })).resolves.toStrictEqual([
@@ -160,6 +161,7 @@ describe('where on KV fields', () => {
 	})
 })
 
+// @lat: [[tests#Integration tests#Sort by KV fields]]
 describe('sort by KV fields', () => {
 	test('desc / asc with pagination', async () => {
 		await expect(

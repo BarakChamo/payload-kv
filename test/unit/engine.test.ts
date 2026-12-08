@@ -13,6 +13,7 @@ const drivers: [string, (now: () => number) => KVDriver][] = [
 	['cloudflare (emulated)', (now) => cloudflareKVDriver({ binding: fakeNamespace(), now })],
 ]
 
+// @lat: [[tests#Unit tests#Command engine]]
 describe.each(drivers)('command engine: %s', (_name, make) => {
 	test('strings, counters, ttl', async () => {
 		let clock = 1_000_000
@@ -166,6 +167,7 @@ describe.each(drivers)('command engine: %s', (_name, make) => {
 	})
 })
 
+// @lat: [[tests#Unit tests#Memory driver batches]]
 describe('memory driver', () => {
 	test('batches are atomic and counted', async () => {
 		const d = memoryDriver()
@@ -177,6 +179,7 @@ describe('memory driver', () => {
 	})
 })
 
+// @lat: [[tests#Unit tests#Upstash protocol]]
 describe('upstash protocol', () => {
 	test('commands translate to raw Redis arguments', () => {
 		expect(toRedisArgs(['set', 'k', 'v', { ex: 10, nx: true }])).toStrictEqual([
@@ -251,6 +254,7 @@ describe('upstash protocol', () => {
 	})
 })
 
+// @lat: [[tests#Unit tests#Read batcher flushing]]
 describe('read batcher', () => {
 	test('coalesces reads in the same tick into one round trip and dedupes', async () => {
 		const d = memoryDriver()

@@ -47,6 +47,7 @@ test.beforeEach(async ({ page }) => {
 	await login(page)
 })
 
+// @lat: [[tests#Admin UI and benchmark#Admin UI]]
 test('posts list shows KV counters and sorts by them', async ({ page }) => {
 	await page.goto('/admin/collections/posts?sort=-views')
 	const rows = page.locator('table tbody tr')

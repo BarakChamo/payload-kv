@@ -20,6 +20,7 @@ import { httpError as error, ok, restAPI, scriptedRest as rest } from './cloudfl
 // Tiny delays keep the suite fast; the backoff itself is tested separately
 const fast = { readYourWrites: false as const, retryDelayMs: 1 }
 
+// @lat: [[tests#Unit tests#Cloudflare retry classification]]
 describe('which errors are retried', () => {
 	test('rate limits, server errors and network failures are; the daily quota and client errors are not', () => {
 		expect(isRetryableKVError(rateLimited())).toBe(true)
@@ -36,6 +37,7 @@ describe('which errors are retried', () => {
 	})
 })
 
+// @lat: [[tests#Unit tests#Cloudflare binding retries]]
 describe('Workers binding', () => {
 	test('a write rate-limited twice succeeds on the third attempt', async () => {
 		const kv = flakyBinding(failing(['put'], rateLimited, 2))
@@ -125,6 +127,7 @@ describe('Workers binding', () => {
 	})
 })
 
+// @lat: [[tests#Unit tests#Cloudflare REST retries]]
 describe('REST API', () => {
 	test('429 and 5xx answers are retried, and succeed when the API recovers', async () => {
 		const { calls, ns } = rest([() => error(429), () => error(503), () => ok()])
@@ -192,6 +195,7 @@ describe('REST API', () => {
 	})
 })
 
+// @lat: [[tests#Unit tests#Retry backoff]]
 describe('backoff', () => {
 	test('delays double from `retryDelayMs`, with jitter, capped at 2s', async () => {
 		const waits: number[] = []

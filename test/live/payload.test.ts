@@ -29,6 +29,7 @@ let t: TestContext
 const run = (fn: () => Promise<void>) => async (ctx: { skip: (note?: string) => void }) =>
 	skipOnQuota(ctx, fn)
 
+// @lat: [[tests#Live services#Live Payload app]]
 describe.skipIf(!configured)(`payload-kv on hosted ${kv}`, () => {
 	beforeAll(async () => {
 		t = await setupTestPayload()

@@ -6,6 +6,7 @@ import { limitData, PASSWORD, SECOND, startTestApp } from './test-app.js'
 
 let app: TestApp
 
+// @lat: [[tests#Examples#Rate limit rules]]
 describe('example: rate limiting a Payload app', () => {
 	beforeAll(async () => {
 		app = await startTestApp()

@@ -40,6 +40,7 @@ const viaRanges = (op: string, operand: unknown, dflt: null | number, s: null | 
 	return op === 'not_in' ? !within(fail, s) : within(pass, s)
 }
 
+// @lat: [[tests#Unit tests#Read batcher coalescing]]
 describe('read batcher: coalescing', () => {
 	test('GETs merge into one MGET, ZSCORE/ZMSCORE on a key into one ZMSCORE, SISMEMBER into SMISMEMBER', async () => {
 		const { d, sent } = recordingDriver()
@@ -110,6 +111,7 @@ describe('read batcher: coalescing', () => {
 	})
 })
 
+// @lat: [[tests#Unit tests#Condition strategies agree]]
 describe('KV condition semantics', () => {
 	// The id-list path (ranges over stored scores + "missing matches") must agree with the
 	// database-first path (testScore on each document's score)

@@ -26,6 +26,7 @@ const fieldHook = () => {}
 const fieldValidate = () => true as const
 
 describe('plugin configuration', () => {
+	// @lat: [[tests#Unit tests#Driver selection]]
 	describe('driver defaults', () => {
 		afterEach(() => {
 			vi.unstubAllEnvs()
@@ -80,6 +81,7 @@ describe('plugin configuration', () => {
 		})
 	})
 
+	// @lat: [[tests#Unit tests#Durations]]
 	test('durations: numbers of seconds or strings with a unit', () => {
 		expect(kvDefinition(kvValue({ name: 'v', type: 'text', ttl: '15m' }))).toMatchObject({
 			ttl: 900,
@@ -101,6 +103,7 @@ describe('plugin configuration', () => {
 		)
 	})
 
+	// @lat: [[tests#Unit tests#Field factories]]
 	test('KV fields take Payload field options (hooks, hidden, custom, required, validate)', () => {
 		const field = kvValue({
 			name: 'v',

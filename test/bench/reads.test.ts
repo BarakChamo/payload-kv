@@ -89,6 +89,7 @@ afterAll(async () => {
 	await writeFile(process.env.BENCH_OUT ?? 'bench-results.txt', `${out.join('\n')}\n`)
 })
 
+// @lat: [[tests#Admin UI and benchmark#Benchmark]]
 test('bench', async () => {
 	const kv = getKV(t.payload)
 	await measure('find posts limit 100 (all KV fields)', async () =>

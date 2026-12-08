@@ -5,6 +5,7 @@ import { describe, expect, test, vi } from 'vitest'
 import { createRateLimiter } from './src/limiter.js'
 import { MINUTE } from './test-app.js'
 
+// @lat: [[tests#Examples#Sliding-window limiter]]
 describe('the sliding-window limiter', () => {
 	test('allows the limit, then estimates the sliding window across window boundaries', async () => {
 		vi.useFakeTimers({ now: Date.parse('2026-01-01T12:00:00Z'), toFake: ['Date'] })

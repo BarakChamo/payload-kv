@@ -10,7 +10,6 @@ import { DEVICE_LIMIT, DEVICE_WINDOW_SECONDS } from './src/devices.js'
 
 const MINUTE = 60_000
 const PASSWORD = 'correct horse battery staple'
-
 const START = Date.parse('2026-01-01T12:00:00Z')
 
 let payload: Payload
@@ -102,6 +101,7 @@ const newUser = async () => {
 	return { email, id: user.id }
 }
 
+// @lat: [[tests#Examples#Device limits]]
 describe('example: last login + device limits', () => {
 	beforeAll(async () => {
 		clock = START
