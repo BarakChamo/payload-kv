@@ -1,6 +1,7 @@
 import type { CollectionConfig, Field } from 'payload'
 
-import { collectTopLevel, containsJoinOrLocalized, hasField } from './field-tree.js'
+import type { FieldNode } from './field-tree.js'
+import { asNode, collectTopLevel, containsJoinOrLocalized, hasField } from './field-tree.js'
 import { getKVFieldDef } from './fields.js'
 import type { KVCollectionOptions, KVPluginOptions, ResolvedKVCollection } from './types.js'
 import { PLUGIN_KEY } from './types.js'
@@ -109,6 +110,34 @@ const idField = (): Field => ({
 	},
 })
 
+/**
+ * @description Path of the first `unique` field the store can't enforce (only top-level single-value
+ * fields have a unique index): one inside a named group, tab, array or block, or a hasMany field.
+ */
+const unenforcedUnique = (
+	fields: Field[] | undefined,
+	top: Set<FieldNode>,
+	path = '',
+): string | undefined => {
+	for (const field of fields ?? []) {
+		const f = asNode(field)
+		if (f.unique && (f.hasMany || !top.has(f))) {
+			return `${path}${f.name}`
+		}
+		const inner = f.name ? `${path}${f.name}.` : path
+		const found =
+			unenforcedUnique(f.fields, top, inner) ??
+			f.tabs
+				?.map((tab) => unenforcedUnique(tab.fields, top, tab.name ? `${path}${tab.name}.` : path))
+				.find(Boolean) ??
+			f.blocks?.map((block) => unenforcedUnique(block.fields, top, inner)).find(Boolean)
+		if (found) {
+			return found
+		}
+	}
+	return undefined
+}
+
 /** @description Rejects collection features a KV collection can't support. */
 const assertSupported = (c: CollectionConfig) => {
 	if (c.versions) {
@@ -124,8 +153,15 @@ const assertSupported = (c: CollectionConfig) => {
 	if (unsupported) {
 		fail(`KV collection "${c.slug}" cannot contain a ${unsupported}`)
 	}
-	if (collectTopLevel(c.fields).some((f) => getKVFieldDef(f))) {
+	const top = collectTopLevel(c.fields)
+	if (top.some((f) => getKVFieldDef(f))) {
 		fail(`KV collection "${c.slug}" cannot contain kv* fields (its documents already live in KV)`)
+	}
+	const unique = unenforcedUnique(c.fields, new Set(top))
+	if (unique !== undefined) {
+		fail(
+			`KV collection "${c.slug}": unique field "${unique}" must be a top-level field without hasMany (only those can be enforced)`,
+		)
 	}
 }
 
