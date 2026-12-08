@@ -42,6 +42,19 @@ const scores = async (ctx: EngineContext, key: string): Promise<Record<string, n
 	return entry?.v ?? {}
 }
 
+/**
+ * @description A sorted set's members as a Map: member names like `__proto__` or `toString` are
+ * plain keys there, never Object.prototype properties.
+ */
+const toMap = (v: Record<string, number> = {}): Map<string, number> => new Map(Object.entries(v))
+
+const members = async (ctx: EngineContext, key: string): Promise<Map<string, number>> =>
+	toMap(await scores(ctx, key))
+
+/** @description Stores `z` (Object.fromEntries defines own properties, `__proto__` included). */
+const save = async (ctx: EngineContext, key: string, z: Map<string, number>, e?: number) =>
+	ctx.write(key, { e, t: 'zset', v: Object.fromEntries(z) })
+
 type ZSetCommands = Pick<
 	CommandTable,
 	| 'zadd'
@@ -57,10 +70,11 @@ type ZSetCommands = Pick<
 
 export const zsetCommands: ZSetCommands = {
 	zadd: async (ctx, [, key, score, member]) => {
-		const entry = (await ctx.typed(key, 'zset')) ?? { t: 'zset' as const, v: {} }
-		const isNew = !(member in entry.v)
-		entry.v[member] = score
-		await ctx.write(key, entry)
+		const entry = await ctx.typed(key, 'zset')
+		const z = toMap(entry?.v)
+		const isNew = !z.has(member)
+		z.set(member, score)
+		await save(ctx, key, z, entry?.e)
 		return isNew ? 1 : 0
 	},
 	zcard: async (ctx, [, key]) => {
@@ -74,15 +88,16 @@ export const zsetCommands: ZSetCommands = {
 		return Object.values(z).filter((s) => inRange(s, min, max)).length
 	},
 	zincrby: async (ctx, [, key, by, member]) => {
-		const entry = (await ctx.typed(key, 'zset')) ?? { t: 'zset' as const, v: {} }
-		const next = (entry.v[member] ?? 0) + by
-		entry.v[member] = next
-		await ctx.write(key, entry)
+		const entry = await ctx.typed(key, 'zset')
+		const z = toMap(entry?.v)
+		const next = (z.get(member) ?? 0) + by
+		z.set(member, next)
+		await save(ctx, key, z, entry?.e)
 		return next
 	},
-	zmscore: async (ctx, [, key, ...members]) => {
-		const z = await scores(ctx, key)
-		return members.map((m) => z[m] ?? null)
+	zmscore: async (ctx, [, key, ...asked]) => {
+		const z = await members(ctx, key)
+		return asked.map((m) => z.get(m) ?? null)
 	},
 	zrange: async (ctx, [, key, start, stop, options = {}]) => {
 		let items = sortedZ(await scores(ctx, key))
@@ -106,23 +121,23 @@ export const zsetCommands: ZSetCommands = {
 				: items.slice(offset, offset + options.count)
 		return sliced.map(([m]) => m)
 	},
-	zrem: async (ctx, [, key, ...members]) => {
+	zrem: async (ctx, [, key, ...gone]) => {
 		const entry = await ctx.typed(key, 'zset')
 		if (!entry) {
 			return 0
 		}
+		const z = toMap(entry.v)
 		let removed = 0
-		for (const m of members) {
-			if (m in entry.v) {
-				Reflect.deleteProperty(entry.v, m)
+		for (const m of gone) {
+			if (z.delete(m)) {
 				removed += 1
 			}
 		}
-		await ctx.write(key, entry)
+		await save(ctx, key, z, entry.e)
 		return removed
 	},
 	zscore: async (ctx, [, key, member]) => {
-		const z = await scores(ctx, key)
-		return z[member] ?? null
+		const z = await members(ctx, key)
+		return z.get(member) ?? null
 	},
 }

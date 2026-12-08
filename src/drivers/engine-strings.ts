@@ -2,13 +2,30 @@ import type { CommandTable, EngineContext } from './engine-context.js'
 
 /** @description String and generic key commands of the command engine. */
 
-const incr = async (ctx: EngineContext, key: string, by: number): Promise<number> => {
+/**
+ * @description Canonical integers only, as Redis parses them: no sign "+", spaces, leading zeros,
+ * "-0".
+ */
+const INTEGER = /^(?:0|-?[1-9]\d*)$/u
+
+const incr = async (
+	ctx: EngineContext,
+	key: string,
+	by: number,
+	integer: boolean,
+): Promise<number> => {
 	const entry = await ctx.typed(key, 'str')
 	const value = entry ? Number(entry.v) : 0
+	if (integer && !(Number.isSafeInteger(by) && (!entry || INTEGER.test(entry.v)))) {
+		throw new TypeError('ERR value is not an integer or out of range')
+	}
 	if (Number.isNaN(value)) {
 		throw new TypeError('ERR value is not a number')
 	}
 	const next = value + by
+	if (integer && !Number.isSafeInteger(next)) {
+		throw new TypeError('ERR increment or decrement would overflow')
+	}
 	await ctx.write(key, { e: entry?.e, t: 'str', v: String(next) })
 	return next
 }
@@ -53,8 +70,8 @@ export const stringCommands: StringCommands = {
 		const entry = await ctx.typed(cmd[1], 'str')
 		return entry?.v ?? null
 	},
-	incrby: async (ctx, cmd) => incr(ctx, cmd[1], cmd[2]),
-	incrbyfloat: async (ctx, cmd) => incr(ctx, cmd[1], cmd[2]),
+	incrby: async (ctx, cmd) => incr(ctx, cmd[1], cmd[2], true),
+	incrbyfloat: async (ctx, cmd) => incr(ctx, cmd[1], cmd[2], false),
 	mget: async (ctx, [, ...keys]) => {
 		const out: (null | string)[] = []
 		for (const key of keys) {
