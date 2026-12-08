@@ -5,6 +5,8 @@
  * f:{slug}:{id}:{field}         value / counter / list / set
  * i:{slug}:{field}              sorted-set index (member = doc id, score = value)
  * d:{slug}:{field}              dirty set for write-behind sync.
+ * s:{slug}:{field}              ids a sync round popped and has not written yet
+ * p:{slug}                      sync rounds moving ids from dirty to in-flight (a counter)
  *
  * KV collections: c:{slug}:d:{id} document JSON c:{slug}:all sorted set of ids, score = createdAt
  * (ms) c:{slug}:z:{field} range index (number / date) c:{slug}:e:{field}:{value} equality index
@@ -90,7 +92,9 @@ export const createKeys = (prefix: string) => {
 		join: (slug: string, on: string, sort: string, value: unknown) =>
 			`${p}:c:${slug}:j:${on}:${sort}:${enc(value)}`,
 		manifest: (slug: string, id: number | string) => `${p}:c:${slug}:m:${id}`,
+		popping: (slug: string) => `${p}:p:${slug}`,
 		prefix: p,
 		range: (slug: string, field: string) => `${p}:c:${slug}:z:${field}`,
+		syncing: (slug: string, field: string) => `${p}:s:${slug}:${field}`,
 	}
 }

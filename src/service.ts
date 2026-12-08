@@ -2,7 +2,12 @@ import type { Payload, PayloadRequest } from 'payload'
 
 import { ReadBatcher } from './batcher.js'
 import type { KVCommand, KVDriver } from './drivers/types.js'
-import { cleanupCommandsFor, sideEffectCommands, usesNumericIDs } from './field-commands.js'
+import {
+	cleanupCommandsFor,
+	sideEffectCommands,
+	usesNumericIDs,
+	writtenKeys,
+} from './field-commands.js'
 import {
 	decodeSnapshotValue,
 	readFieldFromKV,
@@ -13,7 +18,9 @@ import {
 import { isSynced } from './fields.js'
 import type { Keys } from './keys.js'
 import { createKeys } from './keys.js'
+import { ReadCache } from './read-cache.js'
 import {
+	forgetRequestWrites,
 	rememberRequestRead,
 	requestOverlay,
 	requestSnapshot,
@@ -28,6 +35,8 @@ export { ReadBatcher } from './batcher.js'
 
 export type FieldRegistry = Map<string, Map<string, KVFieldDef>>
 
+type Pending = { commands: KVCommand[]; reqs: Set<Partial<PayloadRequest>> }
+
 export class KVService {
 	public readonly batcher: ReadBatcher
 	public readonly collections: Map<string, ResolvedKVCollection>
@@ -36,7 +45,8 @@ export class KVService {
 	public readonly keys: Keys
 	public readonly options: ResolvedKVPluginOptions
 	public payload?: Payload
-	private readonly pendingByTx = new Map<number | string, KVCommand[]>()
+	/** @description Commands held for each open transaction, and the requests that queued them. */
+	private readonly pendingByTx = new Map<number | string, Pending>()
 	/** @description Documents known to exist (atomic API with overrideAccess), id → expiry (ms). */
 	public readonly existing = new Map<string, number>()
 	/** @description Access checks of the atomic API, per request (see `KVApi.checkDocumentAccess`). */
@@ -82,10 +92,6 @@ export class KVService {
 	// ---------------------------------------------------------------------------
 
 	/**
-	 * @description Runs `task` after the request's database transaction commits (or now, if there is
-	 * none).
-	 */
-	/**
 	 * @description Runs KV commands after the request's database transaction commits (or now, if there is none).
 	 * Everything queued by one transaction is sent as a single atomic batch at commit.
 	 */
@@ -100,9 +106,12 @@ export class KVService {
 		const tx: unknown =
 			raw instanceof Promise ? await (raw as Promise<unknown>).catch(() => null) : raw
 		if (typeof tx === 'string' || typeof tx === 'number') {
-			const list = this.pendingByTx.get(tx) ?? []
-			list.push(...commands)
-			this.pendingByTx.set(tx, list)
+			const pending = this.pendingByTx.get(tx) ?? { commands: [], reqs: new Set() }
+			pending.commands.push(...commands)
+			if (req) {
+				pending.reqs.add(req)
+			}
+			this.pendingByTx.set(tx, pending)
 			return
 		}
 		await this.writeNow(commands)
@@ -115,27 +124,17 @@ export class KVService {
 
 	/** @description Drops cached reads (cacheTTL) of keys a batch wrote. */
 	public invalidateWritten(commands: KVCommand[]): void {
-		if (this.cache.size === 0) {
+		if (this.cache.empty) {
 			return
 		}
-		for (const cmd of commands) {
-			if (cmd[0] === 'script') {
-				for (const k of cmd[2]) {
-					this.cache.delete(k)
-				}
-			} else if (typeof cmd[1] === 'string') {
-				for (const k of cmd.slice(1)) {
-					if (typeof k === 'string') {
-						this.cache.delete(k)
-					}
-				}
-			}
+		for (const k of writtenKeys(commands)) {
+			this.cache.invalidate(k)
 		}
 	}
 
 	public async onCommit(tx: unknown): Promise<void> {
 		const id = (tx instanceof Promise ? await tx : tx) as number | string
-		const commands = this.pendingByTx.get(id)
+		const commands = this.pendingByTx.get(id)?.commands
 		this.pendingByTx.delete(id)
 		if (!commands?.length) {
 			return
@@ -149,7 +148,12 @@ export class KVService {
 
 	public async onRollback(tx: unknown): Promise<void> {
 		const id = (tx instanceof Promise ? await tx.catch(() => null) : tx) as number | string
+		const pending = this.pendingByTx.get(id)
 		this.pendingByTx.delete(id)
+		// The request may carry on (a caught error): its reads and saves must see KV's actual state
+		for (const req of pending?.reqs ?? []) {
+			forgetRequestWrites(req, writtenKeys(pending?.commands ?? []))
+		}
 	}
 
 	/**
@@ -212,37 +216,23 @@ export class KVService {
 			return overlay.get(key)
 		}
 		const ttl = 'cacheTTL' in def ? def.cacheTTL : undefined
-		if (ttl) {
-			const hit = this.cache.get(key)
-			if (hit && hit.expires > Date.now()) {
-				return hit.value
-			}
+		const hit = ttl ? this.cache.get(key) : undefined
+		if (hit) {
+			return hit.value
 		}
+		const token = ttl ? this.cache.start(key) : undefined
 		const value = await readFieldFromKV(this, slug, id, def, key, req)
 		if (def.kind === 'value') {
 			this.rememberRead(req, key, value)
 		}
-		if (ttl) {
-			this.cache.set(key, { expires: Date.now() + ttl * 1000, value })
-			if (this.cache.size > 10_000) {
-				// Drop the oldest entries (Map keeps insertion order)
-				for (const k of [...this.cache.keys()].slice(0, 1000)) {
-					this.cache.delete(k)
-				}
-			}
+		if (ttl && token) {
+			this.cache.set(key, token, value, ttl)
 		}
 		return value
 	}
 
-	/**
-	 * @description Per-process cache for fields with `cacheTTL` (invalidated by writes made through
-	 * this process).
-	 */
-	public readonly cache = new Map<string, { expires: number; value: unknown }>()
-
-	public invalidate(key: string): void {
-		this.cache.delete(key)
-	}
+	/** @description Per-process cache for fields with `cacheTTL`. */
+	public readonly cache = new ReadCache()
 
 	/**
 	 * @description Restores a missing KV value from its database snapshot (never overwrites a newer

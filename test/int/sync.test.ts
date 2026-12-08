@@ -1,6 +1,7 @@
-import { beforeAll, describe, expect, test } from 'vitest'
+import { beforeAll, describe, expect, test, vi } from 'vitest'
 
 import { getKV } from '../../src/index.js'
+import { getService } from '../../src/service.js'
 import { defined } from '../../src/utils/invariant.js'
 import { setupTestPayload } from '../helpers/payload.js'
 import type { TestContext } from '../helpers/payload.js'
@@ -109,6 +110,52 @@ describe('write-behind sync', () => {
 		expect(snapshot(row, 'commentsSnapshot')).toBeNull()
 		const reread = await t.payload.findByID({ collection: 'posts', id: post.id, ...O })
 		expect(reread.views).toBe(0)
+	})
+
+	test('a sync round that fails after popping puts the dirty ids back', async () => {
+		const post = await t.payload.create({ collection: 'posts', data: { title: 'Retry' }, ...O })
+		const kv = getKV(t.payload)
+		await kv.incr({ by: 4, collection: 'posts', field: 'views', id: post.id, ...O })
+		const { batcher } = getService(t.payload)
+		const failures = [
+			vi.spyOn(batcher, 'load').mockRejectedValueOnce(new Error('KV down')),
+			vi.spyOn(t.payload.db, 'find').mockRejectedValueOnce(new Error('database down')),
+		]
+		for (const spy of failures) {
+			await expect(kv.sync()).rejects.toThrow(/down/u)
+			spy.mockRestore()
+		}
+		await kv.sync()
+		const row = await raw(post.id)
+		expect(row.viewsSnapshot).toBe(4)
+	})
+
+	test('hydrate does not restore a cleared value while a sync of it is in flight', async () => {
+		const post = await t.payload.create({ collection: 'posts', data: { title: 'Race' }, ...O })
+		const kv = getKV(t.payload)
+		const base = { collection: 'posts', field: 'views', id: post.id, ...O }
+		await kv.incr({ ...base, by: 5 })
+		await kv.sync()
+		await kv.clear(base)
+		// Hold the sync's database write until the document has been read
+		const gate: { open?: () => void } = {}
+		const held = new Promise<void>((resolve) => {
+			gate.open = resolve
+		})
+		const { updateOne } = t.payload.db
+		const spy = vi.spyOn(t.payload.db, 'updateOne').mockImplementation(async (args) => {
+			await held
+			return updateOne.call(t.payload.db, args)
+		})
+		const syncing = kv.sync()
+		await vi.waitUntil(() => spy.mock.calls.length > 0)
+		const during = await t.payload.findByID({ collection: 'posts', id: post.id, ...O })
+		gate.open?.()
+		await syncing
+		spy.mockRestore()
+		expect(during.views).toBe(0)
+		expect(snapshot(await raw(post.id), 'viewsSnapshot')).toBeNull()
+		await expect(kv.get(base)).resolves.toBe(0)
 	})
 
 	test('the payload-kv-sync job task runs through Payload jobs', async () => {
