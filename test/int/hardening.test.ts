@@ -57,6 +57,7 @@ const status = async (method: string, path: string, as?: 'admin' | 'alice') => {
 	return res.status
 }
 
+// @lat: [[tests#Integration tests#Payload integration]]
 describe('Payload integration', () => {
 	test('`endpoints: false` on a collection stays off', async () => {
 		const doc = (await t.payload.create({
@@ -145,6 +146,7 @@ describe('Payload integration', () => {
 	})
 })
 
+// @lat: [[tests#Integration tests#Counter precision]]
 describe('counters', () => {
 	test('large and float counters keep full precision', async () => {
 		const id = await gadget()

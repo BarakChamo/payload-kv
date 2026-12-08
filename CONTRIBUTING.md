@@ -38,6 +38,8 @@ The dev app and the tests need no accounts or long-lived services: databases are
 | `npm run knip`         | [knip](https://knip.dev): unused files, exports and dependencies (`knip.jsonc`)            |
 | `npm run typecheck`    | TypeScript 7                                                                               |
 
+CI also runs `lat check` on the [lat.md](lat.md/lat.md) knowledge graph: every link must resolve, and every test spec in `lat.md/tests.md` must keep exactly one `// @lat:` comment on its test. Install `lat` with `npm i -g lat.md` to run it locally.
+
 Lint findings are fixed, not suppressed. A rule that doesn't fit this codebase is turned off in `.oxlintrc.json`, with the reason next to it.
 
 About portless:
@@ -50,9 +52,9 @@ To run the suites against a real Upstash database, set `UPSTASH_REDIS_REST_URL` 
 
 ## Pull requests
 
-- Add or update tests with every change. [TESTING.md](TESTING.md) describes the suites and the full matrix (Payload 3 and 4 × SQLite, Postgres, MongoDB × memory, Upstash, Cloudflare).
+- Add or update tests with every change. [TESTING.md](TESTING.md) describes the suites, what CI runs, and the full local matrix (Payload 3 and 4 × SQLite, Postgres, MongoDB × memory, Upstash, Cloudflare).
 - Keep the docs in step: the [README](README.md) for anything user-facing, `docs/` for details, and the [CHANGELOG](CHANGELOG.md).
-- CI runs both Payload versions on every database and KV store, plus live tests against hosted Upstash and Cloudflare.
+- CI runs both Payload versions on every database, each KV store on at least one database, and live tests against hosted Upstash and Cloudflare. [TESTING.md](TESTING.md#what-ci-runs) lists the combinations.
 
 Releases are tagged from `main`; see [RELEASING.md](RELEASING.md).
 

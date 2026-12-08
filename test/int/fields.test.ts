@@ -19,6 +19,7 @@ beforeAll(async () => {
 const createPost = async (data: Record<string, unknown>) =>
 	t.payload.create({ collection: 'posts', data: { title: 'Post', ...data }, ...O })
 
+// @lat: [[tests#Integration tests#Attached fields]]
 describe('attached KV fields', () => {
 	test('defaults are returned for documents without KV data', async () => {
 		const post = await createPost({ title: 'Empty' })

@@ -64,7 +64,7 @@ Within one request, an update or delete reuses the document Payload just read in
 - A create only lands if the id is free and no other live document holds its `unique` values, so two concurrent creates can't both claim one (the loser gets a validation error, as with a database constraint).
 - An update or delete only lands if the document is still stored as it was read, so its index entries stay right. If another request changed it in between, the write is re-applied to the latest version (last writer wins, as in a database).
 
-On Cloudflare KV these checks are only atomic within one process.
+On Cloudflare KV these checks are only atomic within one process. Two instances can still both create a document with the same `unique` value, and an update can overwrite a concurrent one from another instance. Use Upstash for KV collections that rely on `unique` or take concurrent writes from several instances.
 
 After adding an index or a `kvJoin` to existing data, rebuild with `getKV(payload).reindexCollection('reservations')`.
 

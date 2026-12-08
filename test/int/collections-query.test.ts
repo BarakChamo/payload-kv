@@ -20,6 +20,7 @@ afterEach(() => {
 	vi.useRealTimers()
 })
 
+// @lat: [[tests#Integration tests#KV collection queries]]
 describe('KV collections', () => {
 	test('find: filters (indexed and scanned), sort, pagination, nested and hasMany fields', async () => {
 		const post = await t.payload.create({

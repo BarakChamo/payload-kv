@@ -61,3 +61,9 @@ bench-results.txt
 /.cache/
 /.rumdl_cache/
 /.claude/worktrees/
+.lat-build
+.claude
+.mcp.json
+.pi
+.opencode
+.codex

@@ -37,6 +37,7 @@ const raceStatusUpdates = async (id: number | string) =>
 const removalsOf = (commands: TestContext['stats']['commands'], key: string) =>
 	commands.filter((c) => (c[0] === 'srem' || c[0] === 'zrem') && String(c[1]).endsWith(key))
 
+// @lat: [[tests#Integration tests#Concurrent KV collection writes]]
 describe('KV collections under concurrent writes', () => {
 	test('concurrent updates leave every index consistent with the stored document', async () => {
 		for (let round = 0; round < 5; round += 1) {

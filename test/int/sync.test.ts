@@ -24,6 +24,7 @@ const raw = async (id: number | string) => {
 /** @description A snapshot column's value, with an absent column read as null. */
 const snapshot = (row: Record<string, unknown>, column: string) => row[column] ?? null
 
+// @lat: [[tests#Integration tests#Write-behind sync]]
 describe('write-behind sync', () => {
 	test('sync copies dirty values into hidden snapshot columns without touching other data', async () => {
 		const post = await t.payload.create({
@@ -142,6 +143,7 @@ describe('write-behind sync', () => {
 	})
 })
 
+// @lat: [[tests#Integration tests#Built-in KV]]
 describe("Payload's built-in KV (builtinKV: true)", () => {
 	test('payload.kv is stored in the KV driver instead of a database collection', async () => {
 		await t.payload.kv.set('greeting', { hello: 'world' })

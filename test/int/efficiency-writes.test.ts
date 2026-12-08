@@ -30,6 +30,7 @@ afterEach(() => {
 /** @description KV writes (del / set / zadd / zrem) since the last stats reset. */
 const writes = () => t.stats.commands.filter((c) => ['del', 'set', 'zadd', 'zrem'].includes(c[0]))
 
+// @lat: [[tests#Efficiency tests#Atomic write cost]]
 describe('atomic writes', () => {
 	test('incr / toggle / list remove are one command each; existence is cached for overrideAccess', async () => {
 		const post = await t.payload.create({
@@ -105,6 +106,7 @@ describe('atomic writes', () => {
 	})
 })
 
+// @lat: [[tests#Efficiency tests#Sync cost]]
 describe('write-behind sync', () => {
 	test('one database update per document for all its dirty fields; failures are retried next run', async () => {
 		const post = await t.payload.create({
@@ -144,6 +146,7 @@ describe('write-behind sync', () => {
 	})
 })
 
+// @lat: [[tests#Efficiency tests#Unchanged update cost]]
 describe('document updates', () => {
 	test('an update that leaves KV values alone writes nothing to KV (and keeps their TTLs running)', async () => {
 		const post = await t.payload.create({
@@ -193,6 +196,7 @@ describe('document updates', () => {
 	})
 })
 
+// @lat: [[tests#Efficiency tests#KV collection create cost]]
 test('KV collection create: the id and unique values are checked inside the write (one round trip)', async () => {
 	t.resetStats()
 	await t.payload.create({

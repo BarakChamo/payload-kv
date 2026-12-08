@@ -6,6 +6,7 @@ import { memoryDriver } from '../../src/drivers/memory.js'
 import { kvCounter, kvJoin, kvPlugin, kvRef, kvSetHas, kvValue } from '../../src/index.js'
 import { apply, collectionOf, db, fieldNames, Res } from './config-fakes.js'
 
+// @lat: [[tests#Unit tests#Config validation]]
 describe('plugin configuration', () => {
 	test('KV collections: hidden from the db schema concerns, id/expiresAt added, versions off', () => {
 		const config = apply([

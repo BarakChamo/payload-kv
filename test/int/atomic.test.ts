@@ -17,6 +17,7 @@ beforeAll(async () => {
 const createPost = async (data: Record<string, unknown> = {}) =>
 	t.payload.create({ collection: 'posts', data: { title: 'Post', ...data }, ...O })
 
+// @lat: [[tests#Integration tests#Atomic Local API]]
 describe('Local API', () => {
 	test('incr is atomic under concurrency', async () => {
 		const post = await createPost()
@@ -191,6 +192,7 @@ describe('Local API', () => {
 	})
 })
 
+// @lat: [[tests#Integration tests#Atomic REST]]
 describe('REST', () => {
 	test('incr / get / push / list / toggle with access control', async () => {
 		const post = await createPost()
@@ -245,6 +247,7 @@ describe('REST', () => {
 	})
 })
 
+// @lat: [[tests#Integration tests#Atomic GraphQL]]
 describe('GraphQL', () => {
 	test('kv mutation', async () => {
 		const post = await createPost()
@@ -270,6 +273,7 @@ describe('GraphQL', () => {
 	})
 })
 
+// @lat: [[tests#Integration tests#REST route params]]
 describe('REST route params', () => {
 	test('a literal % in a route param is a 404, not a 500', async () => {
 		const res = await t.api('POST', '/posts/1/kv/li%25kes/incr', { as: 'editor', body: {} })

@@ -10,6 +10,7 @@ import { defined } from '../../src/utils/invariant.js'
 import { workersKVNamespace } from '../helpers/workers-kv.js'
 import { rejectKey, restAPI, restOptions as opts, scripted } from './cloudflare-fakes.js'
 
+// @lat: [[tests#Unit tests#Cloudflare REST bulk requests]]
 describe('REST bulk calls', () => {
 	test('a batch reads its keys in one request and writes its changes in one or two', async () => {
 		const api = restAPI()

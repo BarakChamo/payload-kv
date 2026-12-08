@@ -52,6 +52,7 @@ beforeAll(async () => {
 	return async () => t.cleanup()
 })
 
+// @lat: [[tests#Integration tests#Field options]]
 test("a KV field's own afterRead hooks receive the KV value", async () => {
 	const note = (await t.payload.create({
 		collection: 'notes' as never,

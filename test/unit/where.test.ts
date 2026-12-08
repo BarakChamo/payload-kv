@@ -33,6 +33,7 @@ const doc = {
 const m = (where: Record<string, unknown>, d: Record<string, unknown> = doc) =>
 	matchesWhere(d, where as never, fields)
 
+// @lat: [[tests#Unit tests#Where evaluator]]
 describe('where evaluator', () => {
 	test('scalar operators with coercion of REST strings', () => {
 		expect(m({ seats: { equals: '3' } })).toBe(true)
@@ -94,6 +95,7 @@ describe('where evaluator', () => {
 	})
 })
 
+// @lat: [[tests#Unit tests#In-memory sort and pagination]]
 describe('sorting and pagination', () => {
 	const docs = [
 		{ createdAt: '2026-01-02', id: 'a', seats: 2, title: 'b' },
@@ -133,6 +135,7 @@ describe('sorting and pagination', () => {
 	})
 })
 
+// @lat: [[tests#Unit tests#Key schema]]
 describe('key schema', () => {
 	test('is namespaced and versioned', () => {
 		const k = createKeys('app')

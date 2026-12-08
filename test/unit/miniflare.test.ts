@@ -27,6 +27,7 @@ afterAll(async () => {
 	await mf?.dispose()
 })
 
+// @lat: [[tests#Unit tests#Miniflare runtime]]
 describe('cloudflare driver on Miniflare', () => {
 	test('strings, counters, TTL (long TTLs use native expiration)', async () => {
 		await expect(

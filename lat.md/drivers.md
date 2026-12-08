@@ -1,0 +1,67 @@
+# Drivers
+
+A driver connects the plugin to a KV store through a small Redis-shaped contract. Each driver ships as its own entry point so apps bundle only the one they use.
+
+## Driver contract
+
+[[src/drivers/types.ts#KVDriver]] is a name, capabilities, `exec` (run commands in one round trip, optionally atomically) and `keys` (list keys by prefix).
+
+Commands are Redis-shaped tuples ([[src/drivers/types.ts#KVCommand]]), plus two plugin-specific ones: `script` (named scripts like `incr`) and `guarded` (writes that run only if every [[src/drivers/types.ts#KVGuard]] holds).
+
+[[src/drivers/types.ts#KVCapabilities]] declares `atomic`, `consistency` and `minTTLSeconds`. The plugin checks `atomic` before allowing counters, lists, sets and indexes.
+
+## Driver selection
+
+Without a `driver` option, [[src/resolve-driver.ts#resolveDriver]] picks one from the environment, failing safe in production.
+
+1. **Upstash** when `UPSTASH_REDIS_REST_*` or Vercel's `KV_REST_API_*` URL and token are set.
+2. **Memory** when `NODE_ENV` is `development` or `test`, with a warning ([[src/resolve-driver.ts#MEMORY_FALLBACK]]).
+3. **Unconfigured** anywhere else, including an unset `NODE_ENV`. The config still loads so builds and type generation work, but every KV operation fails with [[src/resolve-driver.ts#NO_DRIVER]].
+
+The third rule exists so production data is never silently kept in process memory.
+
+## Upstash and Vercel KV
+
+[[src/drivers/upstash.ts#upstashDriver]] speaks Upstash's REST protocol over `fetch`, with no SDK, so it runs on Node, the edge and serverless. [[src/drivers/upstash.ts#vercelKVDriver]] is the same driver with Vercel's variable names.
+
+- Batches use `/pipeline`; atomic batches use `/multi-exec`.
+- Scripts go as `EVALSHA`, falling back to `EVAL` when the script cache was flushed.
+- **Read-your-writes:** the `upstash-sync-token` is passed along, so global read replicas never serve state older than this process's last write.
+- **Retries** cover network errors, timeouts, 429 and 5xx, but only for batches safe to repeat. Increments, list pushes, `SPOP` and scripts ([[src/drivers/upstash-commands.ts#NOT_REPEATABLE]]) are sent once, because a timed-out request may still have applied.
+
+## Cloudflare Workers KV
+
+[[src/drivers/cloudflare.ts#cloudflareKVDriver]] runs on a Worker binding or over the REST API. Workers KV has no atomic operations, so its capabilities say `atomic: false`.
+
+Counters, lists, sets and indexes are emulated by read-modify-write, and need `allowNonAtomic: true`. Batches are serialized within a process; other instances can race and lose updates.
+
+- **Read-your-writes** (default 65s): measured edge caching kept overwrites invisible for about 52s, so the driver serves its own recent writes locally.
+- **Retries:** 429, 5xx and network errors are retried with backoff and jitter ([[src/drivers/cloudflare-retries.ts#isRetryableKVError]]). The free plan's daily quota and client errors are not.
+- **Cost:** each batch reads each key once and writes back only changed keys. REST batches use bulk read, write and delete; [[src/drivers/cloudflare-rest.ts#cloudflareKVRestNamespace]] wraps the REST API as a namespace.
+- **TTLs** under Cloudflare's 60-second minimum are honored at read time and stored with the minimum.
+- Cloudflare limits writes to one key to about one per second. Every counter increment also rewrites shared index and sync keys, so busy counters hit that limit collection-wide.
+
+Failures carry their HTTP status in [[src/drivers/cloudflare-types.ts#CloudflareKVError]]. The intended use is TTL values, cached blobs and lookups by id; Upstash is recommended for counters and indexed queries.
+
+## Memory and the command engine
+
+[[src/drivers/memory.ts#memoryDriver]] runs every command in process memory, for tests and local development. Data does not survive a restart or cross processes.
+
+Both the memory and Cloudflare drivers run commands through the JavaScript engine from [[src/drivers/engine.ts#createEngine]], which implements strings, lists, sets, sorted sets, scripts and `guarded` over a value store. On real Redis the same scripts run as Lua ([[src/drivers/scripts.ts#LUA_SCRIPTS]]). Unit tests check that both agree.
+
+## Built-in Payload KV
+
+`builtinKV: true` backs Payload's own `payload.kv` store with the same driver, through [[src/builtin.ts#payloadKVAdapter]]. The adapter can also be used without the plugin.
+
+## Key layout
+
+Every key lives under `{prefix}:v1:` from [[src/keys.ts#createKeys]], so the layout can be versioned and several environments can share one database with different prefixes.
+
+- `f:{slug}:{id}:{field}` — an attached field's value, counter, list or set.
+- `i:{slug}:{field}` — a field's sorted-set index; `d:{slug}:{field}` — its sync dirty set.
+- `c:{slug}:…` — KV collection documents, indexes, join indexes, manifests and expiry.
+- `kv:{key}` — Payload's built-in KV.
+
+Index keys contain values, so they are encoded to printable characters (Cloudflare rejects control characters). Values longer than [[src/keys.ts#MAX_KEY_VALUE_LENGTH]] are hashed to stay under Cloudflare's 512-byte key limit; queries on hashed values are never treated as exact, so a hash collision cannot return a wrong document.
+
+Changing key encoding changes stored keys, so it needs a migration or reindex.

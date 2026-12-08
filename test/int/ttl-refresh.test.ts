@@ -33,6 +33,7 @@ afterEach(() => {
 	vi.useRealTimers()
 })
 
+// @lat: [[tests#Integration tests#TTL refresh on update]]
 test('refreshTTLOnUpdate restarts the TTL on payload.update (which passes the whole document)', async () => {
 	vi.useFakeTimers({ now: Date.now(), toFake: ['Date'] })
 	const doc = await t.payload.create({

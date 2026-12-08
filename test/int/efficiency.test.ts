@@ -54,6 +54,7 @@ const titles = async (args: Record<string, unknown>) => {
 	return (res.docs as unknown as { title: string }[]).map((d) => d.title)
 }
 
+// @lat: [[tests#Efficiency tests#Read cost]]
 describe('reading KV fields on database documents', () => {
 	test('a page reads every scalar field with one MGET and set counts with one ZMSCORE, in one round trip', async () => {
 		const kv = getKV(t.payload)
@@ -139,6 +140,7 @@ describe('reading KV fields on database documents', () => {
 	})
 })
 
+// @lat: [[tests#Efficiency tests#Query cost]]
 describe('queries on KV fields', () => {
 	test('a filter resolves in one round trip (sizes and capped id lists in the same pipeline)', async () => {
 		t.resetStats()

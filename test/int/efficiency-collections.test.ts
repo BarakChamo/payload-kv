@@ -50,6 +50,7 @@ const unlessRedisClock = async (ctx: TestContext, check: () => Promise<void>) =>
 	}
 }
 
+// @lat: [[tests#Efficiency tests#KV collection plan cost]]
 describe('KV collections', () => {
 	const ids: string[] = []
 	/** @description The first seeded reservation. */

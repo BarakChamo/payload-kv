@@ -25,6 +25,7 @@ afterEach(() => {
 	getService(t.payload).options.query = {}
 })
 
+// @lat: [[tests#Efficiency tests#Access check cost]]
 describe('access-checked atomic operations', () => {
 	test('one database count per document per request, shared by GraphQL aliases', async () => {
 		const post = await t.payload.create({

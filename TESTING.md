@@ -22,9 +22,24 @@ No accounts or long-lived services are needed:
 | `test/e2e` (Playwright)             | Admin list showing and sorting by KV counters, atomic REST from the browser session, editing a document with KV fields, KV collection create/list/edit/delete in the admin, kvRef population                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `test/bench` (`npm run test:bench`) | Round trips, commands and database calls for common operations (numbers in [docs/performance.md](docs/performance.md))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
-## Results (2026-12-05, release 0.1.7)
+## What CI runs
 
-Payload 4 = 4.0.0-beta.12; Payload 3 = 3.94.2 (via `scripts/test-payload3.sh`).
+On every push to `main` and every pull request ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)):
+
+- **Static checks:** format, lint, Markdown, knip, typecheck and `lat check`.
+- **Unit tests** on Node 22 and 26.
+- **Integration tests:**
+  - Payload 4: SQLite, Postgres and MongoDB on the memory driver, plus SQLite on Upstash (a local Redis) and SQLite on the Cloudflare driver.
+  - Payload 3: SQLite, Postgres and MongoDB on the memory driver, plus Postgres on Upstash.
+- **E2E** on Payload 3 and 4, with memory KV.
+- **Live** suites against hosted Upstash and Cloudflare, when the repository's secrets are available (pushes, and pull requests from this repository).
+- **Build** and `npm pack --dry-run`.
+
+The full matrix below runs locally, not in CI.
+
+## Full local run (2026-12-05, release 0.1.7)
+
+A one-off run of every combination on one machine. Payload 4 = 4.0.0-beta.12; Payload 3 = 3.94.2 (via `scripts/test-payload3.sh`). The Payload 3 runs on Upstash and Cloudflare weren't part of it; CI covers Payload 3 on Postgres with Upstash.
 
 |                                           | Payload 4  | Payload 3        |
 | ----------------------------------------- | ---------- | ---------------- |
@@ -54,7 +69,7 @@ Tests use random key prefixes and delete their keys afterwards. Cloudflare's fre
 
 Results on 2026-12-05: the live suites pass on both services, with nothing skipped. Upstash: 7/7. Cloudflare: 7/7, including the bulk read, write and delete endpoints (past the 100-key read limit), a batch taking exactly one bulk read and one bulk write, and the end-to-end Payload app.
 
-Results on 2026-12-01:
+Earlier results (2026-12-01, when the integration suite had 72 tests), kept for the issues they found:
 
 - **Upstash** (database `payload-kv-tests`, us-east-1): driver checks pass, covering commands, Lua scripts via `EVAL` then `EVALSHA`, `cjson`, scripts inside MULTI, `SINTER`/`SUNION`, and the sync token. End-to-end passes 2/2, and the **full integration suite passes 72/72** against it (`KV_LIVE=1 TEST_KV=upstash npm run test:int`, about 7 minutes).
 - **Cloudflare** (namespace `payload-kv-tests`, REST API): driver checks pass. End-to-end passes 2/2.
@@ -65,6 +80,6 @@ Results on 2026-12-01:
 ## Notes
 
 - The local `serverless-redis-http` proxy runs every request on one shared Redis connection, so the test helper serializes requests to it. Hosted Upstash isolates requests and isn't serialized.
-- The Cloudflare integration matrix uses an in-process namespace with the Workers KV API (`test/helpers/workersKV.ts`). Miniflare's Node proxy opens a new local connection for every KV call, and the matrix makes enough calls to exhaust local ports. The real runtime is covered by `test/unit/miniflare.test.ts`; `CF_MINIFLARE=1` runs the whole matrix on Miniflare if you want it.
+- The Cloudflare integration matrix uses an in-process namespace with the Workers KV API (`test/helpers/workers-kv.ts`). Miniflare's Node proxy opens a new local connection for every KV call, and the matrix makes enough calls to exhaust local ports. The real runtime is covered by `test/unit/miniflare.test.ts`; `CF_MINIFLARE=1` runs the whole matrix on Miniflare if you want it.
 - The memory and Cloudflare TTL tests fake the clock (`vi.useFakeTimers({ toFake: ['Date'] })`). With Redis, expiry is simulated by deleting the key.
 - Local servers run behind portless: the dev app at `payload-kv.localhost`, e2e at `payload-kv-e2e.localhost`, Redis at `srh.payload-kv.localhost`. In CI or with `PORTLESS=0`, plain ports are used.

@@ -8,6 +8,7 @@ import { upstashDriver } from '../../src/drivers/upstash.js'
 import { defined } from '../../src/utils/invariant.js'
 import { fakeNamespace, upstashMockServer } from './drivers-fakes.js'
 
+// @lat: [[tests#Unit tests#Atomic scripts]]
 describe.each([
 	['memory', () => memoryDriver()],
 	['cloudflare (emulated)', () => cloudflareKVDriver({ binding: fakeNamespace() })],
@@ -104,6 +105,7 @@ describe.each([
 	})
 })
 
+// @lat: [[tests#Unit tests#Upstash scripts and read-your-writes]]
 describe('upstash driver: scripts and read-your-writes', () => {
 	test('first call EVAL, then EVALSHA; NOSCRIPT falls back to EVAL (pipeline and multi)', async () => {
 		const server = upstashMockServer()
@@ -160,6 +162,7 @@ describe('upstash driver: scripts and read-your-writes', () => {
 	})
 })
 
+// @lat: [[tests#Unit tests#ULID ordering]]
 describe('review regressions', () => {
 	test('ULIDs stay strictly increasing on random-part overflow and when the clock goes backwards', async () => {
 		const { setULIDState, ulid } = await import('../../src/utils/ulid.js')

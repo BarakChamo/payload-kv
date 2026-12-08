@@ -194,7 +194,7 @@ Each example has its own README and end-to-end tests.
 | KV stores | Upstash Redis, Vercel KV, Cloudflare Workers KV, in-memory |
 | Node      | 22, 24, 26+ (as Payload requires)                          |
 
-CI tests every Payload version, database and KV store on every change. payload-kv is pre-1.0, so minor versions may still change the API; the [changelog](CHANGELOG.md) lists every change.
+CI tests both Payload versions on every database, and every KV store, on every change ([TESTING.md](TESTING.md#what-ci-runs) lists which combinations). payload-kv is pre-1.0, so minor versions may still change the API; the [changelog](CHANGELOG.md) lists every change.
 
 ## Contributing
 
