@@ -240,6 +240,18 @@ describe('REST', () => {
 		expect(res.status).toBe(404)
 	})
 
+	test('invalid query parameters are 400s, ids that cannot exist 404s', async () => {
+		const post = await createPost()
+		for (const query of ['limit=abc', 'offset=x&limit=5', 'limit=1.5']) {
+			const res = await t.api('GET', `/posts/${post.id}/kv/comments?${query}`, { as: 'alice' })
+			expect(res.status).toBe(400)
+		}
+		for (const id of ['not-an-id', '1.5', 'Infinity']) {
+			const res = await t.api('POST', `/posts/${id}/kv/views/incr`, { as: 'editor', body: {} })
+			expect(res.status).toBe(404)
+		}
+	})
+
 	test('viewers cannot touch documents they cannot read', async () => {
 		const post = await createPost({ published: false })
 		const res = await t.api('POST', `/posts/${post.id}/kv/likes/toggle`, { as: 'alice' })
