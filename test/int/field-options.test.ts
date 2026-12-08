@@ -34,6 +34,8 @@ const Notes: CollectionConfig = {
 			validate: (value: unknown) => (value === 'banned' ? 'This mood is not allowed.' : true),
 		}),
 		kvValue({ name: 'tags', type: 'select', hasMany: true, options: ['a', 'b', 'c'] }),
+		kvValue({ name: 'rank', type: 'number', defaultValue: 5, index: true }),
+		kvValue({ name: 'due', type: 'date', defaultValue: '2030-01-01T00:00:00.000Z', index: true }),
 		// A display hook: the document shows the transformed value, and saving it back is not a change
 		kvValue({
 			name: 'code',
@@ -147,4 +149,33 @@ test("values shown through the field's own afterRead hooks are not written back 
 	})
 	expect(patched.status).toBe(200)
 	expect(t.stats.commands.filter((c) => ['del', 'set'].includes(c[0]))).toStrictEqual([])
+})
+
+const makeNote = async (data: Record<string, unknown>) =>
+	(await t.payload.create({
+		collection: 'notes' as never,
+		data: { status: 's', title: 'd', ...data } as never,
+		...O,
+	})) as { id: number | string }
+
+test('an indexed value without a stored value queries and sorts as its defaultValue', async () => {
+	const low = await makeNote({ due: '2020-01-01T00:00:00.000Z', rank: 1 })
+	const unset = await makeNote({})
+	for (const field of ['rank', 'due']) {
+		await getKV(t.payload).clear({ collection: 'notes', field, id: unset.id, ...O })
+	}
+	const find = async (where: Record<string, unknown>, sort = 'createdAt') => {
+		const { docs } = await t.payload.find({
+			collection: 'notes' as never,
+			sort,
+			where: { and: [{ id: { in: [low.id, unset.id] } }, where] } as never,
+			...O,
+		})
+		return docs.map((d) => (d as { id: unknown }).id)
+	}
+	await expect(find({ rank: { equals: 5 } })).resolves.toStrictEqual([unset.id])
+	await expect(find({ rank: { greater_than: 3 } })).resolves.toStrictEqual([unset.id])
+	await expect(find({ due: { greater_than: '2025-01-01' } })).resolves.toStrictEqual([unset.id])
+	await expect(find({}, '-rank')).resolves.toStrictEqual([unset.id, low.id])
+	await expect(find({}, '-due')).resolves.toStrictEqual([unset.id, low.id])
 })
