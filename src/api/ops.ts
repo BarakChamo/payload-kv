@@ -238,12 +238,11 @@ export class KVApi {
 		expectKind(r, 'set')
 		assertAtomic(this.service, r.def)
 		if (
+			!r.overrideAccess &&
 			args.member !== undefined &&
-			args.overrideAccess === false &&
-			r.req.user &&
-			String(args.member) !== String(r.req.user.id)
+			(!r.req.user || String(args.member) !== String(r.req.user.id))
 		) {
-			// Users acting through the API may only add/remove themselves
+			// With access enforced, users may only add/remove themselves (anonymous: nobody)
 			throw new Forbidden(r.req.t)
 		}
 		const member = memberOf(args, r.req)
