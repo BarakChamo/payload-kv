@@ -119,17 +119,10 @@ describe('read batcher: coalescing', () => {
 		])
 		sent.length = 0
 		const b = new ReadBatcher(d)
-		const results = await Promise.allSettled([
-			b.load(['sismember', 'str', 'm']),
-			b.load(['get', 'b']),
-			b.load(['sismember', 's', 'm']),
-		])
-		expect(results.map((r) => (r.status === 'fulfilled' ? r.value : 'rejected'))).toStrictEqual([
-			'rejected',
-			'2',
-			1,
-		])
-		expect(String((results[0] as PromiseRejectedResult).reason)).toMatch(/WRONGTYPE/u)
+		const wrongType = b.load(['sismember', 'str', 'm'])
+		const others = Promise.all([b.load(['get', 'b']), b.load(['sismember', 's', 'm'])])
+		await expect(wrongType).rejects.toThrow(/WRONGTYPE/u)
+		await expect(others).resolves.toStrictEqual(['2', 1])
 		// One batch, then each of its 3 commands alone
 		expect(sent).toHaveLength(4)
 	})
