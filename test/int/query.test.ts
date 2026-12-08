@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, test } from 'vitest'
 
 import { getKV } from '../../src/index.js'
+import { getService } from '../../src/service.js'
 import { defined } from '../../src/utils/invariant.js'
 import { setupTestPayload } from '../helpers/payload.js'
 import type { TestContext } from '../helpers/payload.js'
@@ -62,6 +63,16 @@ const sortedTitles = async (args: Record<string, unknown>) => {
 }
 
 type TitlesPage = { docs: { title: string }[]; totalDocs: number }
+
+/** @description Runs `fn` with the KV condition sent database-first (above `inListThreshold`). */
+const databaseFirst = async <T>(fn: () => Promise<T>): Promise<T> => {
+	getService(t.payload).options.query = { inListThreshold: 0 }
+	try {
+		return await fn()
+	} finally {
+		getService(t.payload).options.query = {}
+	}
+}
 
 // @lat: [[tests#Integration tests#Where on KV fields]]
 describe('where on KV fields', () => {
@@ -143,6 +154,12 @@ describe('where on KV fields', () => {
 		expect(visible.docs.map((d) => d.title)).toStrictEqual(['a'])
 	})
 
+	test('database-first keeps the default order of the id-list path', async () => {
+		const where = { views: { greater_than: 1 } }
+		const byIDList = await titles({ where })
+		await expect(databaseFirst(async () => titles({ where }))).resolves.toStrictEqual(byIDList)
+	})
+
 	test('count respects KV conditions', async () => {
 		const { totalDocs } = await t.payload.count({
 			collection: 'posts',
@@ -164,9 +181,10 @@ describe('where on KV fields', () => {
 // @lat: [[tests#Integration tests#Sort by KV fields]]
 describe('sort by KV fields', () => {
 	test('desc / asc with pagination', async () => {
+		// Equal scores (b, e) keep Payload's default order: newest first
 		await expect(
 			titles({ sort: '-views', where: { title: { in: ['a', 'b', 'c', 'd', 'e'] } } }),
-		).resolves.toStrictEqual(['d', 'a', 'b', 'e', 'c'])
+		).resolves.toStrictEqual(['d', 'a', 'e', 'b', 'c'])
 		await expect(titles({ sort: ['views', 'title'] })).resolves.toStrictEqual([
 			'c',
 			'b',
@@ -181,7 +199,7 @@ describe('sort by KV fields', () => {
 			sort: '-views',
 			...O,
 		})
-		expect(page2.docs.map((d) => d.title)).toStrictEqual(['b', 'e'])
+		expect(page2.docs.map((d) => d.title)).toStrictEqual(['e', 'b'])
 		expect(page2).toMatchObject({
 			hasNextPage: true,
 			hasPrevPage: true,
@@ -211,7 +229,7 @@ describe('sort by KV fields', () => {
 	test('sort with filters and access control over REST', async () => {
 		const res = await t.api('GET', '/posts?sort=-views&limit=2', { as: 'alice' })
 		const body = (await res.json()) as TitlesPage
-		expect(body.docs.map((d) => d.title)).toStrictEqual(['a', 'b'])
+		expect(body.docs.map((d) => d.title)).toStrictEqual(['a', 'e'])
 		expect(body.totalDocs).toBe(4)
 	})
 

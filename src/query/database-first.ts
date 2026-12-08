@@ -21,15 +21,29 @@ export type SortState = {
 
 export type KVSort = { def: KVFieldDef; desc: boolean }
 
-const dbSort = (ctx: QueryContext, req: PayloadRequest, sqlSort: string[]): string | string[] => {
-	if (sqlSort.length > 0) {
-		return sqlSort
+/**
+ * @description The database order of the id-list path: the SQL sort keys, else the collection's
+ * `defaultSort`, else the adapters' default (`-createdAt`, or `-id` without timestamps), then their
+ * `-createdAt` fallback and `-id`, so equal keys never reorder between queries.
+ */
+const dbSort = (ctx: QueryContext, req: PayloadRequest, sqlSort: string[]): string[] => {
+	const { config } = req.payload.collections[ctx.slug as never] as {
+		config: { defaultSort?: unknown; timestamps?: boolean }
 	}
-	const collection = req.payload.collections[ctx.slug as never] as {
-		config: { defaultSort?: unknown }
+	const timestamps = config.timestamps !== false
+	const fallback = [config.defaultSort]
+		.flat()
+		.filter((s): s is string => typeof s === 'string' && s !== '')
+	const given = sqlSort.length > 0 ? sqlSort : fallback
+	const sort = given.length > 0 ? [...given] : [timestamps ? '-createdAt' : '-id']
+	const has = (path: string) => sort.some((s) => s.replace(/^-/u, '') === path)
+	if (timestamps && !has('createdAt')) {
+		sort.push('-createdAt')
 	}
-	const s = collection.config.defaultSort
-	return typeof s === 'string' && s ? s : 'id'
+	if (!has('id')) {
+		sort.push('-id')
+	}
+	return sort
 }
 
 /** @description Orders candidates by a KV score: documents without one last, ties by position. */
