@@ -9,7 +9,7 @@ Test specs for payload-kv. Tests check both results and cost: round trips, comma
 
 Each leaf section below is one spec, referenced by exactly one `// @lat:` comment on the `describe` block (or standalone test) that covers it. CI's quality job runs `lat check`, so a spec without its test fails the build.
 
-Every suite except the live one runs on throwaway services: SQLite files, embedded Postgres, an in-memory MongoDB replica set, and KV in memory, on a local Redis behind the Upstash REST protocol, or on an in-process Workers KV namespace. `TEST_DB` and `TEST_KV` select the combination ([[test/helpers/env.ts]]), and [[scripts/test-payload3.sh]] reruns the suites on Payload 3. [[TESTING.md]] lists the matrix and the latest results: every database and driver on Payload 4, and only the memory driver on Payload 3.
+Every suite except the live one runs on throwaway services: SQLite files, embedded Postgres, an in-memory MongoDB replica set, and KV in memory, on a local Redis behind the Upstash REST protocol, or on an in-process Workers KV namespace. `TEST_DB` and `TEST_KV` select the combination ([[test/helpers/env.ts]]), and [[scripts/test-payload3.sh]] reruns the suites on Payload 3. [[TESTING.md]] lists what CI runs and the last full local run. CI covers every database on the memory driver for both Payload versions, but Upstash and Cloudflare only on some combinations ([[.github/workflows/ci.yml]]).
 
 _Inferred:_ the matrix exists because the plugin patches database adapters and emulates Redis, and either can diverge per backend.
 

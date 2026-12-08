@@ -40,7 +40,7 @@ Every write is checked and applied in one atomic step through the driver's `guar
 - **Create** lands only if the id is free and no other live document holds its `unique` values. The loser gets a `ValidationError`, as with a database constraint.
 - **Update and delete** land only if the document is still stored exactly as read ([[src/collections/write.ts#unchangedGuard]]). Otherwise the write is re-applied to the latest version, up to [[src/collections/commands.ts#WRITE_ATTEMPTS]] times. This is last-writer-wins, as in a database.
 
-On Cloudflare KV these guards are atomic only within one process.
+On Cloudflare KV these guards are atomic only within one process, so `unique` is not guaranteed across instances and concurrent updates from different instances can be lost.
 
 Within one request, an update or delete reuses the document Payload just read, skips re-checking unchanged `unique` values, and writes only changed index entries.
 

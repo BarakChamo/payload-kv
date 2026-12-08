@@ -42,3 +42,10 @@ Known differences: `forceSelect` (v3) against a `select` function (v4), `createL
 Every TTL and cache time takes seconds or a string with a unit (`'30s'`, `'15m'`, `'2h'`, `'7d'`, `'1w'`), parsed by [[src/utils/duration.ts#toSeconds]].
 
 Invalid values throw while the config is built, so a bad duration never reaches a running app.
+
+## Examples
+
+Two complete example apps show the plugin in real use, and their end-to-end tests are part of the test suite ([[tests#Examples]]).
+
+- [[examples/device-limits]]: last login time and at most 3 connected devices per account in a rolling hour, with device sessions stored as a KV collection.
+- [[examples/rate-limiting]]: sliding-window rate limits built on the plugin's driver, with temporary blocks stored as a KV collection that admins can see and lift.

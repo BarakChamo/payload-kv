@@ -52,9 +52,9 @@ To run the suites against a real Upstash database, set `UPSTASH_REDIS_REST_URL` 
 
 ## Pull requests
 
-- Add or update tests with every change. [TESTING.md](TESTING.md) describes the suites and the full matrix (Payload 3 and 4 × SQLite, Postgres, MongoDB × memory, Upstash, Cloudflare).
+- Add or update tests with every change. [TESTING.md](TESTING.md) describes the suites, what CI runs, and the full local matrix (Payload 3 and 4 × SQLite, Postgres, MongoDB × memory, Upstash, Cloudflare).
 - Keep the docs in step: the [README](README.md) for anything user-facing, `docs/` for details, and the [CHANGELOG](CHANGELOG.md).
-- CI runs both Payload versions on every database and KV store, plus live tests against hosted Upstash and Cloudflare.
+- CI runs both Payload versions on every database, each KV store on at least one database, and live tests against hosted Upstash and Cloudflare. [TESTING.md](TESTING.md#what-ci-runs) lists the combinations.
 
 Releases are tagged from `main`; see [RELEASING.md](RELEASING.md).
 
