@@ -5,6 +5,7 @@ No accounts or long-lived services are needed:
 - Databases are throwaway: SQLite temp files, `embedded-postgres`, and `mongodb-memory-server` (a replica set, so transactions run).
 - KV backends:
   - memory: in-process.
+  - memory-file: in-process, saved to a temporary file; teardown reloads the file and checks it holds the same keys and saves identically.
   - upstash: a real Redis behind Upstash's REST protocol (`serverless-redis-http`, via `npm run redis:up`), or, with `KV_LIVE=1`, the hosted database in `UPSTASH_REDIS_REST_URL`/`_TOKEN`.
   - cloudflare: the Cloudflare driver on an in-process Workers KV namespace for the integration matrix, and on the real Workers runtime (Miniflare) in `test/unit/miniflare.test.ts`.
 
@@ -29,7 +30,7 @@ On every push to `main` and every pull request ([`.github/workflows/ci.yml`](.gi
 - **Static checks:** format, lint, Markdown, knip, typecheck and `lat check`.
 - **Unit tests** on Node 22 and 26.
 - **Integration tests:**
-  - Payload 4: SQLite, Postgres and MongoDB on the memory driver, plus SQLite on Upstash (a local Redis) and SQLite on the Cloudflare driver.
+  - Payload 4: SQLite, Postgres and MongoDB on the memory driver, plus SQLite on the memory driver saving to a file, SQLite on Upstash (a local Redis) and SQLite on the Cloudflare driver.
   - Payload 3: SQLite, Postgres and MongoDB on the memory driver, plus Postgres on Upstash.
 - **E2E** on Payload 3 and 4, with memory KV.
 - **Live** suites against hosted Upstash and Cloudflare, when the repository's secrets are available (pushes, and pull requests from this repository).

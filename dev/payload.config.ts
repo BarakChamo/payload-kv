@@ -16,6 +16,8 @@ const dirname = path.dirname(fileURLToPath(import.meta.url))
 
 const env = loadDevEnv(path.resolve(dirname, '../.env'))
 env.ROOT_DIR ??= dirname
+// The dev KV store is kept and reset with the SQLite file (`dev.db` → `dev.db-kv.json`)
+const kvFile = path.resolve(dirname, `${env.DEV_DB_FILE ?? 'dev.db'}-kv.json`)
 
 /**
  * @description Local development / e2e config — no containers needed:
@@ -85,7 +87,12 @@ export default buildConfig({
 			})
 		}
 	},
-	plugins: [kvPlugin({ driver: devDriver(), prefix: env.KV_PREFIX ?? 'pkvdev' })],
+	plugins: [
+		kvPlugin({
+			driver: devDriver(kvFile),
+			prefix: env.KV_PREFIX ?? 'pkvdev',
+		}),
+	],
 	secret: env.PAYLOAD_SECRET ?? 'dev-secret-change-me',
 	telemetry: false,
 	typescript: { outputFile: path.resolve(dirname, 'payload-types.ts') },

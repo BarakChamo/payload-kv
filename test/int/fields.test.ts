@@ -100,7 +100,7 @@ describe('attached KV fields', () => {
 	})
 
 	// Round trips are counted by the memory driver
-	test.runIf(testKV() === 'memory')(
+	test.runIf(testKV().startsWith('memory'))(
 		'a page of documents is read from KV in a single round trip',
 		async () => {
 			for (let i = 0; i < 12; i += 1) {
