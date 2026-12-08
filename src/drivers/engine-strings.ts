@@ -19,12 +19,16 @@ const incr = async (
 	if (integer && !(Number.isSafeInteger(by) && (!entry || INTEGER.test(entry.v)))) {
 		throw new TypeError('ERR value is not an integer or out of range')
 	}
-	if (Number.isNaN(value)) {
-		throw new TypeError('ERR value is not a number')
+	// As Redis's strtold parse: no empty value, no surrounding whitespace (Number accepts both)
+	if (Number.isNaN(value) || (entry && (entry.v === '' || entry.v.trim() !== entry.v))) {
+		throw new TypeError('ERR value is not a valid float')
 	}
 	const next = value + by
 	if (integer && !Number.isSafeInteger(next)) {
 		throw new TypeError('ERR increment or decrement would overflow')
+	}
+	if (!Number.isFinite(next)) {
+		throw new TypeError('ERR increment would produce NaN or Infinity')
 	}
 	await ctx.write(key, { e: entry?.e, t: 'str', v: String(next) })
 	return next

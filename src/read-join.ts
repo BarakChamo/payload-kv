@@ -93,14 +93,23 @@ const unexpiredFilter = (
 	}
 }
 
-/** @description Orders by score (descending when `desc`), ties by id descending. */
+/** @description Ids in ZRANGE's tie order (by code unit, close to Redis's byte order). */
+const compareIDs = (a: string, b: string): number => {
+	if (a === b) {
+		return 0
+	}
+	return a < b ? -1 : 1
+}
+
+/**
+ * @description Orders by score, then id, both descending when `desc`: as ZRANGE orders the join
+ * index, so every reader sees the same order whichever path answers.
+ */
 const compareRanked =
 	(desc: boolean) =>
 	(a: { rid: string; score: number }, b: { rid: string; score: number }): number => {
-		if (a.score === b.score) {
-			return b.rid.localeCompare(a.rid)
-		}
-		return desc ? b.score - a.score : a.score - b.score
+		const order = a.score === b.score ? compareIDs(a.rid, b.rid) : a.score - b.score
+		return desc ? -order : order
 	}
 
 /**
@@ -151,6 +160,12 @@ const matchingIds = async (
 }
 
 /**
+ * @description Windows a join scans under unindexed access, doubling from `limit`: at most 63 ×
+ * `limit` candidates, so a user who can see few of many documents may get fewer than `limit`.
+ */
+const SCAN_ROUNDS = 6
+
+/**
  * @description KvJoin: one ZRANGE on the join index (already sorted and limited in Redis), plus — only when the
  * KV collection's read access returns a Where — one batched MGET to filter the candidates. Both are
  * coalesced across every parent document of the page.
@@ -160,7 +175,7 @@ export const readJoin = async (
 	def: JoinDef,
 	id: number | string,
 	req: PayloadRequest | undefined,
-): Promise<string[]> => {
+): Promise<(number | string)[]> => {
 	const store = (service as unknown as { stores?: Map<string, KVCollectionStore> }).stores?.get(
 		def.collection,
 	)
@@ -183,14 +198,14 @@ export const readJoin = async (
 		const allowed = await accessPlanFor(req, store, access)
 		if (allowed) {
 			const ranked = await unexpired(await rankAllowed(service, key, allowed, desc))
-			return ranked.slice(0, limit)
+			return ranked.slice(0, limit).map((rid) => store.outputID(rid))
 		}
 	}
 
 	const out: string[] = []
 	let offset = 0
 	let window = limit
-	for (let round = 0; round < 6 && out.length < limit; round += 1) {
+	for (let round = 0; round < SCAN_ROUNDS && out.length < limit; round += 1) {
 		const ids = (await service.batcher.load([
 			'zrange',
 			key,
@@ -212,5 +227,5 @@ export const readJoin = async (
 		offset += window
 		window *= 2
 	}
-	return out.slice(0, limit)
+	return out.slice(0, limit).map((rid) => store.outputID(rid))
 }

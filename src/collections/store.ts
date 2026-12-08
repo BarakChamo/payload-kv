@@ -13,7 +13,7 @@ import { plan } from './plan.js'
 import { prune, reindex } from './prune.js'
 import type { FindArgs } from './read.js'
 import { count, find, findDistinct, findOne, query } from './read.js'
-import { matchesWhere } from './where.js'
+import { matchesWhere, resolveFieldInfo } from './where.js'
 import { create, updateMany, updateOne, upsert } from './write.js'
 
 export type { Paginated } from './paginate.js'
@@ -36,6 +36,29 @@ export class KVCollectionStore {
 
 	public get slug() {
 		return this.options.slug
+	}
+
+	/** @description An id as Payload expects it: numeric custom ids are stored as text. */
+	public outputID = (id: string): number | string =>
+		resolveFieldInfo(this.ctx.fields, 'id').type === 'number' ? Number(id) : id
+
+	/**
+	 * @description An adapter result (one document, a list, or a page) with ids as Payload expects
+	 * them. Documents are copied: the store keeps its own for the request's following write.
+	 */
+	public output(result: unknown): unknown {
+		const doc = (d: unknown) => {
+			const id = d && typeof d === 'object' ? (d as Doc).id : undefined
+			return typeof id === 'string' ? { ...(d as Doc), id: this.outputID(id) } : d
+		}
+		if (!result || resolveFieldInfo(this.ctx.fields, 'id').type !== 'number') {
+			return result
+		}
+		if (Array.isArray(result)) {
+			return result.map((d) => doc(d))
+		}
+		const { docs } = result as { docs?: unknown }
+		return Array.isArray(docs) ? { ...result, docs: docs.map((d) => doc(d)) } : doc(result)
 	}
 
 	public matches(doc: Record<string, unknown>, where: undefined | Where): boolean {

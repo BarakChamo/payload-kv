@@ -53,7 +53,7 @@ The index is updated by the same atomic write as the value, so the two never dri
 - **kvRef** stores the referenced id in a hidden database column (named by [[src/fields.ts#refStorageName]]) with no foreign key, because the target table does not exist. [[src/adapter.ts#mapReadDocs]] copies it onto the virtual field.
 - **kvJoin** is the reverse lookup: KV collection documents whose `on` field points at this document. [[src/read-join.ts#readJoin]] reads it from a per-target sorted index, so a page of `limit` ids is one `ZRANGE`.
 
-When the KV collection's read access is a Where the indexes can answer, `kvJoin` intersects it with one `ZMSCORE` and loads no documents. Otherwise it loads candidates in batched windows and filters them.
+When the KV collection's read access is a Where the indexes can answer, `kvJoin` intersects it with one `ZMSCORE` and loads no documents. Otherwise it loads candidates in batched windows and filters them, up to [[src/read-join.ts#SCAN_ROUNDS]] windows (63 × `limit` candidates), so a user who can see few of many documents may get fewer than `limit`. Both paths order ties by id as `ZRANGE` does, so every reader sees the same order.
 
 ## Field options
 

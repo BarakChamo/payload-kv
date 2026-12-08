@@ -191,6 +191,10 @@ Relationships from KV to the database populate with `depth`; `kvRef` and `kvJoin
 
 Concurrent updates keep every index consistent, concurrent creates cannot both claim a `unique` value or an id, and prune works in bounded chunks ([[kv-collections#Guarded writes]]).
 
+### Reindex during concurrent writes
+
+An update landing mid-`reindexCollection` leaves no stale index entry, and an increment landing mid-`reindex` of a field leaves its score at the current value ([[querying#Reindexing]], [[kv-collections#Reindexing]]).
+
 ### TTL refresh on update
 
 `refreshTTLOnUpdate` restarts a KV collection document's TTL on `payload.update`, even though Payload passes the whole document.
@@ -205,7 +209,7 @@ Large and float counters keep full precision, clamped counters stay exact, and i
 
 ### kvJoin under unindexed access
 
-When the KV collection's access cannot be answered by indexes, `kvJoin` filters candidates with one batched `MGET` per window until the limit is filled ([[kv-fields#Relationship fields]]).
+When the KV collection's access cannot be answered by indexes, `kvJoin` filters candidates with one batched `MGET` per window until the limit is filled or [[src/read-join.ts#SCAN_ROUNDS]] windows are scanned ([[kv-fields#Relationship fields]]).
 
 ### Write-behind sync
 

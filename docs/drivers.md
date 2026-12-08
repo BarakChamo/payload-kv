@@ -73,7 +73,7 @@ Options: `binding` (in a Worker), or `accountId`, `namespaceId` and `apiToken` (
 
 **Bulk requests.** Over the REST API, a batch's reads go out as one bulk read (up to 100 keys per request), and its changes as one bulk write and one bulk delete (up to 10,000 keys each). A batch is then two or three HTTP requests instead of one per key, which matters because Cloudflare's API allows about 1,200 requests per 5 minutes per token. In a Worker, reads use the binding's multi-key `get`, so a batch's reads count as one subrequest (Workers allow 1,000 per invocation); writes go one call per key, because the binding has no bulk write. Billing doesn't change: Cloudflare bills every key in a bulk request. If a bulk write reports some keys as not written, the driver retries only those keys.
 
-**TTLs** shorter than Cloudflare's 60-second minimum still work: reads treat the key as gone at its exact expiry, and it's stored with the 60-second minimum so Cloudflare removes it shortly after.
+**TTLs** shorter than Cloudflare's 60-second minimum still work: reads treat the key as gone at its exact expiry, and it's stored with the 60-second minimum so Cloudflare removes it shortly after. The driver never deletes expired keys itself, so a stale read from Cloudflare's edge cache can't remove a newer write.
 
 Use Cloudflare KV for TTL values, cached blobs and documents looked up by id. Use Upstash for counters, feeds, likes, and anything queried through indexes across instances.
 

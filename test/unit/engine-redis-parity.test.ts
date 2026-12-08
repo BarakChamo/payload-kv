@@ -46,6 +46,26 @@ describe.each(drivers)('command engine matches Redis: %s', (_name, make) => {
 		).resolves.toStrictEqual(['1'])
 	})
 
+	test('INCRBYFLOAT parses stored values as Redis does', async () => {
+		const d = make()
+		for (const stored of ['', ' 1', '1 ', 'abc']) {
+			await d.exec([['set', 'f', stored]])
+			await expect(d.exec([['incrbyfloat', 'f', 1]])).rejects.toThrow(/not a valid float/u)
+		}
+		// Checked against Redis 7: strtold accepts these
+		for (const [stored, next] of [
+			['0x10', 17],
+			['1e3', 1001],
+			['+1', 2],
+			['.5', 1.5],
+		] as const) {
+			await d.exec([['set', 'f', stored]])
+			await expect(d.exec([['incrbyfloat', 'f', 1]])).resolves.toStrictEqual([next])
+		}
+		await d.exec([['set', 'f', 'Infinity']])
+		await expect(d.exec([['incrbyfloat', 'f', 1]])).rejects.toThrow(/NaN or Infinity/u)
+	})
+
 	test('sorted set members may be named like Object.prototype properties', async () => {
 		const d = make()
 		const names = ['toString', '__proto__', 'constructor']

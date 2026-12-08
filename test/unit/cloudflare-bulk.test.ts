@@ -240,7 +240,7 @@ describe('REST bulk calls', () => {
 		const before = ns.requests
 		const keys = await d.keys('p:')
 		expect(keys.toSorted()).toStrictEqual(['p:live', 'p:other'])
-		// List, one multi-key get, delete of the expired key
-		expect(ns.requests - before).toBe(3)
+		// List and one multi-key get; Cloudflare removes the expired key itself
+		expect(ns.requests - before).toBe(2)
 	})
 })

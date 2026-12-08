@@ -1,8 +1,8 @@
 import { decodeValue } from '../drivers/types.js'
 import { defined } from '../utils/invariant.js'
-import { PRUNE_CHUNK } from './commands.js'
+import { PRUNE_CHUNK, WRITE_ATTEMPTS } from './commands.js'
 import type { Doc, StoreContext } from './context.js'
-import { guardedCleanup, unchangedGuard } from './guard.js'
+import { guarded, guardedCleanup, unchangedGuard } from './guard.js'
 import { deleteCommands, indexCommands } from './indexes.js'
 import { allIDs, cleanupMissing, load } from './load.js'
 
@@ -55,6 +55,26 @@ export const prune = async (ctx: StoreContext, rounds = Infinity): Promise<numbe
 const INDEX_KEY = /^[ejmz]:/u
 
 /**
+ * @description Writes the index entries of a batch, guarded on each document being stored as loaded:
+ * an update landing in between (which writes only its diff) would otherwise leave the old entries.
+ */
+const reindexBatch = async (ctx: StoreContext, ids: string[]): Promise<number> => {
+	let docs = await load(ctx, ids)
+	for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt += 1) {
+		const guards = docs.map((doc) => unchangedGuard(ctx, doc.id, doc))
+		const commands = docs.flatMap((doc) => indexCommands(ctx, doc))
+		const failed = new Set(await guarded(ctx, guards, commands))
+		if (failed.size === 0) {
+			return docs.length
+		}
+		// Nothing was written: reload only the documents that changed
+		const changed = docs.filter((_, i) => failed.has(i)).map((doc) => doc.id)
+		docs = [...docs.filter((_, i) => !failed.has(i)), ...(await load(ctx, changed))]
+	}
+	throw new Error(`[payload-kv] "${ctx.slug}" documents kept changing during reindex; try again`)
+}
+
+/**
  * @description Rebuilds every index of the collection from the stored documents (after adding an index, a
  * kvJoin, or upgrading). Documents themselves are not rewritten.
  */
@@ -69,11 +89,7 @@ export const reindex = async (ctx: StoreContext): Promise<{ documents: number }>
 	const ids = await allIDs(ctx)
 	let documents = 0
 	for (let i = 0; i < ids.length; i += 200) {
-		const docs = await load(ctx, ids.slice(i, i + 200))
-		if (docs.length > 0) {
-			await ctx.driver.exec(docs.flatMap((doc) => indexCommands(ctx, doc)))
-		}
-		documents += docs.length
+		documents += await reindexBatch(ctx, ids.slice(i, i + 200))
 	}
 	return { documents }
 }

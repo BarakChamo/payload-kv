@@ -79,6 +79,7 @@ export const createContext = (
 	getStore: () => ValueStore,
 	now: () => number,
 	run: (ctx: EngineContext, cmd: KVCommand) => Promise<unknown>,
+	deleteExpired = true,
 ): EngineContext => {
 	const read = async (key: string): Promise<StoredEntry | undefined> => {
 		const store = getStore()
@@ -87,7 +88,9 @@ export const createContext = (
 			return undefined
 		}
 		if (entry.e !== undefined && entry.e <= now()) {
-			await store.delete(key)
+			if (deleteExpired) {
+				await store.delete(key)
+			}
 			return undefined
 		}
 		return entry

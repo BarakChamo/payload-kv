@@ -35,7 +35,7 @@ Expired documents disappear immediately. Their index entries are cleaned up lazi
 - **Database → KV:** use [`kvRef`](fields.md) (a stored id with no foreign key) and [`kvJoin`](fields.md) (the reverse lookup). Plain `relationship`, `upload` and `join` fields pointing at a KV collection are rejected: the database would need a foreign key to a table that doesn't exist.
 - Chains resolve across stores. `users → reservations (KV) → post (Postgres) → views (KV)` is one `depth: 2` query.
 
-`kvJoin` keeps its own sorted index per referenced document, so a join reads exactly `limit` ids in one command. When the KV collection's read access is a Where that the indexes can answer, the join intersects with it through one `ZMSCORE`, without loading any documents.
+`kvJoin` keeps its own sorted index per referenced document, so a join reads exactly `limit` ids in one command. When the KV collection's read access is a Where that the indexes can answer, the join intersects with it through one `ZMSCORE`, without loading any documents. Otherwise it filters candidates in growing windows, up to 63 × `limit` of them: a user who can see only a few of many documents may get fewer than `limit`.
 
 ## How it works
 
@@ -68,7 +68,7 @@ Within one request, an update or delete reuses the document Payload just read in
 
 On Cloudflare KV these checks are only atomic within one process. Two instances can still both create a document with the same `unique` value, and an update can overwrite a concurrent one from another instance. Use Upstash for KV collections that rely on `unique` or take concurrent writes from several instances.
 
-After adding an index or a `kvJoin` to existing data, rebuild with `getKV(payload).reindexCollection('reservations')`.
+After adding an index or a `kvJoin` to existing data, rebuild with `getKV(payload).reindexCollection('reservations')`. Updates made during the rebuild are indexed at their latest version.
 
 ## Not supported
 

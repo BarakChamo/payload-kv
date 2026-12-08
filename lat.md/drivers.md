@@ -38,7 +38,7 @@ Counters, lists, sets and indexes are emulated by read-modify-write, and need `a
 - **Read-your-writes** (default 65s): measured edge caching kept overwrites invisible for about 52s, so the driver serves its own recent writes locally. A failed write forgets every key it tried, since some may have been written.
 - **Retries:** 429, 5xx and network errors are retried with backoff and jitter ([[src/drivers/cloudflare-retries.ts#isRetryableKVError]]). The free plan's daily quota and client errors are not.
 - **Cost:** each batch reads each key once and writes back only changed keys. REST batches use bulk read, write and delete; [[src/drivers/cloudflare-rest.ts#cloudflareKVRestNamespace]] wraps the REST API as a namespace.
-- **TTLs** under Cloudflare's 60-second minimum are honored at read time and stored with the minimum.
+- **TTLs** under Cloudflare's 60-second minimum are honored at read time and stored with the minimum. Expired entries read as missing but are never deleted by the driver: Cloudflare removes them, and an edge-cached stale read could otherwise delete another instance's newer write.
 - Cloudflare limits writes to one key to about one per second. Every counter increment also rewrites shared index and sync keys, so busy counters hit that limit collection-wide.
 
 Failures carry their HTTP status in [[src/drivers/cloudflare-types.ts#CloudflareKVError]]. The intended use is TTL values, cached blobs and lookups by id; Upstash is recommended for counters and indexed queries.

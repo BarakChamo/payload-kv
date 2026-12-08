@@ -139,13 +139,22 @@ const writeBack = async (store: ValueStore, { cache, dirty, original }: WorkingS
 	}
 }
 
-export const createEngine = (store: ValueStore, now: () => number) => {
+/**
+ * @description `deleteExpired: false` treats expired entries as missing without deleting them, for
+ * stores that expire keys themselves and may serve a stale read (Cloudflare's edge cache): deleting
+ * then could remove a newer write from another instance.
+ */
+export const createEngine = (
+	store: ValueStore,
+	now: () => number,
+	{ deleteExpired = true }: { deleteExpired?: boolean } = {},
+) => {
 	/**
 	 * @description The store commands operate on: the backing store, or a batch's working set during
 	 * exec.
 	 */
 	let current: ValueStore = store
-	const ctx = createContext(() => current, now, runCommand)
+	const ctx = createContext(() => current, now, runCommand, deleteExpired)
 
 	return {
 		/**
@@ -196,7 +205,7 @@ export const createEngine = (store: ValueStore, now: () => number) => {
 			const entries = keys.length > 0 ? await store.getMany(keys) : []
 			const t = now()
 			const expired = keys.filter((_, i) => isExpired(entries[i], t))
-			if (expired.length > 0) {
+			if (deleteExpired && expired.length > 0) {
 				await (store.writeMany
 					? store.writeMany([], expired)
 					: Promise.all(expired.map(async (k) => store.delete(k))))
