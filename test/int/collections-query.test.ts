@@ -1,4 +1,4 @@
-import type { Where } from 'payload'
+import type { CollectionConfig, Where } from 'payload'
 import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest'
 
 import { getKV } from '../../src/index.js'
@@ -10,11 +10,25 @@ let t: TestContext
 const O = { overrideAccess: true } as const
 const reserve = reserver(() => t)
 
+// A KV collection with numeric custom ids
+const Tickets: CollectionConfig = {
+	slug: 'tickets',
+	access: { create: () => true, read: () => true },
+	custom: { kv: true },
+	fields: [{ name: 'id', type: 'number' }],
+}
+
 beforeAll(async () => {
-	t = await setupTestPayload()
+	t = await setupTestPayload({ collections: (collections) => [...collections, Tickets] })
 	// Torn down only when setup succeeded
 	return async () => t.cleanup()
 })
+
+/** @description The ids, as numbers, of the tickets a find with these arguments returns. */
+const ticketIDs = async (args: Record<string, unknown>) => {
+	const res = await t.payload.find({ collection: 'tickets' as never, ...O, ...args })
+	return (res.docs as { id: number | string }[]).map((d) => Number(d.id))
+}
 
 afterEach(() => {
 	vi.useRealTimers()
@@ -109,6 +123,19 @@ describe('KV collections', () => {
 			'F-7',
 			'F-6',
 		])
+	})
+
+	test('numeric ids sort numerically on every path', async () => {
+		for (let id = 1; id <= 12; id += 1) {
+			await t.payload.create({ collection: 'tickets' as never, data: { id } as never, ...O })
+		}
+		// More candidates than a direct load: ordered by the index
+		await expect(ticketIDs({ limit: 3, sort: 'id' })).resolves.toStrictEqual([1, 2, 3])
+		await expect(ticketIDs({ limit: 3, sort: '-id' })).resolves.toStrictEqual([12, 11, 10])
+		// Few candidates: loaded and sorted in memory
+		await expect(
+			ticketIDs({ sort: 'id', where: { id: { in: [10, 9, 2] } } }),
+		).resolves.toStrictEqual([2, 9, 10])
 	})
 
 	test('bulk update and delete by where', async () => {
