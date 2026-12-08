@@ -153,19 +153,31 @@ export const createEngine = (store: ValueStore, now: () => number) => {
 		 * up front, commands run in memory, and only changed keys are written back at the end. For
 		 * Cloudflare KV that turns N sequential operations into one parallel read + one parallel write
 		 * wave, and billed operations drop to one read / one write per distinct key.
+		 *
+		 * Like a Redis pipeline or MULTI, a failing command does not stop the others; the first error
+		 * is thrown once the whole batch ran (as the Upstash driver does).
 		 */
 		async exec(commands: KVCommand[]): Promise<unknown[]> {
 			const keys = [...new Set(commands.flatMap((cmd) => keysOf(cmd)))]
 			const working = await loadWorkingSet(store, keys)
 			current = workingStore(store, working)
 			const out: unknown[] = []
+			const errors: unknown[] = []
 			try {
 				for (const cmd of commands) {
-					out.push(await ctx.run(cmd))
+					out.push(
+						await ctx.run(cmd).catch((error: unknown) => {
+							errors.push(error)
+							return null
+						}),
+					)
 				}
 			} finally {
 				current = store
 				await writeBack(store, working)
+			}
+			if (errors.length > 0) {
+				throw errors[0]
 			}
 			return out
 		},

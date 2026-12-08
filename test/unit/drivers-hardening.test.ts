@@ -1,10 +1,11 @@
-import { describe, expect, test, vi } from 'vitest'
+import { describe, expect, onTestFinished, test, vi } from 'vitest'
 
 import type { KVNamespaceLike } from '../../src/drivers/cloudflare.js'
 import { cloudflareKVDriver } from '../../src/drivers/cloudflare.js'
 import { memoryDriver } from '../../src/drivers/memory.js'
-import { upstashDriver } from '../../src/drivers/upstash.js'
+import { upstashDriver, vercelKVDriver } from '../../src/drivers/upstash.js'
 import { kvCounter } from '../../src/index.js'
+import { defined } from '../../src/utils/invariant.js'
 import { hangingFetch, requestBody, upstashOK } from './drivers-fakes.js'
 
 /** @description A Workers KV binding over a Map that records every billed write. */
@@ -201,6 +202,50 @@ describe('upstash driver', () => {
 			{ docPrefix: 'd:', id: '1', key: 'z', score: '0.1', type: 'unique' },
 		])
 		expect(JSON.parse(commands)).toStrictEqual([['ZADD', 'z', '0.30000000000000004', '1']])
+	})
+
+	test('vercelKVDriver takes url and token from one complete pair', async () => {
+		onTestFinished(() => {
+			vi.unstubAllEnvs()
+		})
+		const pairs = [
+			[
+				{
+					KV_REST_API_URL: 'http://kv.test',
+					UPSTASH_REDIS_REST_TOKEN: 'u',
+					UPSTASH_REDIS_REST_URL: 'http://up.test',
+				},
+				'http://up.test/pipeline',
+				'Bearer u',
+			],
+			[
+				{
+					KV_REST_API_TOKEN: 'k',
+					KV_REST_API_URL: 'http://kv.test',
+					UPSTASH_REDIS_REST_TOKEN: 'u',
+					UPSTASH_REDIS_REST_URL: 'http://up.test',
+				},
+				'http://kv.test/pipeline',
+				'Bearer k',
+			],
+		] as const
+		for (const [vars, url, auth] of pairs) {
+			for (const k of [
+				'KV_REST_API_URL',
+				'KV_REST_API_TOKEN',
+				'UPSTASH_REDIS_REST_URL',
+				'UPSTASH_REDIS_REST_TOKEN',
+			]) {
+				vi.stubEnv(k, (vars as Record<string, string>)[k])
+			}
+			const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(upstashOK(['v']))
+			await vercelKVDriver({ fetch }).exec([['get', 'k']])
+			const [calledUrl, init] = defined(fetch.mock.calls[0], 'a request')
+			expect([
+				calledUrl,
+				(defined(init, 'request options').headers as Record<string, string>).authorization,
+			]).toStrictEqual([url, auth])
+		}
 	})
 })
 
