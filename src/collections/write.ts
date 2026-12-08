@@ -1,16 +1,16 @@
 import type { Where } from 'payload'
 import { ValidationError } from 'payload'
 
-import type { KVCommand, KVGuard } from '../drivers/types.js'
-import { encodeValue } from '../drivers/types.js'
+import type { KVGuard } from '../drivers/types.js'
 import { defined } from '../utils/invariant.js'
 import { ulid } from '../utils/ulid.js'
 import { coerce, toText } from './coerce.js'
 import { WRITE_ATTEMPTS } from './commands.js'
 import type { Doc, Req, StoreContext } from './context.js'
 import { cached, remember } from './context.js'
+import { guarded, manifestGuard, unchangedGuard } from './guard.js'
 import { eqKey, writeCommands } from './indexes.js'
-import { load } from './load.js'
+import { load, staleCommands } from './load.js'
 import { findOne, query } from './read.js'
 import { resolveFieldInfo, sortDocs } from './where.js'
 
@@ -61,28 +61,6 @@ const uniqueGuards = (ctx: StoreContext, doc: Doc, previous?: Doc): UniqueGuard[
 			return { field: c.name, guard: { ...base, key: eqKey(ctx, c.name, c.value) } }
 		})
 
-/** @description Guard: the document is stored exactly as `doc` (or, for `null`, doesn't exist). */
-export const unchangedGuard = (ctx: StoreContext, id: string, doc: Doc | null): KVGuard => ({
-	key: ctx.keys.doc(ctx.slug, id),
-	type: 'equals',
-	value: doc ? encodeValue(doc) : null,
-})
-
-/**
- * @description Runs `commands` only if every guard holds; returns the indexes of the guards that
- * failed.
- */
-export const guarded = async (
-	ctx: StoreContext,
-	guards: KVGuard[],
-	commands: KVCommand[],
-): Promise<number[]> => {
-	const [failed] = (await ctx.driver.exec([['guarded', guards, commands]])) as [
-		number[] | undefined,
-	]
-	return failed ?? []
-}
-
 const uniqueError = (ctx: StoreContext, fields: string[]): ValidationError =>
 	new ValidationError({
 		collection: ctx.slug,
@@ -110,24 +88,49 @@ export const create = async (
 	if (ttl?.seconds !== undefined && (doc[ttl.field] === undefined || doc[ttl.field] === null)) {
 		doc[ttl.field] = new Date(Date.now() + ttl.seconds * 1000).toISOString()
 	}
-	// The id must be free and unique values unclaimed, checked atomically with the write
+	// The id must be free and unique values unclaimed, checked atomically with the write. The last
+	// guard is the manifest: index entries an expired document left under this id are removed in the
+	// same write.
 	const unique = uniqueGuards(ctx, doc)
-	const failed = await guarded(
-		ctx,
-		[unchangedGuard(ctx, id, null), ...unique.map((u) => u.guard)],
-		writeCommands(ctx, doc),
-	)
-	if (failed.length > 0) {
-		throw uniqueError(
+	const manifestAt = unique.length + 1
+	let stale: unknown = null
+	for (let attempt = 0; attempt < WRITE_ATTEMPTS; attempt += 1) {
+		const failed = await guarded(
 			ctx,
-			failed.map((i) => (i === 0 ? 'id' : guardField(unique, i))),
+			[unchangedGuard(ctx, id, null), ...unique.map((u) => u.guard), manifestGuard(ctx, id, stale)],
+			[...(stale === null ? [] : staleCommands(ctx, id, stale)), ...writeCommands(ctx, doc)],
 		)
+		const conflicts = failed.filter((i) => i !== manifestAt)
+		if (conflicts.length > 0) {
+			throw uniqueError(
+				ctx,
+				conflicts.map((i) => (i === 0 ? 'id' : guardField(unique, i))),
+			)
+		}
+		if (failed.length === 0) {
+			remember(ctx.slug, args.req, [doc])
+			return doc
+		}
+		;[stale = null] = (await ctx.driver.exec([['get', ctx.keys.manifest(ctx.slug, id)]])) as [
+			unknown,
+		]
 	}
-	remember(ctx.slug, args.req, [doc])
-	return doc
+	throw new Error(
+		`[payload-kv] "${ctx.slug}" document ${id} kept changing during the create; try again`,
+	)
 }
 
-const merge = (ctx: StoreContext, previous: Doc, clean: Record<string, unknown>): Doc => {
+/**
+ * @description The updated document. `read` is the version the caller read: Payload passes the whole
+ * document, so an expiry equal to the read (or current) one is not explicit, and
+ * `refreshTTLOnUpdate` restarts the TTL.
+ */
+const merge = (
+	ctx: StoreContext,
+	previous: Doc,
+	clean: Record<string, unknown>,
+	read: Doc,
+): Doc => {
 	const doc: Doc = {
 		...previous,
 		...clean,
@@ -136,10 +139,11 @@ const merge = (ctx: StoreContext, previous: Doc, clean: Record<string, unknown>)
 		updatedAt: clean.updatedAt ?? new Date(Date.now()).toISOString(),
 	}
 	const ttl = ctx.options.ttl
-	// Payload passes the whole merged document, so an unchanged expiry is not an explicit one:
-	// Restart the TTL unless this update actually sets a different expiry.
+	const expiry = clean[ttl?.field ?? '']
 	const explicitExpiry =
-		clean[ttl?.field ?? ''] !== undefined && clean[ttl?.field ?? ''] !== previous[ttl?.field ?? '']
+		expiry !== undefined &&
+		expiry !== previous[ttl?.field ?? ''] &&
+		expiry !== read[ttl?.field ?? '']
 	if (ttl?.seconds !== undefined && ctx.options.refreshTTLOnUpdate && !explicitExpiry) {
 		doc[ttl.field] = new Date(Date.now() + ttl.seconds * 1000).toISOString()
 	}
@@ -160,7 +164,7 @@ const update = async (
 	const clean = strip(ctx, data)
 	let base: Doc | null = previous
 	for (let attempt = 0; attempt < WRITE_ATTEMPTS && base; attempt += 1) {
-		const doc = merge(ctx, base, clean)
+		const doc = merge(ctx, base, clean, previous)
 		const unique = uniqueGuards(ctx, doc, base)
 		const failed = await guarded(
 			ctx,

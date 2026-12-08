@@ -3,10 +3,11 @@ import type { Where } from 'payload'
 import { chunk, DELETE_CHUNK, groupCommands, WRITE_ATTEMPTS } from './commands.js'
 import type { Doc, Req, StoreContext } from './context.js'
 import { forget } from './context.js'
+import { guarded, unchangedGuard } from './guard.js'
 import { deleteCommands } from './indexes.js'
 import { load } from './load.js'
 import { query } from './read.js'
-import { current, guarded, unchangedGuard } from './write.js'
+import { current } from './write.js'
 
 /**
  * @description Deletes documents and their index entries. Each delete only lands if the document is still
