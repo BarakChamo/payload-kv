@@ -51,7 +51,8 @@ export const query = async (
 
 const pageWindow = (args: FindArgs) => {
 	const usePagination = args.pagination !== false && args.limit !== 0
-	const limit = usePagination ? (args.limit ?? 10) : 0
+	// Unpaginated, a limit still caps the result (0: everything)
+	const limit = usePagination ? (args.limit ?? 10) : (args.limit ?? 0)
 	const page = usePagination ? Math.max(1, args.page ?? 1) : 1
 	return { limit, page, usePagination }
 }
@@ -72,14 +73,14 @@ const fastPage = async (ctx: StoreContext, args: FindArgs): Promise<Paginated<Do
 	let pruned = false
 	for (let attempt = 0; attempt < 3; attempt += 1) {
 		const start = usePagination ? (page - 1) * limit : 0
-		const stop = usePagination ? start + limit - 1 : -1
+		const stop = usePagination || limit > 0 ? start + limit - 1 : -1
 		const [total, expired, ids] = (await ctx.driver.exec([
 			['zcard', zkey],
 			['zcount', ctx.keys.expiry(ctx.slug), '-inf', Date.now()],
 			['zrange', zkey, start, stop, { rev: desc }],
 		])) as [number, number, string[]]
 		if (!usePagination) {
-			guardScan(ctx, total - expired)
+			guardScan(ctx, limit > 0 ? Math.min(limit, total - expired) : total - expired)
 		}
 		if (expired > 0 && ctx.options.ttl) {
 			if (pruned) {
@@ -121,7 +122,7 @@ const indexPage = async (
 		return paginate(docs, docs.length, args.limit, args.page, args.pagination)
 	}
 	const ordered = await orderByIndex(ctx, ids, single.path, single.desc)
-	const pageIds = usePagination ? ordered.slice((page - 1) * limit, page * limit) : ordered
+	const pageIds = ordered.slice((page - 1) * limit, limit > 0 ? page * limit : undefined)
 	guardScan(ctx, pageIds.length)
 	const docs = await load(ctx, pageIds, args.req)
 	if (docs.length === pageIds.length) {

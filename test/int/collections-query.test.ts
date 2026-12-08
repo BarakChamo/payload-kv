@@ -136,6 +136,20 @@ describe('KV collections', () => {
 		await expect(
 			ticketIDs({ sort: 'id', where: { id: { in: [10, 9, 2] } } }),
 		).resolves.toStrictEqual([2, 9, 10])
+		// As Payload: `pagination: false` still honors a limit, on every path
+		for (const args of [{ sort: 'id' }, { sort: '-createdAt' }, { sort: '-id', where: {} }]) {
+			const res = await t.payload.find({
+				collection: 'tickets' as never,
+				limit: 2,
+				pagination: false,
+				...O,
+				...args,
+			})
+			expect(res).toMatchObject({ limit: 2, totalDocs: 2, totalPages: 1 })
+		}
+		await expect(ticketIDs({ limit: 2, pagination: false, sort: 'id' })).resolves.toStrictEqual([
+			1, 2,
+		])
 	})
 
 	test('bulk update and delete by where', async () => {

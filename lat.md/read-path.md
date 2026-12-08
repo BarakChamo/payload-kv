@@ -13,6 +13,7 @@ The flush runs on the next macrotask (`setImmediate` on Node), after every docum
 - Identical reads are deduplicated, including across concurrent requests in the same tick.
 - [[src/batcher.ts#coalesce]] merges single-key reads: `GET` into `MGET`, `ZSCORE` on one key into `ZMSCORE`, `SISMEMBER` into `SMISMEMBER`. Fewer commands means a lower Upstash bill.
 - Batches over [[src/batcher.ts#MAX_COMMANDS_PER_REQUEST]] commands are split and sent in parallel.
+- When a multi-command request fails, each command is re-sent alone, so one failing read rejects only its own callers.
 
 ## Skipped reads
 

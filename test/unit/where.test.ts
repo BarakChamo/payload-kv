@@ -130,7 +130,13 @@ describe('sorting and pagination', () => {
 			totalPages: 3,
 		})
 		expect(paginate(all, 5, 0, 1, true)).toMatchObject({ docs: all, totalPages: 1 })
-		expect(paginate(all, 5, 2, 1, false)).toMatchObject({ docs: all, hasNextPage: false })
+		// As Payload: unpaginated, a limit still caps the result and totalDocs counts what is returned
+		expect(paginate(all, 5, 2, 1, false)).toMatchObject({
+			docs: [1, 2],
+			hasNextPage: false,
+			totalDocs: 2,
+		})
+		expect(paginate(all, 5, undefined, 1, false)).toMatchObject({ docs: all, totalDocs: 5 })
 		expect(paginate([], 0, 10, 1, true)).toMatchObject({ docs: [], totalDocs: 0, totalPages: 1 })
 	})
 })

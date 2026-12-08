@@ -33,12 +33,12 @@ The plugin picks a strategy for each condition:
 
 ## Sort
 
-A KV field must be the first sort key; the remaining keys break ties.
+A KV field must be the first sort key; the remaining keys break ties. Without them, equal scores keep Payload's default order: the collection's `defaultSort`, else newest first.
 
 - **With other filters (database-first).** Candidates come from the database, are ordered by KV score, and only the page is loaded.
-- **With no other filter and unrestricted read access (the leaderboard path).** The page is read straight from the Redis index, with one small database query to confirm the ids and one count. It falls back to the general path when equal scores straddle a page boundary, or the page reaches documents without a stored value.
+- **With no other filter and unrestricted read access (the leaderboard path).** The page is read straight from the Redis index, with one small database query to confirm the ids and one count. It falls back to the general path when equal scores straddle a page boundary, the page reaches documents without a stored value, or an indexed id no longer exists.
 
-`totalDocs` and the page fields are exact in every path.
+`totalDocs` and the page fields are exact in every path. As in Payload, `pagination: false` still honors a `limit`.
 
 ## Limits and maintenance
 

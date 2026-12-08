@@ -24,6 +24,8 @@ Matching ids come from one id-only database query with access applied, KV scores
 
 A KV field must be the first sort key; the remaining keys break ties. `totalDocs` and page fields are exact on every path.
 
+Equal scores without further keys keep Payload's default order (`defaultSort`, else newest first), the same on the id-list and database-first paths. As in Payload, `pagination: false` still honors a `limit`.
+
 With other filters, sorting goes [[querying#Database-first]]. With no other filter and unrestricted read access, [[src/query/database-first.ts#leaderboard]] reads the page straight from the Redis index, confirms the ids with one database query, and counts once.
 
 The leaderboard path falls back to the general path when equal scores straddle a page boundary, when the page reaches documents without a stored value, or when an indexed id is stale.

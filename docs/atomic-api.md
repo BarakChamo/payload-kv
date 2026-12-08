@@ -61,7 +61,7 @@ When access is overridden, the plugin still checks that the document exists (one
 
 ## REST
 
-Mounted on every collection with KV fields (turn off with `endpoints: false`). Access is always enforced.
+Mounted on every collection with KV fields (turn off with `endpoints: false`). Access is always enforced. A `limit` or `offset` that isn't a non-negative integer is a 400; an id the collection could never hold (such as text for a numeric id) is a 404.
 
 ```text
 GET  /api/posts/:id/kv/views
