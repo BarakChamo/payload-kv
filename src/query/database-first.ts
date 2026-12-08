@@ -1,5 +1,6 @@
 import type { PayloadRequest, Where } from 'payload'
 
+import { chunk } from '../collections/commands.js'
 import { KVQueryError } from '../collections/where.js'
 import type { KVCommand, ScoreBound } from '../drivers/types.js'
 import { toNumber } from '../drivers/types.js'
@@ -150,10 +151,25 @@ const regionBounds = (desc: boolean, dflt: null | number): [ScoreBound, ScoreBou
 	return desc ? [`(${dflt}`, '+inf'] : ['-inf', `(${dflt}`]
 }
 
+/** @description How many of these ids the database holds: id-only counts of up to 1000 ids each. */
+const existing = async (ctx: QueryContext, req: PayloadRequest, ids: string[]): Promise<number> => {
+	const counts = await Promise.all(
+		chunk(ids, 1000).map(async (part) =>
+			req.payload.db.count({
+				collection: ctx.slug as never,
+				req,
+				where: { id: { in: castIDsOf(ctx, part) } },
+			}),
+		),
+	)
+	return counts.reduce((n, c) => n + c.totalDocs, 0)
+}
+
 /**
  * @description Leaderboard fast path: no other filter and unrestricted read access → read the page straight
  * from the Redis index. Returns undefined (general path) when the page reaches documents without
- * a stored value, when equal scores straddle a page boundary, or when an indexed id is stale.
+ * a stored value, when equal scores straddle a page boundary, or when an indexed id on or before
+ * the page is stale.
  */
 export const leaderboard = async (
 	ctx: QueryContext,
@@ -172,13 +188,15 @@ export const leaderboard = async (
 	const key = indexKeyOf(ctx, def)
 	// One item before the page, to detect boundary ties
 	const from = Math.max(0, offset - 1)
-	const [regionSize, ids] = (await ctx.service.driver.exec([
+	// Every rank up to the page: a stale id before it would shift the page
+	const [regionSize, ranked] = (await ctx.service.driver.exec([
 		['zcount', key, min, max],
-		['zrangebyscore', key, min, max, { count: need + 1 - from, offset: from, rev: desc }],
+		['zrangebyscore', key, min, max, { count: need + 1, offset: 0, rev: desc }],
 	])) as [number, string[]]
-	if (regionSize < need || ids.length === 0) {
+	if (regionSize < need || ranked.length === 0) {
 		return undefined
 	}
+	const ids = ranked.slice(from)
 	const [raw] = (await ctx.service.driver.exec([['zmscore', key, ...ids]])) as [unknown[]]
 	const s = raw.map((v) => toNumber(v))
 	const first = offset > 0 ? 1 : 0
@@ -191,7 +209,7 @@ export const leaderboard = async (
 	}
 	const pageIds = ids.slice(first, last + 1)
 	const pageScores = new Map(pageIds.map((id, i) => [id, s[first + i] ?? 0]))
-	const [found, count] = await Promise.all([
+	const [found, count, before] = await Promise.all([
 		args.req.payload.db.find({
 			collection: ctx.slug as never,
 			limit: 0,
@@ -206,9 +224,10 @@ export const leaderboard = async (
 			req: args.req,
 			where: {},
 		}),
+		existing(ctx, args.req, ranked.slice(0, offset)),
 	])
 	const dbOrder = (found.docs as { id: number | string }[]).map((d) => String(d.id))
-	if (dbOrder.length !== pageIds.length) {
+	if (dbOrder.length !== pageIds.length || before !== offset) {
 		return undefined
 	}
 	// Equal scores inside the page keep the database tie-break order (same as the general path)

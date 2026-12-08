@@ -22,6 +22,9 @@ const SEED: [string, number, string, boolean, number | null][] = [
 /** @description The id of the seeded post with this title. */
 const id = (title: string) => defined(ids[title], `seeded post ${title}`)
 
+/** @description An id no post has, in the database's id format (number or ObjectId). */
+const missingID = () => (typeof id('a') === 'number' ? '999999' : 'ffffffffffffffffffffffff')
+
 const seed = async () => {
 	const kv = getKV(t.payload)
 	for (const [title, views, category, published, score] of SEED) {
@@ -245,6 +248,17 @@ describe('sort by KV fields', () => {
 		const body = (await res.json()) as TitlesPage
 		expect(body.docs.map((d) => d.title)).toStrictEqual(['a', 'e'])
 		expect(body.totalDocs).toBe(4)
+	})
+
+	test('the leaderboard path skips stale ids ranked before the page', async () => {
+		const stale = missingID()
+		const key = `${t.prefix}:v1:i:posts:views`
+		await t.driver.exec([['zadd', key, 1000, stale]])
+		try {
+			await expect(titles({ limit: 1, page: 2, sort: '-views' })).resolves.toStrictEqual(['a'])
+		} finally {
+			await t.driver.exec([['zrem', key, stale]])
+		}
 	})
 
 	test('KV sort must be the first key and indexed', async () => {
