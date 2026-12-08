@@ -65,6 +65,6 @@ Results on 2026-12-01:
 ## Notes
 
 - The local `serverless-redis-http` proxy runs every request on one shared Redis connection, so the test helper serializes requests to it. Hosted Upstash isolates requests and isn't serialized.
-- The Cloudflare integration matrix uses an in-process namespace with the Workers KV API (`test/helpers/workersKV.ts`). Miniflare's Node proxy opens a new local connection for every KV call, and the matrix makes enough calls to exhaust local ports. The real runtime is covered by `test/unit/miniflare.test.ts`; `CF_MINIFLARE=1` runs the whole matrix on Miniflare if you want it.
+- The Cloudflare integration matrix uses an in-process namespace with the Workers KV API (`test/helpers/workers-kv.ts`). Miniflare's Node proxy opens a new local connection for every KV call, and the matrix makes enough calls to exhaust local ports. The real runtime is covered by `test/unit/miniflare.test.ts`; `CF_MINIFLARE=1` runs the whole matrix on Miniflare if you want it.
 - The memory and Cloudflare TTL tests fake the clock (`vi.useFakeTimers({ toFake: ['Date'] })`). With Redis, expiry is simulated by deleting the key.
 - Local servers run behind portless: the dev app at `payload-kv.localhost`, e2e at `payload-kv-e2e.localhost`, Redis at `srh.payload-kv.localhost`. In CI or with `PORTLESS=0`, plain ports are used.
