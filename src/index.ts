@@ -1,7 +1,7 @@
 export { kvPlugin } from './plugin.js'
 export { kvCounter, kvJoin, kvList, kvRef, kvSet, kvSetHas, kvValue } from './fields.js'
 export { getKV, KVApi } from './api/ops.js'
-export type { KVListResult, KVOpArgs } from './api/ops.js'
+export type { KVConditionalArgs, KVConditionalResult, KVListResult, KVOpArgs } from './api/ops.js'
 export { payloadKVAdapter } from './builtin.js'
 export { memoryDriver } from './drivers/memory.js'
 export type { MemoryDriver, MemoryDriverOptions } from './drivers/memory.js'

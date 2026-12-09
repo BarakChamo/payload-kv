@@ -17,19 +17,45 @@ await kv.set({ collection: 'posts', id, field: 'banner', value: 'Sale' })
 await kv.get({ collection: 'posts', id, field: 'views' })
 ```
 
-| Operation                           | Fields                 | What it does                                                                    |
-| ----------------------------------- | ---------------------- | ------------------------------------------------------------------------------- |
-| `get`                               | all                    | Reads the value (lists: the newest `readLimit` items)                           |
-| `incr({ by })`                      | `kvCounter`            | Adds `by` (default 1), clamped to `min`/`max`; returns the new value            |
-| `set({ value })`, `clear`           | `kvCounter`, `kvValue` | Overwrites or removes the value                                                 |
-| `push({ item })`                    | `kvList`               | Adds an item at the front, trims to `max`; returns it with `id` and `createdAt` |
-| `list({ offset, limit })`           | `kvList`               | Pages through the list: `{ items, total, offset, hasMore }`                     |
-| `remove({ member })`                | `kvList`, `kvSet`      | Removes a list item by id, or a set member                                      |
-| `add`, `toggle`, `has({ member? })` | `kvSet`                | Membership; `member` defaults to the current user                               |
-| `members`                           | `kvSet`                | All members                                                                     |
-| `ttl`                               | `kvValue`              | Seconds until the value expires                                                 |
+| Operation                           | Fields                 | What it does                                                                            |
+| ----------------------------------- | ---------------------- | --------------------------------------------------------------------------------------- |
+| `get`                               | all                    | Reads the value (lists: the newest `readLimit` items)                                   |
+| `incr({ by })`                      | `kvCounter`            | Adds `by` (default 1), clamped to `min`/`max`; returns the new value                    |
+| `set({ value })`, `clear`           | `kvCounter`, `kvValue` | Overwrites or removes the value                                                         |
+| `push({ item })`                    | `kvList`               | Adds an item at the front, trims to `max`; returns it with `id` and `createdAt`         |
+| `list({ offset, limit })`           | `kvList`               | Pages through the list: `{ items, total, offset, hasMore }`                             |
+| `remove({ member })`                | `kvList`, `kvSet`      | Removes a list item by id, or a set member                                              |
+| `add`, `toggle`, `has({ member? })` | `kvSet`                | Membership; `member` defaults to the current user                                       |
+| `members`                           | `kvSet`                | All members                                                                             |
+| `ttl`                               | `kvValue`              | Seconds until the value expires                                                         |
+| `setIf({ expected, value })`        | `kvValue`              | Sets the value only if the stored one equals `expected`; returns `{ updated, current }` |
+| `clearIf({ expected })`             | `kvValue`              | Removes the value only if the stored one equals `expected`                              |
+| `touch({ ttl? })`                   | `kvValue`              | Restarts the expiry (the field's `ttl`, or `ttl`) without rewriting; `false` when empty |
 
 Collection slugs autocomplete from your generated Payload types.
+
+## Leases and conditional writes
+
+`setIf` and `clearIf` check and write in one atomic step, so two devices can't both claim a value and a device that lost it can't remove the new owner's. `expected` is compared with the stored value as JSON; `null` (or leaving it out) means "no value". The result says whether the write ran, and `current` is the stored value after it, so a caller that lost learns who holds it.
+
+```ts
+const kv = getKV(payload)
+const at = { collection: 'users', id: userId, field: 'playbackLease' }
+const mine = { device: deviceId, playbackId }
+
+await kv.setIf({ ...at, expected: null, value: mine }) // claim: only if nobody holds it
+await kv.setIf({ ...at, expected: mine, value: mine }) // heartbeat: still mine? restart its TTL
+await kv.clearIf({ ...at, expected: mine }) // release: only my own lease
+await kv.touch(at) // restart the TTL, whoever holds it (one EXPIRE)
+```
+
+They work on `kvValue` fields, keep the field's TTL, index and [sync](sync.md) mark in step, and need an atomic driver: on Cloudflare KV they're refused unless `allowNonAtomic` is set, and then two writers can still both win. Writes need the same access as `set` (`clearIf` as `clear`), and `touch` as `set`.
+
+A lease the documents never need to show can be a `hidden` KV field: document reads then skip it entirely (no KV read), while `getKV(payload)` and the REST and GraphQL operations still read and write it under their own access rules.
+
+```ts
+kvValue({ name: 'playbackLease', type: 'json', ttl: '90s', hidden: true })
+```
 
 ## Access control
 
@@ -70,6 +96,9 @@ GET  /api/posts/:id/kv/likes?member=<userId>
 POST /api/posts/:id/kv/views/incr        { "by": 1 }
 POST /api/posts/:id/kv/banner/set        { "value": "Sale" }
 POST /api/posts/:id/kv/comments/push     { "item": { "body": "Nice!" } }
+POST /api/posts/:id/kv/banner/setIf      { "expected": null, "value": "Sale" }   → { updated, current }
+POST /api/posts/:id/kv/banner/clearIf    { "expected": "Sale" }
+POST /api/posts/:id/kv/banner/touch      { "ttl": "10m" }   → { touched }
 POST /api/posts/:id/kv/{clear|remove|add|toggle}
 ```
 
@@ -83,4 +112,4 @@ mutation {
 }
 ```
 
-Ops: `get`, `incr`, `set`, `clear`, `push`, `list`, `add`, `remove`, `toggle`, `has`. Arguments: `by`, `value`, `item`, `member`, `offset`, `limit`.
+Ops: `get`, `incr`, `set`, `clear`, `setIf`, `clearIf`, `touch`, `push`, `list`, `add`, `remove`, `toggle`, `has`. Arguments: `by`, `value`, `expected`, `ttl`, `item`, `member`, `offset`, `limit`.

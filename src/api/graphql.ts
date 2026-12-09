@@ -1,7 +1,10 @@
 import type { ValueNode } from 'graphql'
 import type { GraphQLExtension, PayloadRequest } from 'payload'
 
+import type { Duration } from '../utils/duration.js'
+import type { KVApi } from './ops.js'
 import { getKV } from './ops.js'
+import type { KVOpArgs } from './types.js'
 
 /** @description The `graphql` module Payload passes to a GraphQL extension. */
 type GQL = Parameters<GraphQLExtension>[0]
@@ -10,6 +13,7 @@ type GQL = Parameters<GraphQLExtension>[0]
 type KVMutationArgs = {
 	by?: null | number
 	collection: string
+	expected?: unknown
 	field: string
 	id: string
 	item?: unknown
@@ -17,6 +21,7 @@ type KVMutationArgs = {
 	member?: null | string
 	offset?: null | number
 	op: string
+	ttl?: unknown
 	value?: unknown
 }
 
@@ -34,6 +39,29 @@ const parseLiteral = (gql: GQL, ast: ValueNode): unknown => {
 		return ast.values.map((v) => parseLiteral(gql, v))
 	}
 	return null
+}
+
+type Base = Pick<KVOpArgs, 'collection' | 'field' | 'id' | 'overrideAccess' | 'req'>
+
+const orUndefined = <T>(value: null | T | undefined): T | undefined => value ?? undefined
+
+/** @description The `kv` mutation's operations, by `op`. */
+const OPS: Record<string, (kv: KVApi, base: Base, args: KVMutationArgs) => Promise<unknown>> = {
+	add: async (kv, base, args) => kv.add({ ...base, member: orUndefined(args.member) }),
+	clear: async (kv, base) => kv.clear(base).then(() => true),
+	clearIf: async (kv, base, args) => kv.clearIf({ ...base, expected: args.expected }),
+	get: async (kv, base) => kv.get(base),
+	has: async (kv, base, args) => kv.has({ ...base, member: orUndefined(args.member) }),
+	incr: async (kv, base, args) => kv.incr({ ...base, by: args.by ?? 1 }),
+	list: async (kv, base, args) =>
+		kv.list({ ...base, limit: orUndefined(args.limit), offset: orUndefined(args.offset) }),
+	push: async (kv, base, args) => kv.push({ ...base, item: args.item as Record<string, unknown> }),
+	remove: async (kv, base, args) => kv.remove({ ...base, member: orUndefined(args.member) }),
+	set: async (kv, base, args) => kv.set({ ...base, value: args.value }),
+	setIf: async (kv, base, args) =>
+		kv.setIf({ ...base, expected: args.expected, value: args.value }),
+	toggle: async (kv, base, args) => kv.toggle({ ...base, member: orUndefined(args.member) }),
+	touch: async (kv, base, args) => kv.touch({ ...base, ttl: orUndefined(args.ttl as Duration) }),
 }
 
 /**
@@ -54,6 +82,7 @@ export const kvMutations = (graphQL: GQL) => {
 			args: {
 				by: { type: graphQL.GraphQLFloat },
 				collection: { type: new graphQL.GraphQLNonNull(graphQL.GraphQLString) },
+				expected: { type: JSONScalar },
 				field: { type: new graphQL.GraphQLNonNull(graphQL.GraphQLString) },
 				id: { type: new graphQL.GraphQLNonNull(graphQL.GraphQLString) },
 				item: { type: JSONScalar },
@@ -61,11 +90,11 @@ export const kvMutations = (graphQL: GQL) => {
 				member: { type: graphQL.GraphQLString },
 				offset: { type: graphQL.GraphQLInt },
 				op: { type: new graphQL.GraphQLNonNull(graphQL.GraphQLString) },
+				ttl: { type: JSONScalar },
 				value: { type: JSONScalar },
 			},
 			resolve: async (_root: unknown, args: KVMutationArgs, context: { req: PayloadRequest }) => {
 				const req = context.req
-				const kv = getKV(req.payload)
 				const base = {
 					collection: args.collection,
 					field: args.field,
@@ -73,46 +102,11 @@ export const kvMutations = (graphQL: GQL) => {
 					overrideAccess: false,
 					req,
 				}
-				switch (args.op) {
-					case 'get': {
-						return kv.get(base)
-					}
-					case 'incr': {
-						return kv.incr({ ...base, by: args.by ?? 1 })
-					}
-					case 'set': {
-						return kv.set({ ...base, value: args.value })
-					}
-					case 'clear': {
-						await kv.clear(base)
-						return true
-					}
-					case 'push': {
-						return kv.push({ ...base, item: args.item as Record<string, unknown> })
-					}
-					case 'list': {
-						return kv.list({
-							...base,
-							limit: args.limit ?? undefined,
-							offset: args.offset ?? undefined,
-						})
-					}
-					case 'add': {
-						return kv.add({ ...base, member: args.member ?? undefined })
-					}
-					case 'remove': {
-						return kv.remove({ ...base, member: args.member ?? undefined })
-					}
-					case 'toggle': {
-						return kv.toggle({ ...base, member: args.member ?? undefined })
-					}
-					case 'has': {
-						return kv.has({ ...base, member: args.member ?? undefined })
-					}
-					default: {
-						throw new Error(`[payload-kv] unknown op "${args.op}"`)
-					}
+				const run = Object.hasOwn(OPS, args.op) ? OPS[args.op] : undefined
+				if (!run) {
+					throw new Error(`[payload-kv] unknown op "${args.op}"`)
 				}
+				return run(getKV(req.payload), base, args)
 			},
 			type: JSONScalar,
 		},

@@ -2,7 +2,7 @@
 
 Counters, lists and sets change through atomic operations rather than document saves: one KV command per write, no database write, no lost concurrent updates.
 
-[[src/api/ops.ts#KVApi]], returned by [[src/api/ops.ts#getKV]], implements every operation: `get`, `incr`, `set`, `clear`, `push`, `list`, `remove`, `add`, `toggle`, `has`, `members` and `ttl`. It also hosts maintenance: `sync`, `prune`, `reindex` and `reindexCollection`.
+[[src/api/ops.ts#KVApi]], returned by [[src/api/ops.ts#getKV]], implements every operation: `get`, `incr`, `set`, `clear`, `setIf`, `clearIf`, `touch`, `push`, `list`, `remove`, `add`, `toggle`, `has`, `members` and `ttl`. It also hosts maintenance: `sync`, `prune`, `reindex` and `reindexCollection`.
 
 ## One command per write
 
@@ -11,6 +11,14 @@ Each write is a single atomic command, so the value, its index and its sync dirt
 `incr`, set membership changes and list item removal run as server-side scripts ([[src/drivers/scripts.ts#LUA_SCRIPTS]]). The `incr` script increments, clamps to `min`/`max`, updates the index and marks the document dirty for [[sync]] in one step. Large and float counters keep full precision.
 
 [[src/api/guards.ts#assertAtomic]] refuses counter, list and set writes on drivers without atomic support unless `allowNonAtomic` is set. See [[drivers#Cloudflare Workers KV]].
+
+## Conditional writes
+
+`setIf` and `clearIf` write a `kvValue` only if its stored value equals `expected`, for leases and single-owner state.
+
+[[src/api/conditional.ts#conditionalWrite]] sends one `guarded` command: an `equals` guard on the field's key (the encoded `expected`, or `null` for no value) and the write with its TTL, index entry and dirty mark. That is the same guarded write KV collections use, so the check and the write are atomic on Redis and the memory driver. When the guard fails, a follow-up `GET` reports the current value. [[src/api/guards.ts#assertAtomic]] refuses them on non-atomic drivers unless `allowNonAtomic` is set.
+
+[[src/api/conditional.ts#touchValue]] restarts a value's expiry with one `EXPIRE`, using the field's `ttl` unless one is passed. Access checks use the `set` operation (`clear` for `clearIf`), so `writeAccess` sees no new operation names.
 
 ## Writes ignore transactions
 

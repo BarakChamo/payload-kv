@@ -57,7 +57,9 @@ const params = (req: PayloadRequest, slug: string) => ({
  * /api/{slug}/:id/kv/:field/clear POST /api/{slug}/:id/kv/:field/push { item } POST
  * /api/{slug}/:id/kv/:field/remove { member } (list item id or set member) POST
  * /api/{slug}/:id/kv/:field/add { member? } (defaults to the current user) POST
- * /api/{slug}/:id/kv/:field/toggle { member? }
+ * /api/{slug}/:id/kv/:field/toggle { member? } POST /api/{slug}/:id/kv/:field/setIf { expected,
+ * value } POST /api/{slug}/:id/kv/:field/clearIf { expected } POST /api/{slug}/:id/kv/:field/touch
+ * { ttl? }
  */
 export const collectionEndpoints = (slug: string): Endpoint[] => [
 	{
@@ -98,6 +100,15 @@ export const collectionEndpoints = (slug: string): Endpoint[] => [
 				case 'clear': {
 					await kv.clear(p)
 					return jsonResponse({ ok: true })
+				}
+				case 'setIf': {
+					return jsonResponse(await kv.setIf({ ...p, expected: body.expected, value: body.value }))
+				}
+				case 'clearIf': {
+					return jsonResponse(await kv.clearIf({ ...p, expected: body.expected }))
+				}
+				case 'touch': {
+					return jsonResponse({ touched: await kv.touch({ ...p, ttl: body.ttl as never }) })
 				}
 				case 'push': {
 					return jsonResponse(

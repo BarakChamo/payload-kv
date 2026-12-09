@@ -20,6 +20,7 @@ The flush runs on the next macrotask (`setImmediate` on Node), after every docum
 Reads that cannot affect the response are never sent.
 
 - Fields left out by `select` are not read. The hidden kvRef and snapshot columns those fields need are still selected, through `forceSelect` on Payload 3 or a `select` function on Payload 4 ([[src/collection-hooks.ts#forceSelect]]).
+- `hidden` fields are not read unless `showHiddenFields` is set, so state only the atomic API uses costs document reads nothing.
 - Fields the user may not read are not read. A field's `access.read` receives the document.
 - **Auth lookups.** Payload runs a full `findByID` of the user on every authenticated request. With `skipKVOnAuth` (the default), [[src/field-hooks.ts#skipForAuth]] detects that lookup (an auth collection, `overrideAccess`, no user, a non-Local API) and skips KV fields, so `req.user` never carries KV values. `'local'` drops the API condition, for auth libraries such as Better Auth that load users through the Local API. `context.skipKV` overrides the decision either way, per call.
 - **No driver.** With the unconfigured driver (see [[drivers#Driver selection]]) KV fields of database documents read as empty, so pages keep rendering.

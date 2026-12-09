@@ -31,10 +31,14 @@ export const memberOf = (
 }
 
 /** @description Throws when the driver has no atomic operations and they were not opted out of. */
-export const assertAtomic = (service: KVService, def: KVFieldDef): void => {
+export const assertAtomic = (
+	service: KVService,
+	def: KVFieldDef,
+	what = `${def.kind} fields`,
+): void => {
 	if (!service.driver.capabilities.atomic && !service.options.allowNonAtomic) {
 		throw new KVError(
-			`the ${service.driver.name} driver has no atomic operations; set allowNonAtomic: true to use ${def.kind} fields`,
+			`the ${service.driver.name} driver has no atomic operations; set allowNonAtomic: true to use ${what}`,
 		)
 	}
 }

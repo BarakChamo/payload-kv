@@ -5,6 +5,8 @@
 ### Features
 
 - **`jobs: false`** registers neither the `payload-kv-sync` nor the `payload-kv-prune` job task, so Payload doesn't add its jobs collection and global to your database. Run sync and prune from your own cron (`getKV(payload).sync()` / `.prune()` or `/api/_kv/sync` / `/api/_kv/prune`). It can't be combined with `sync.schedule`. See [Configuration](docs/configuration.md).
+- **`setIf` / `clearIf`** write or remove a `kvValue` only if its stored value is the one you expect, in one atomic step, returning `{ updated, current }`. Two devices can't both claim a lease, and a device that lost it can't release the new owner's. Also over REST (`/setIf`, `/clearIf`) and GraphQL. See [Leases and conditional writes](docs/atomic-api.md#leases-and-conditional-writes).
+- **`touch`** restarts a `kvValue`'s expiry (its own `ttl`, or one you pass) with a single `EXPIRE`, without rewriting the value. Also over REST and GraphQL.
 - **`skipKVOnAuth: 'local'`** also skips KV fields when the Local API reads an auth collection with `overrideAccess` and no user, as Better Auth does on every session lookup. Per call, `context: { skipKV: true | false }` skips or forces KV reads. See [Skipping KV reads](docs/configuration.md#skipping-kv-reads).
 
 ### Fixes
