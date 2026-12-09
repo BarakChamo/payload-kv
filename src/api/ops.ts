@@ -1,19 +1,23 @@
 import type { Payload, PayloadRequest } from 'payload'
-import { Forbidden } from 'payload'
 
 import type { KVCommand } from '../drivers/types.js'
 import { decodeValue, encodeValue, toNumber } from '../drivers/types.js'
 import type { KVService } from '../service.js'
 import { getService } from '../service.js'
 import type { KVFieldDef } from '../types.js'
+import type { Duration } from '../utils/duration.js'
 import { ulid } from '../utils/ulid.js'
+import type { KVConditionalArgs, KVConditionalResult } from './conditional.js'
+import { conditionalWrite, touchValue } from './conditional.js'
 import { KVError } from './errors.js'
 import { assertAtomic, dirtyKeyOf, expectKind, indexKeyOf, memberOf } from './guards.js'
 import { pruneStores, reindexField, reindexStore } from './maintenance.js'
+import { setMembership } from './members.js'
 import type { ResolveContext } from './resolve.js'
 import { resolveTarget } from './resolve.js'
 import type { KVListResult, KVOpArgs } from './types.js'
 
+export type { KVConditionalArgs, KVConditionalResult } from './conditional.js'
 export type { KVListResult, KVOpArgs } from './types.js'
 
 /** @description The Local API for KV fields. Get it with `getKV(payload)`. */
@@ -161,7 +165,7 @@ export class KVApi {
 	 * user's id.
 	 */
 	public async add(args: KVOpArgs & { member?: number | string | undefined }): Promise<boolean> {
-		const { changed } = await this.setMembership(args, 'add')
+		const { changed } = await setMembership(this.ctx, args, 'add')
 		return changed
 	}
 
@@ -188,7 +192,7 @@ export class KVApi {
 			])
 			return Number(removed) > 0
 		}
-		const { changed } = await this.setMembership(args, 'remove')
+		const { changed } = await setMembership(this.ctx, args, 'remove')
 		return changed
 	}
 
@@ -197,7 +201,7 @@ export class KVApi {
 	 * membership after the toggle.
 	 */
 	public async toggle(args: KVOpArgs & { member?: number | string | undefined }): Promise<boolean> {
-		const { isMember } = await this.setMembership(args, 'toggle')
+		const { isMember } = await setMembership(this.ctx, args, 'toggle')
 		return isMember
 	}
 
@@ -227,35 +231,24 @@ export class KVApi {
 	}
 
 	/**
-	 * @description Set add / remove / toggle with the member count index and dirty mark, as one
-	 * atomic script.
+	 * @description Sets a value field only if its stored value equals `expected` (`null`: only if it has
+	 * none), in one atomic write. Returns whether it ran, and the stored value.
 	 */
-	private async setMembership(
-		args: KVOpArgs & { member?: number | string | undefined },
-		op: 'add' | 'remove' | 'toggle',
-	): Promise<{ changed: boolean; isMember: boolean }> {
-		const r = await resolveTarget(this.ctx, args, op, args.member)
-		expectKind(r, 'set')
-		assertAtomic(this.service, r.def)
-		if (
-			!r.overrideAccess &&
-			args.member !== undefined &&
-			(!r.req.user || String(args.member) !== String(r.req.user.id))
-		) {
-			// With access enforced, users may only add/remove themselves (anonymous: nobody)
-			throw new Forbidden(r.req.t)
-		}
-		const member = memberOf(args, r.req)
-		const [result] = await this.write([
-			[
-				'script',
-				'set_member',
-				[r.key, r.def.index ? indexKeyOf(this.service, r) : '', dirtyKeyOf(this.service, r)],
-				[String(r.id), member, op],
-			],
-		])
-		const [changed, isMember] = (result as [number, number] | undefined) ?? [0, 0]
-		return { changed: Boolean(changed), isMember: Boolean(isMember) }
+	public async setIf(args: KVConditionalArgs & { value: unknown }): Promise<KVConditionalResult> {
+		return conditionalWrite(this.ctx, args, 'set')
+	}
+
+	/** @description Removes a value field only if its stored value equals `expected` (atomic). */
+	public async clearIf(args: KVConditionalArgs): Promise<KVConditionalResult> {
+		return conditionalWrite(this.ctx, { ...args, value: null }, 'clear')
+	}
+
+	/**
+	 * @description Restarts a value field's TTL (its own, or `ttl`) without rewriting it. False when
+	 * empty.
+	 */
+	public async touch(args: KVOpArgs & { ttl?: Duration | undefined }): Promise<boolean> {
+		return touchValue(this.ctx, args)
 	}
 
 	// ---------------------------------------------------------------------------

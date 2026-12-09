@@ -37,7 +37,7 @@ Counters, lists and sets change through the [atomic API](atomic-api.md), never t
 
 KV fields take the Payload options you'd expect:
 
-- **Every KV field:** `label`, `admin`, `access.read`, `hidden`, `custom` and `hooks`. The field's own `afterRead` hooks receive the KV value. A `hidden` field is left out of responses (unless `showHiddenFields`) and not read from KV.
+- **Every KV field:** `label`, `admin`, `access.read`, `hidden`, `custom` and `hooks`. The field's own `afterRead` hooks receive the KV value. A `hidden` field is left out of responses (unless `showHiddenFields`) and not read from KV, which suits state only the [atomic API](atomic-api.md#leases-and-conditional-writes) uses, such as leases.
 - **`kvValue`** is written through documents, so it also takes:
   - `required` and `validate`. The field type's built-in validation (email format, select options) applies by default. As on any Payload field, a custom `validate` replaces the built-in one, including the `required` check.
   - `access.create` and `access.update`.

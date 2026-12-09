@@ -151,6 +151,14 @@ A field's own `afterRead` hooks see the KV value, `required`, `validate` and `ha
 
 `incr` stays correct under concurrency; set and clear, list paging and trimming, set membership and `likedByMe` work, and access and `writeAccess` apply ([[atomic-api]]).
 
+### Conditional writes and touch
+
+`setIf` and `clearIf` change only the value they expect, eight concurrent claims produce one winner, indexes follow, `touch` sends one `EXPIRE`, and REST and GraphQL apply update access ([[atomic-api#Conditional writes]]).
+
+### Hidden KV fields
+
+A `hidden` KV field sends no KV read when its documents are read, while `getKV(payload).get` still returns it ([[read-path#Skipped reads]]).
+
 ### Atomic REST
 
 The REST endpoints apply access control, and viewers cannot touch documents they cannot read ([[atomic-api#REST and GraphQL]]).
