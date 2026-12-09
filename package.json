@@ -1,6 +1,6 @@
 {
 	"name": "payload-kv",
-	"version": "0.4.0",
+	"version": "0.5.0",
 	"description": "Redis / KV-backed fields and collections for Payload CMS (v3 and v4): counters, feeds, TTL data — queryable, access-controlled and populated alongside your SQL data",
 	"keywords": [
 		"cloudflare-kv",
