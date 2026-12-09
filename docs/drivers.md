@@ -15,7 +15,7 @@ Without a `driver` option, `kvPlugin()` picks one from the environment:
 
 1. **Upstash** when `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are set, or Vercel's `KV_REST_API_URL` and `KV_REST_API_TOKEN` (which the Upstash for Vercel integration sets). When both pairs are set, the one with both its URL and token wins.
 2. **Memory** when `NODE_ENV` is `development` or `test`, with a warning. That's enough for local development and CI.
-3. **Nothing** anywhere else, including production and an unset `NODE_ENV`. The config still loads, so builds and type generation work. But the missing variables are logged at startup, and every KV operation fails with an error naming them, so your data is never silently kept in memory.
+3. **Nothing** anywhere else, including production and an unset `NODE_ENV`. The config still loads, so builds and type generation work. The missing variables are logged at startup. Database documents still load, with their KV fields left empty, so pages that show them keep working. Writing KV values, the atomic API and KV collections fail with an error naming the variables, so your data is never silently kept in memory. A KV field saved with a document is written after the database commit, so that failure is logged rather than thrown.
 
 Pass `driver` yourself for Cloudflare, an Upstash database other than the default one, or anything else.
 

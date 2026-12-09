@@ -101,6 +101,12 @@ jobs:
       # setup-bun needs unzip, which the image doesn't have
       - run: npm install -g bun@1.4.5
       - run: bun install --frozen-lockfile
+      # A production build (Turbopack) of the dev app against dist/, as an app installing the package
+      # builds it: catches code only a bundler rejects, such as a missing named export
+      - if: matrix.payload == '4'
+        run: npm run dev:build
+      - if: matrix.payload == '3'
+        run: scripts/test-payload3.sh build
       - if: matrix.payload == '4'
         run: npm run test:e2e
       - if: matrix.payload == '3'

@@ -18,15 +18,22 @@ export const isID = (value: unknown): value is number | string =>
 const docOf = ({ data, siblingData }: HookArgs): Doc | undefined => data ?? siblingData
 
 /**
- * @description True while Payload resolves `req.user` (JWT / API key strategies run a full findByID
- * of the user).
+ * @description Whether a read skips KV for the auth setting: Payload resolving `req.user` (JWT / API
+ * key strategies run a full findByID of the user), and with `'local'` any read of an auth
+ * collection with overrideAccess and no user (Better Auth loads sessions that way).
+ * `context.skipKV` overrides both ways.
  */
-const isAuthLookup = (args: HookArgs): boolean => {
+const skipForAuth = (mode: KVService['options']['skipKVOnAuth'], args: HookArgs): boolean => {
 	const { req } = args
+	const forced = req.context.skipKV
+	if (typeof forced === 'boolean') {
+		return forced
+	}
+	if (mode === false || !args.collection?.auth || !args.overrideAccess || req.user) {
+		return false
+	}
 	const api: string | undefined = req.payloadAPI
-	return Boolean(
-		args.collection?.auth && args.overrideAccess && !req.user && api && api !== 'local',
-	)
+	return mode === 'local' || Boolean(api && api !== 'local')
 }
 
 /**
@@ -45,8 +52,8 @@ export const rememberHook =
 	}
 
 /**
- * @description Whether the hook should leave the field empty: auth lookups and fields the user
- * can't read.
+ * @description Whether the hook should leave the field empty: no driver, auth lookups and fields
+ * the user can't read.
  */
 const skipRead = async (
 	service: KVService,
@@ -55,7 +62,11 @@ const skipRead = async (
 	args: HookArgs,
 ): Promise<boolean> => {
 	const { collection, field, overrideAccess, req, siblingData } = args
-	if (def.kind !== 'ref' && service.options.skipKVOnAuth !== false && isAuthLookup(args)) {
+	// With no driver configured, reads of database documents come back empty instead of failing the page
+	if (
+		def.kind !== 'ref' &&
+		(service.driver.name === 'unconfigured' || skipForAuth(service.options.skipKVOnAuth, args))
+	) {
 		return true
 	}
 	// Payload checks field read access after hooks run: check first so denied fields cost no KV read

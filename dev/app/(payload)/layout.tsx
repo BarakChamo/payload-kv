@@ -1,3 +1,4 @@
+import type { Viewport } from 'next'
 import type { ServerFunctionClient } from 'payload'
 
 import '@payloadcms/next/css'
@@ -9,11 +10,14 @@ import React from 'react'
 import { importMap } from './admin/importMap.js'
 import './custom.css'
 
-// Works on Payload 3 and 4: `generatePayloadViewport` only exists in v4.
+// Works on Payload 3 and 4: `generatePayloadViewport` only exists in v4. Read with Reflect.get, since
+// Turbopack fails the build on a member access to an export the module doesn't have.
 const { handleServerFunctions, RootLayout } = payloadLayouts
-export const generateViewport = (payloadLayouts as Record<string, unknown>).generatePayloadViewport as
-  | (() => unknown)
+const payloadViewport = Reflect.get(payloadLayouts, 'generatePayloadViewport') as
+  | (() => Promise<Viewport>)
   | undefined
+export const generateViewport = async (): Promise<Viewport> =>
+  payloadViewport ? payloadViewport() : {}
 
 type Args = {
   children: React.ReactNode

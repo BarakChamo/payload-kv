@@ -6,6 +6,9 @@ import { memoryDriver } from '../../src/drivers/memory.js'
 import { kvCounter, kvJoin, kvPlugin, kvRef, kvSetHas, kvValue } from '../../src/index.js'
 import { apply, collectionOf, db, fieldNames, Res } from './config-fakes.js'
 
+const taskSlugs = (config: Config): string[] | undefined =>
+	config.jobs?.tasks?.map((task) => String(task.slug))
+
 // @lat: [[tests#Unit tests#Config validation]]
 describe('plugin configuration', () => {
 	test('KV collections: hidden from the db schema concerns, id/expiresAt added, versions off', () => {
@@ -17,6 +20,16 @@ describe('plugin configuration', () => {
 		expect(res).toMatchObject({ lockDocuments: false, versions: false })
 		expect(fieldNames(res)).toStrictEqual(['id', 'post', 'expiresAt'])
 		expect(fieldNames(collectionOf(config, 'posts'))).toContain('rKvRef')
+	})
+
+	test('job tasks: registered for TTLs and synced fields; `jobs: false` registers none', () => {
+		const ttl = { ...Res, custom: { kv: { ttl: 60 } } }
+		const synced = { slug: 'posts', fields: [kvCounter({ name: 'views', sync: true })] }
+		expect(taskSlugs(apply([ttl, synced]))).toStrictEqual(['payload-kv-sync', 'payload-kv-prune'])
+		expect(apply([ttl, synced], { jobs: false }).jobs).toBeUndefined()
+		expect(() => apply([synced], { jobs: false, sync: { schedule: '* * * * *' } })).toThrow(
+			/sync.schedule/u,
+		)
 	})
 
 	test('rejects unsupported KV collection features', () => {

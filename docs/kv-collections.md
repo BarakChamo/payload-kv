@@ -27,7 +27,7 @@ What works as usual: the admin UI, hooks, access control (including Where result
 | `indexes`            | fields with `index` or `unique` | Equality index for text/select/checkbox/relationship fields, range index for number/date fields                                                                                        |
 | `maxScan`            | 10,000                          | Refuse queries that would scan more unindexed documents than this, including lists with `pagination: false`                                                                            |
 
-Expired documents disappear immediately. Their index entries are cleaned up lazily, or by `getKV(payload).prune()`, the `payload-kv-prune` job task, or `/api/_kv/prune`. Cleanup works 500 documents at a time, and a page load that runs into expired documents only cleans up one such chunk. A backlog of expired documents doesn't count against `maxScan`. Cleanup only removes a document's index entries if the document is still gone, so it never touches one created again under the same id.
+Expired documents disappear immediately. Their index entries are cleaned up lazily, or by `getKV(payload).prune()`, the `payload-kv-prune` job task (not registered with `jobs: false`), or `/api/_kv/prune`. Cleanup works 500 documents at a time, and a page load that runs into expired documents only cleans up one such chunk. A backlog of expired documents doesn't count against `maxScan`. Cleanup only removes a document's index entries if the document is still gone, so it never touches one created again under the same id.
 
 ## Relationships
 

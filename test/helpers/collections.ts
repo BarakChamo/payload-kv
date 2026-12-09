@@ -1,6 +1,5 @@
 import type { CollectionConfig } from 'payload'
-
-import { kvCounter, kvJoin, kvList, kvRef, kvSet, kvSetHas, kvValue } from '../../src/index.js'
+import { kvCounter, kvJoin, kvList, kvRef, kvSet, kvSetHas, kvValue } from 'payload-kv'
 
 const role = (req: { user?: unknown }) => String((req.user as { role?: string } | null)?.role)
 const isRole =

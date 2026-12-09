@@ -1,5 +1,7 @@
 import type { Payload, PayloadRequest } from 'payload'
 
+import { payloadExport } from './version.js'
+
 type AnyFn = (...args: unknown[]) => Promise<PayloadRequest>
 
 /**
@@ -17,12 +19,11 @@ export const createLocalRequest = async (
 		user?: PayloadRequest['user']
 	} = {},
 ): Promise<PayloadRequest> => {
-	const exportsRecord = (await import('payload')) as unknown as Record<string, AnyFn | undefined>
-	const v3 = exportsRecord.createLocalReq
+	const v3 = payloadExport('createLocalReq') as AnyFn | undefined
 	if (typeof v3 === 'function') {
 		return v3(options, payload)
 	}
-	const v4 = exportsRecord.createPayloadRequest
+	const v4 = payloadExport('createPayloadRequest') as AnyFn | undefined
 	if (typeof v4 === 'function') {
 		return v4({ ...options, payload })
 	}

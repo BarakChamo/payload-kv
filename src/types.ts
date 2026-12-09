@@ -205,10 +205,7 @@ export type KVCollectionOptions = {
 export type KVPluginOptions = {
 	/** @description Also back Payload's built-in `payload.kv` store with this driver. Default `false`. */
 	builtinKV?: boolean
-	/**
-	 * @description Root KV collections, by slug. Collections can also opt in with `custom: { kv: true
-	 * | {...} }`.
-	 */
+	/** @description Root KV collections, by slug (or `custom: { kv }` on the collection). */
 	collections?: Record<string, KVCollectionOptions | true>
 	/**
 	 * @description Disable the plugin while keeping the schema stable (KV fields resolve to
@@ -225,6 +222,12 @@ export type KVPluginOptions = {
 	endpoints?: boolean
 	/** @description Add GraphQL mutations for the atomic API. Default `true`. */
 	graphQL?: boolean
+	/**
+	 * @description Register the sync / prune job tasks (adds Payload's jobs collection). `false`: run
+	 * `getKV(payload).sync()` / `.prune()` or `/api/_kv/*` yourself; not with `sync.schedule`.
+	 * Default `true`.
+	 */
+	jobs?: boolean
 	/**
 	 * @description Allow counters, lists, sets and indexes on drivers without atomic operations (Cloudflare KV).
 	 * Concurrent writes may be lost.
@@ -250,11 +253,13 @@ export type KVPluginOptions = {
 	 */
 	verifyDocuments?: boolean | { cacheTTL?: Duration }
 	/**
-	 * @description Skip KV fields while Payload loads the authenticated user (it runs a full `findByID` on every
-	 * authenticated request). `req.user`, login and `/me` responses then omit KV fields of auth
-	 * collections. Default `true`.
+	 * @description Skip KV fields while Payload loads the authenticated user (it runs a full
+	 * `findByID` on every authenticated request). `req.user`, login and `/me` responses then omit KV
+	 * fields of auth collections. `'local'` also skips Local API reads of auth collections with
+	 * `overrideAccess` and no user (Better Auth sessions). Per call, `context: { skipKV }` forces
+	 * either way. Default `true`.
 	 */
-	skipKVOnAuth?: boolean
+	skipKVOnAuth?: boolean | 'local'
 	sync?: {
 		/** @description Documents per sync batch. Default 500. */
 		batchSize?: number
@@ -263,17 +268,11 @@ export type KVPluginOptions = {
 		 * and `/api/payload-jobs/run` process unless told otherwise.
 		 */
 		queue?: string
-		/**
-		 * @description Cron expression to run the sync job via Payload's job scheduler (e.g. every 5
-		 * minutes).
-		 */
+		/** @description Cron expression to run the sync job via Payload's job scheduler. */
 		schedule?: string
 		/** @description Parallel database updates while syncing. Default 10. */
 		concurrency?: number
-		/**
-		 * @description Secret accepted by `POST /api/_kv/sync` as `Authorization: Bearer <secret>`.
-		 * Defaults to `CRON_SECRET`.
-		 */
+		/** @description Bearer secret for `/api/_kv/sync`. Defaults to `CRON_SECRET`. */
 		secret?: string
 	}
 }

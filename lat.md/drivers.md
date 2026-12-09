@@ -16,7 +16,7 @@ Without a `driver` option, [[src/resolve-driver.ts#resolveDriver]] picks one fro
 
 1. **Upstash** when `UPSTASH_REDIS_REST_*` or Vercel's `KV_REST_API_*` URL and token are set.
 2. **Memory** when `NODE_ENV` is `development` or `test`, with a warning ([[src/resolve-driver.ts#MEMORY_FALLBACK]]).
-3. **Unconfigured** anywhere else, including an unset `NODE_ENV`. The config still loads so builds and type generation work, but every KV operation fails with [[src/resolve-driver.ts#NO_DRIVER]].
+3. **Unconfigured** anywhere else, including an unset `NODE_ENV`. The config still loads so builds and type generation work, KV field reads of database documents come back empty ([[read-path#Skipped reads]]). Every other KV operation fails with [[src/resolve-driver.ts#NO_DRIVER]].
 
 The third rule exists so production data is never silently kept in process memory.
 

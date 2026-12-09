@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Features
+
+- **`jobs: false`** registers neither the `payload-kv-sync` nor the `payload-kv-prune` job task, so Payload doesn't add its jobs collection and global to your database. Run sync and prune from your own cron (`getKV(payload).sync()` / `.prune()` or `/api/_kv/sync` / `/api/_kv/prune`). It can't be combined with `sync.schedule`. See [Configuration](docs/configuration.md).
+- **`skipKVOnAuth: 'local'`** also skips KV fields when the Local API reads an auth collection with `overrideAccess` and no user, as Better Auth does on every session lookup. Per call, `context: { skipKV: true | false }` skips or forces KV reads. See [Skipping KV reads](docs/configuration.md#skipping-kv-reads).
+
+### Fixes
+
+- Next.js production builds with Turbopack no longer fail with "Export createLocalReq doesn't exist in target module". The plugin reads the exports that exist in only one Payload major with `Reflect.get`. CI now builds the dev app against the published `dist/` on Payload 3 and 4.
+- With no driver configured in production, database documents load with empty KV fields instead of failing the whole read. Writing KV values, the atomic API and KV collections still fail, and the missing variables are still logged at startup.
+
 ## 0.4.0 (2026-12-08)
 
 ### Features
