@@ -21,7 +21,7 @@ While a round runs, its ids are in flight: they sit in a per-field in-flight set
 
 A sync runs from a Payload job, a cron endpoint, or application code.
 
-- The `payload-kv-sync` job task, scheduled on `sync.queue` when `sync.schedule` is set.
+- The `payload-kv-sync` job task, scheduled on `sync.queue` when `sync.schedule` is set. `jobs: false` registers no tasks and rejects `sync.schedule`.
 - `/api/_kv/sync` with `Authorization: Bearer <secret>` (`sync.secret`, default `CRON_SECRET`), as `GET` for Vercel Cron or `POST`. Logged-in users with admin panel access may also `POST` it.
 - `getKV(payload).sync()`.
 

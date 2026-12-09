@@ -29,6 +29,12 @@ const addJobs = (
 		[...defs.values()].some((def) => isSynced(def)),
 	)
 	const anyTTL = [...kvCollections.values()].some((c) => c.ttl)
+	if (options.jobs === false) {
+		if (options.sync?.schedule) {
+			fail('`sync.schedule` runs through Payload jobs: remove it, or `jobs: false`')
+		}
+		return
+	}
 	if (!anySynced && !anyTTL) {
 		return
 	}

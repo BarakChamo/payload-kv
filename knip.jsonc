@@ -7,7 +7,6 @@
 		"src/exports/*.ts",
 		// The dev app: Next.js and the Payload CLI load these by path.
 		"dev/payload.config.ts",
-		"dev/next.config.mjs",
 		"dev/app/**/*.{ts,tsx,js}",
 		"scripts/*.ts",
 		// Each example is a self-contained app. Its modules are its public surface: a real app's client

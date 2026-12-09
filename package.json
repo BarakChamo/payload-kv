@@ -95,6 +95,7 @@
 		"redis:down": "portless compose -p payload-kv -f scripts/docker-compose.redis.yml down",
 		"prepublishOnly": "npm run build",
 		"dev:direct": "tsx scripts/dev.ts",
+		"dev:build": "npm run build && cross-env DEV_PLUGIN=dist KV_DRIVER=memory DEV_DB_FILE=build.db next build dev --turbopack",
 		"test:bench": "vitest run --project bench",
 		"release:check": "npm run check && npm pack --dry-run"
 	},

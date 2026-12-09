@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs the test suites against Payload 3 by copying the repo into .tmp/matrix-v3 and pinning all
-# Payload packages to v3. Usage: scripts/test-payload3.sh [typecheck|unit|int|e2e|all] (default: all)
+# Payload packages to v3. Usage: scripts/test-payload3.sh [typecheck|unit|int|e2e|build|all] (default: all)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 V3="${PAYLOAD3_VERSION:-3.94.2}"
@@ -41,6 +41,9 @@ case "$WHAT" in
   e2e)
     npx cross-env PAYLOAD_CONFIG_PATH=./dev/payload.config.ts payload generate:importmap >/dev/null
     E2E_PORT=3200 run npx playwright test ;;
+  build)
+    npx cross-env PAYLOAD_CONFIG_PATH=./dev/payload.config.ts payload generate:importmap >/dev/null
+    run npm run dev:build ;;
   all)
     gen_types && run npx tsc --noEmit -p tsconfig.json
     run npx vitest run --project unit

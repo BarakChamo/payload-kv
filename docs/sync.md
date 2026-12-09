@@ -26,7 +26,7 @@ A `kvValue` with a `ttl` can't be synced: the snapshot would bring expired value
 
 Pick whichever fits your hosting:
 
-- **Payload jobs:** `sync: { schedule: '*/5 * * * *' }` in the plugin options schedules the `payload-kv-sync` task on the `default` queue, the one `jobs.autoRun` and `/api/payload-jobs/run` process. Set `sync.queue` to use another (and run that queue). You can also queue the task yourself.
+- **Payload jobs:** `sync: { schedule: '*/5 * * * *' }` in the plugin options schedules the `payload-kv-sync` task on the `default` queue, the one `jobs.autoRun` and `/api/payload-jobs/run` process. Set `sync.queue` to use another (and run that queue). You can also queue the task yourself. With `jobs: false` the task isn't registered: use one of the options below.
 - **Serverless cron:** call `/api/_kv/sync` with `Authorization: Bearer $CRON_SECRET`, as `GET` (what Vercel Cron sends) or `POST`. The secret defaults to `CRON_SECRET`; set `sync.secret` to use another. Logged-in users who may open the admin panel (the admin user collection's `access.admin`) can also `POST` it.
 - **Your own code:** `await getKV(payload).sync()`.
 

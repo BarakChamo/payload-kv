@@ -121,6 +121,8 @@ Every key is namespaced by the prefix and versioned under `v1` ([[drivers#Key la
 
 Invalid KV collection features, database relationships into KV collections, misplaced KV fields and non-atomic drivers without `allowNonAtomic` are all rejected at config time ([[overview#Plugin wiring]]).
 
+Job tasks are registered only when needed, `jobs: false` registers none, and it rejects `sync.schedule`.
+
 ### Driver selection
 
 The driver comes from Upstash or Vercel KV credentials, falls back to memory only in development and tests, and is unconfigured elsewhere ([[drivers#Driver selection]]).
@@ -220,6 +222,14 @@ When the KV collection's access cannot be answered by indexes, `kvJoin` filters 
 ### Write-behind sync
 
 Sync fills snapshot columns without touching other data, hydrate-on-miss restores lost values but never cleared ones, and the job task and endpoint auth work ([[sync]]).
+
+### Skipping KV reads on auth
+
+With `skipKVOnAuth: 'local'`, a Local API read of an auth collection with `overrideAccess` and no user reads no KV, a read with a user does, and `context.skipKV` forces either way ([[read-path#Skipped reads]]).
+
+### Unconfigured driver
+
+With no driver outside development, database documents load with empty KV fields, while the atomic API and KV collections fail and document KV writes are logged ([[drivers#Driver selection]]).
 
 ### Built-in KV
 

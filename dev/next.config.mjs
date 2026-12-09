@@ -1,5 +1,16 @@
 import { withPayload } from '@payloadcms/next/withPayload'
 
+// DEV_PLUGIN=dist builds against the published package (dist/, as an app installing it would) instead of src/
+const fromDist =
+	process.env.DEV_PLUGIN === 'dist'
+		? Object.fromEntries(
+				['', '/upstash', '/vercel', '/cloudflare', '/memory'].map((sub) => [
+					`payload-kv${sub}`,
+					`../dist/${sub === '' ? 'index' : `exports${sub}`}.js`,
+				]),
+			)
+		: {}
+
 /** @type { import('next').NextConfig } */
 const nextConfig = {
 	// Portless serves the dev app at http://payload-kv.localhost (and *.payload-kv.localhost for worktrees)
@@ -16,6 +27,7 @@ const nextConfig = {
 		}
 		return webpackConfig
 	},
+	turbopack: { resolveAlias: fromDist },
 	serverExternalPackages: ['mongodb-memory-server', 'embedded-postgres', 'miniflare'],
 }
 
