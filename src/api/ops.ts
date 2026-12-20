@@ -123,15 +123,14 @@ export class KVApi {
 		}
 		const replies = await this.write(prepared.flatMap((p) => p.commands))
 		let offset = 0
-		const results: unknown[] = []
-		for (const p of prepared) {
+		const parts = prepared.map((p) => {
 			const own = replies.slice(offset, offset + p.commands.length)
-			// In order: two first writes to one lost set must not race to initialise it
-			await p.after?.(own)
-			results.push(p.result(own))
 			offset += p.commands.length
-		}
-		return results as never
+			return { own, p }
+		})
+		// Together: initialising a lost base is atomic and only the first of two takes effect
+		await Promise.all(parts.map(async ({ own, p }) => p.after?.(own)))
+		return parts.map(({ own, p }) => p.result(own)) as never
 	}
 
 	/** @description Atomically increments a counter. Returns the new value. */

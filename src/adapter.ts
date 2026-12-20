@@ -4,8 +4,9 @@ import { KVCollectionStore } from './collections/store.js'
 import type { KVCommand } from './drivers/types.js'
 import { encodeValue } from './drivers/types.js'
 import { isID } from './field-hooks.js'
-import { isSynced, refStorageName, snapshotName } from './fields.js'
+import { isCountSnapshot, isSynced, refStorageName, snapshotName } from './fields.js'
 import type { KVService } from './service.js'
+import { countOf } from './set-count.js'
 import type { KVFieldDef } from './types.js'
 
 type AnyArgs = Record<string, unknown> & {
@@ -94,14 +95,18 @@ const documentWriteCommands = (
 	return cmds
 }
 
-/** @description Only `kvValue` fields can be written through document create/update. */
+/**
+ * @description Only `kvValue` fields can be written through document create/update. A created
+ * document also gets the base (0) of its count-synced sets, so its first member write needs no
+ * snapshot read.
+ */
 const applyDocumentWrites = async (
 	service: KVService,
 	slug: string,
 	defs: Map<string, KVFieldDef>,
 	docs: unknown[],
-	data: Record<string, unknown>,
-	req: Partial<PayloadRequest> | undefined,
+	{ data, req }: { data: Record<string, unknown>; req?: Partial<PayloadRequest> | undefined },
+	created: boolean,
 ) => {
 	const writes: ValueWrite[] = []
 	for (const def of defs.values()) {
@@ -109,7 +114,8 @@ const applyDocumentWrites = async (
 			writes.push({ def, value: data[def.name] })
 		}
 	}
-	if (writes.length === 0) {
+	const counted = created ? [...defs.values()].filter((def) => isCountSnapshot(def)) : []
+	if (writes.length === 0 && counted.length === 0) {
 		return
 	}
 	// Every document of a create/update(Many) goes out as one atomic batch (after the commit)
@@ -118,6 +124,11 @@ const applyDocumentWrites = async (
 		const id = isRecord(doc) ? (doc.id as null | number | string | undefined) : undefined
 		if (id !== undefined && id !== null) {
 			cmds.push(...documentWriteCommands(service, slug, id, writes, req))
+			for (const def of counted) {
+				// A document created with a snapshot (an import) starts from that count
+				const base = Math.max(0, countOf((doc as Record<string, unknown>)[snapshotName(def)]) ?? 0)
+				cmds.push(['set', service.keys.setBase(slug, id, def.name), String(base), { nx: true }])
+			}
 		}
 	}
 	await service.afterCommit(req, cmds)
@@ -219,8 +230,9 @@ const patchAdapter = (adapter: BaseDatabaseAdapter, payload: Payload, service: K
 			}
 			const docs = docsOf(result)
 			mapReadDocs(service, collection, defs, docs, args.req)
-			if (writes && args.data) {
-				await applyDocumentWrites(service, collection, defs, docs, args.data, args.req)
+			const { data, req } = args
+			if (writes && data) {
+				await applyDocumentWrites(service, collection, defs, docs, { data, req }, name === 'create')
 			}
 			return result
 		}
