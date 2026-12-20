@@ -26,7 +26,7 @@ The batch is `MULTI`/`EXEC` on Upstash: isolated, but a command that fails at ru
 
 `getMany` and `hasMany` read one field on many documents with one KV round trip and at most one database query.
 
-[[src/api/many.ts#getMany]] and [[src/api/many.ts#hasMany]] dedupe the ids and drop ones the collection could never hold. With `overrideAccess` nothing is queried, so missing documents read as the field's default. With access enforced, one `db.find` applies the collection's read access (loading documents only when the field has its own `access.read`); unreadable or missing ids are left out, and no read access at all is a 403. Map keys are the ids as given.
+[[src/api/many.ts#getMany]] and [[src/api/many.ts#hasMany]] dedupe the ids and drop ones the collection could never hold. With `overrideAccess` nothing is queried, so missing documents read as the field's default. With access enforced, one Local API `payload.find` (`overrideAccess` with the read Where, `context.skipKV`, on an isolated request context) applies the collection's read access through the same trash filter and query hook as `get`'s count (loading documents only when the field has its own `access.read`); unreadable, trashed or missing ids are left out, and no read access at all is a 403. Map keys are the ids as given.
 
 Values come from [[src/service.ts#KVService#readField]] and membership from one batched `SISMEMBER` per id, so all reads share one batcher flush.
 

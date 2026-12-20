@@ -104,5 +104,5 @@ export const episodesWithCounts = async (viewerId?: number | string) => {
 - With `context: { skipKV: true }`, KV fields (including `kvSetHas` fields such as `likedByMe`) are missing from the documents, not `0` or `null`, and the read sends nothing to KV. It applies to populated documents too. `kvRef` fields are stored in your database and still read. See [Skipping KV reads](configuration.md#skipping-kv-reads).
 - `getMany` and `hasMany` take a field and a list of ids and return a `Map` keyed by the ids as you passed them. Values are what `kv.get()` returns for that field. They're Local API only.
 - With `overrideAccess: true` they make no database queries, and calls in the same tick share one KV round trip, so the three reads above cost one. Ids aren't checked to exist, which is fine here because they came from the database.
-- With access enforced (pass `req` or `user`), they run one database query for all the ids and leave out ids the user can't read.
+- With access enforced (`overrideAccess: false` with `req` or `user`; on Payload 3, `req` or `user` alone still overrides access), they run one database query for all the ids and leave out ids the user can't read.
 - Keep the cached documents free of anything viewer-specific: `likedByMe` belongs in the per-request overlay, never in the cache.

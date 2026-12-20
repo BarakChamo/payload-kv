@@ -163,7 +163,9 @@ A `hidden` KV field sends no KV read when its documents are read, while `getKV(p
 
 ### Multi-document reads
 
-`getMany` and `hasMany` key results by the ids as given, read defaults for missing documents under `overrideAccess`, and with access enforced leave out unreadable or missing ids, apply field read access, and refuse collections without read access ([[atomic-api#Multi-document reads]]).
+`getMany` and `hasMany` key results by the ids as given and read defaults under `overrideAccess`; with access enforced they drop unreadable, trashed or missing ids, apply field read access and refuse collections without read access ([[atomic-api#Multi-document reads]]).
+
+Numeric ids given both as numbers and strings are both kept only when readable, and a KV field in a read access Where fails as it does in `get`.
 
 ### Pipelined writes
 
@@ -282,6 +284,8 @@ Access checks cost one database count per document per request, shared by GraphQ
 ### Batched atomic reads
 
 Concurrent `has` calls share one round trip (one `SMISMEMBER` per set), and `getMany` / `hasMany` over N ids cost one round trip plus no database call with `overrideAccess`, or one `find` with access enforced.
+
+A field read rule loads documents in that query without KV reads; concurrent `list` / `members` / `ttl` and the recipe's `getMany` ×2 + `hasMany` also share one round trip.
 
 ### Pipeline cost
 

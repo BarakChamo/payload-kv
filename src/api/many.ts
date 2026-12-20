@@ -1,5 +1,5 @@
 import type { PayloadRequest } from 'payload'
-import { Forbidden } from 'payload'
+import { Forbidden, isolateObjectProperty } from 'payload'
 
 import type { KVFieldDef } from '../types.js'
 import { resolveCollectionAccess } from '../utils/access.js'
@@ -43,19 +43,24 @@ const resolveTargets = async (
 		throw new Forbidden(req.t)
 	}
 	const rule = fieldReadRule(def)
-	const { docs } = (await payload.db.find({
+	// Local API, as `get`'s count: same trash filter and query hook. Own context: no KV reads, caller's req untouched
+	const own = isolateObjectProperty(req, 'context')
+	own.context = { ...req.context, skipKV: true }
+	const { docs } = (await payload.find({
 		collection: slug as never,
-		limit: 0,
+		depth: 0,
+		overrideAccess: true,
 		pagination: false,
-		req,
-		...(rule ? {} : { select: { id: true } }),
+		req: own,
+		showHiddenFields: true,
+		...(rule ? {} : { select: { id: true } as never }),
 		where: {
 			and: [
 				{ id: { in: [...new Set(all.map(({ id }) => id))] } },
 				...(read === true ? [] : [read]),
 			],
 		},
-	} as never)) as { docs: (Record<string, unknown> & { id: number | string })[] }
+	})) as unknown as { docs: (Record<string, unknown> & { id: number | string })[] }
 	const readable = new Set<string>()
 	await Promise.all(
 		docs.map(async (doc) => {

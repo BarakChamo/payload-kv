@@ -16,8 +16,25 @@ const Vaults: CollectionConfig = {
 	fields: [{ name: 'title', type: 'text' }, kvCounter({ name: 'hits' })],
 }
 
+// Soft-deleted documents are not readable
+const Bins: CollectionConfig = {
+	slug: 'bins',
+	access: { read: () => true },
+	fields: [{ name: 'title', type: 'text' }, kvCounter({ name: 'hits' })],
+	trash: true,
+}
+
+// Read access that filters on a KV field (not supported: must fail, not match everything)
+const Gated: CollectionConfig = {
+	slug: 'gated',
+	access: { read: () => ({ hits: { greater_than: 0 } }) },
+	fields: [{ name: 'title', type: 'text' }, kvCounter({ name: 'hits' })],
+}
+
 beforeAll(async () => {
-	t = await setupTestPayload({ collections: (collections) => [...collections, Vaults] })
+	t = await setupTestPayload({
+		collections: (collections) => [...collections, Vaults, Bins, Gated],
+	})
 	// Torn down only when setup succeeded
 	return async () => t.cleanup()
 })
@@ -90,6 +107,16 @@ describe('getMany / hasMany', () => {
 		const editor = await userOf('editor')
 		const all = await kv.getMany({ collection: 'posts', field: 'views', ids, user: editor, ...E })
 		expect([...all.keys()]).toStrictEqual([live.id, draft.id])
+		// Ids given both as numbers and strings (one id on text-id databases): both only when readable
+		const both = [live.id, String(live.id), draft.id, String(draft.id)]
+		const mixed = await kv.getMany({
+			collection: 'posts',
+			field: 'views',
+			ids: both,
+			user: alice,
+			...E,
+		})
+		expect([...mixed.keys()]).toStrictEqual([...new Set([live.id, String(live.id)])])
 	})
 
 	test("a field's own read access applies per document", async () => {
@@ -101,6 +128,35 @@ describe('getMany / hasMany', () => {
 		expect(asEditor.size).toBe(0)
 		const asAdmin = await kv.getMany({ ...args, user: await userOf('admin') })
 		expect(asAdmin.get(post.id)).toBe('psst')
+	})
+
+	test('trashed documents and KV fields in read access behave as in get', async () => {
+		const kv = getKV(t.payload)
+		const alice = await userOf('alice')
+		const create = async (collection: string) =>
+			(await t.payload.create({
+				collection: collection as never,
+				data: { title: 'x' } as never,
+				...O,
+			})) as { id: number | string }
+		const gated = await create('gated')
+		const args = { collection: 'gated', field: 'hits', user: alice, ...E }
+		const error = await kv.get({ ...args, id: gated.id }).catch((error_: unknown) => error_)
+		expect(error).toBeInstanceOf(Error)
+		await expect(kv.getMany({ ...args, ids: [gated.id] })).rejects.toThrow((error as Error).message)
+
+		const bin = await create('bins')
+		await t.payload.update({
+			collection: 'bins' as never,
+			id: bin.id,
+			data: { deletedAt: new Date().toISOString() } as never,
+			trash: true,
+			...O,
+		})
+		const one = { collection: 'bins', field: 'hits', id: bin.id, user: alice, ...E }
+		await expect(kv.get(one)).rejects.toThrow('Not Found')
+		const many = await kv.getMany({ ...one, ids: [bin.id] })
+		expect(many.size).toBe(0)
 	})
 
 	test('no read access, unknown fields, wrong kinds and missing members are errors', async () => {
@@ -200,6 +256,22 @@ describe('pipeline', () => {
 				user: alice,
 				...E,
 			}),
+		).rejects.toThrow('You are not allowed to perform this action.')
+		const admin = await userOf('admin')
+		for (const smuggled of [{ user: admin }, { req: { user: admin } }]) {
+			await expect(
+				kv.pipeline([{ ...views, op: 'incr', ...smuggled } as never], E),
+			).rejects.toThrow('You are not allowed to perform this action.')
+		}
+		// Liking as someone else is refused, and the like before it is not written either
+		await expect(
+			kv.pipeline(
+				[
+					{ collection: 'posts', field: 'likes', id: post.id, op: 'add' },
+					{ collection: 'posts', field: 'likes', id: post.id, member: admin.id, op: 'add' },
+				],
+				{ user: alice, ...E },
+			),
 		).rejects.toThrow('You are not allowed to perform this action.')
 		await expect(kv.get({ ...views, ...O })).resolves.toBe(0)
 		await expect(kv.get({ ...views, field: 'likes', ...O })).resolves.toBe(0)

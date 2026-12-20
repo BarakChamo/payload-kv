@@ -81,6 +81,43 @@ describe('batched atomic reads', () => {
 		const liked = await dbCalls(async () => kv.hasMany({ ...args, field: 'likes' }))
 		expect(Object.keys(liked.calls)).toStrictEqual(['find:posts'])
 		expect(liked.calls['find:posts']).toHaveLength(1)
+
+		// A field read rule loads the documents in that same query, without reading their KV fields
+		const admin = await t.payload.findByID({ collection: 'users', id: t.users.admin.id, ...O })
+		t.resetStats()
+		const notes = await dbCalls(async () =>
+			kv.getMany({ ...args, field: 'secretNote', user: admin }),
+		)
+		expect(Object.keys(notes.calls)).toStrictEqual(['find:posts'])
+		expect(t.stats).toMatchObject({ byOp: { mget: 1 }, trips: 1 })
+	})
+
+	test('the recipe overlay (getMany ×2 + hasMany) is one round trip', async () => {
+		const kv = getKV(t.payload)
+		const ids = await createPosts(4)
+		const at = { collection: 'posts', ids, ...O } as const
+		t.resetStats()
+		await Promise.all([
+			kv.getMany({ ...at, field: 'views' }),
+			kv.getMany({ ...at, field: 'likes' }),
+			kv.hasMany({ ...at, field: 'likes', member: 'u1' }),
+		])
+		expect(t.stats.trips).toBe(1)
+	})
+
+	test('concurrent list / members / ttl share one round trip', async () => {
+		const kv = getKV(t.payload)
+		const [id] = await createPosts(1)
+		const at = { collection: 'posts', id: defined(id, 'a post id'), ...O } as const
+		// Warm the existence cache so only KV traffic is left
+		await kv.get({ ...at, field: 'views' })
+		t.resetStats()
+		await Promise.all([
+			kv.list({ ...at, field: 'comments' }),
+			kv.members({ ...at, field: 'likes' }),
+			kv.ttl({ ...at, field: 'banner' }),
+		])
+		expect(t.stats.trips).toBe(1)
 	})
 })
 
