@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Features
+
+- **`getMany` / `hasMany`** read one KV field, or check set membership, for a list of ids in one KV round trip, returning a `Map` keyed by the ids you passed. With `overrideAccess: true` they make no database query (ids aren't checked to exist); with access enforced they run one query for all ids and leave out the ones the user can't read. Local API only. See [Many documents at once](docs/atomic-api.md#many-documents-at-once).
+- **`kv.pipeline([...ops])`** sends several writes (`incr`, `set`, `clear`, `add`, `remove`, `toggle`, `push`), on any documents and collections, as one atomic batch in one round trip. Every op is access-checked and validated before anything is written, and the results come back in order. Ops can't use each other's results. Local API only. See [Several writes in one round trip](docs/atomic-api.md#several-writes-in-one-round-trip).
+- **`sync: { mode: 'count' }`** on a `kvSet` with `expose: 'count'` keeps a number in the snapshot column instead of every member id, so a set with tens of thousands of members no longer writes a huge row on each sync. After a KV loss the count is restored on the first read or write; membership is not, so earlier members read as absent and can be added again. Switching an existing field's mode changes the column type and needs a migration on SQL databases. See [Count-only sets](docs/sync.md#count-only-sets).
+- **Recipes** for two patterns that need no plugin API: a dedupe or idempotency key with a TTL on the plugin's driver, and long-lived cached documents with live KV values on top. See [Recipes](docs/recipes.md).
+
+### Fixes
+
+- `has`, `members`, `ttl` and `list` now go through the read batcher, like `get`. Calls made in the same tick share one round trip instead of one request each.
+
 ## 0.5.0 (2026-12-09)
 
 ### Features
