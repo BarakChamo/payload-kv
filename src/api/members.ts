@@ -11,32 +11,39 @@ import type { KVOpArgs, PreparedWrite, Resolved } from './types.js'
 /**
  * @description After the first write to a count-synced set since its base was lost (the script's
  * third reply element), initialises the base from the snapshot column (one database read; none or
- * a missing document counts as 0) and re-scores. Until then nothing is marked dirty, so a crash in
- * between leaves the snapshot alone and the next write retries.
+ * a missing document counts as 0) and re-scores. The write already happened, so a failure is
+ * logged, not thrown: the base stays uninitialised and the next read or write retries.
  */
 const initBase = async (
 	{ payload, service }: ResolveContext,
 	r: Resolved & { def: Extract<KVFieldDef, { kind: 'set' }> },
 	[reply]: unknown[],
 ): Promise<void> => {
-	const [changed, , uninit] = (reply as number[] | undefined) ?? []
-	if (!uninit) {
+	if (!(reply as number[] | undefined)?.[2]) {
 		return
 	}
 	const column = snapshotName(r.def)
-	const { docs } = await payload.db.find({
-		collection: r.slug as never,
-		limit: 1,
-		pagination: false,
-		select: { [column]: true },
-		where: { id: { equals: service.castID(r.slug, String(r.id)) } },
-	} as never)
-	const snapshot = countOf((docs[0] as Record<string, unknown> | undefined)?.[column]) ?? 0
-	const cmd = setBaseCommand(service.keys, r.slug, r.id, r.def, snapshot, Boolean(changed))
 	try {
-		await service.driver.exec([cmd])
-	} finally {
-		service.invalidateWritten([cmd])
+		const { docs } = await payload.db.find({
+			collection: r.slug as never,
+			limit: 1,
+			pagination: false,
+			req: r.req,
+			select: { [column]: true },
+			where: { id: { equals: service.castID(r.slug, String(r.id)) } },
+		} as never)
+		const snapshot = countOf((docs[0] as Record<string, unknown> | undefined)?.[column]) ?? 0
+		const cmd = setBaseCommand(service.keys, r.slug, r.id, r.def, snapshot)
+		try {
+			await service.driver.exec([cmd])
+		} finally {
+			service.invalidateWritten([cmd])
+		}
+	} catch (error) {
+		payload.logger.warn({
+			err: error,
+			msg: `[payload-kv] could not restore the count of ${r.slug}/${String(r.id)}.${r.def.name}; retried on its next read or write`,
+		})
 	}
 }
 

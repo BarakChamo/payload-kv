@@ -10,7 +10,7 @@ import type { TestContext } from '../helpers/payload.js'
 
 let t: TestContext
 const O = { overrideAccess: true } as const
-const { dbCalls } = efficiencyTools(() => t)
+const { dbCalls, opCount } = efficiencyTools(() => t)
 const { episode, k, lost, raw, read, wipe } = countSyncTools(() => t)
 
 beforeAll(async () => {
@@ -139,10 +139,45 @@ describe('count-synced set write cost', () => {
 		t.resetStats()
 		const first = await add('a')
 		expect(t.stats).toMatchObject({ byOp: { script: 2 }, trips: 2 })
-		expect(first.calls).toStrictEqual({ 'find:episodes': [expect.any(Object)] })
+		expect(Object.keys(first.calls)).toStrictEqual(['find:episodes'])
+		// In the caller's request (its transaction)
+		const finds = defined(first.calls['find:episodes'], 'snapshot reads') as { req?: unknown }[]
+		expect(finds.map((c) => c.req !== undefined)).toStrictEqual([true])
 		t.resetStats()
 		const next = await add('b')
 		expect(t.stats).toMatchObject({ byOp: { script: 1 }, trips: 1 })
 		expect(next.calls).toStrictEqual({})
+	})
+
+	test('reading zero-count documents is one round trip per page, with no scripts or index writes', async () => {
+		const ids: (number | string)[] = []
+		for (const snapshot of [0, null]) {
+			const empty = await episode(0)
+			// Members added, but the base never initialised (its database read failed)
+			const pending = await episode(0)
+			await t.driver.exec([
+				[
+					'script',
+					'set_member',
+					[k('f', pending, 'fans'), '', '', k('b', pending, 'fans')],
+					[String(pending), 'u', 'add'],
+				],
+			])
+			for (const id of [empty, pending]) {
+				await t.payload.db.updateOne({
+					id,
+					collection: SLUG,
+					data: { fansSnapshot: snapshot, likesSnapshot: snapshot },
+					returning: false,
+				})
+				ids.push(id)
+			}
+		}
+		t.resetStats()
+		for (let page = 0; page < 2; page += 1) {
+			await t.payload.find({ collection: SLUG, where: { id: { in: ids } }, ...O })
+		}
+		expect(t.stats.trips).toBe(2)
+		expect([opCount('script'), opCount('zadd')]).toStrictEqual([0, 0])
 	})
 })

@@ -94,10 +94,10 @@ const reseedSet = async (
 ): Promise<void> => {
 	const key = keys.field(slug, id, def.name)
 	if (isCountSnapshot(def)) {
-		// One atomic step; members are not restored. Not a change, so not marked dirty
+		// One atomic step; members are not restored
 		const n = countOf(snap)
 		if (n !== null) {
-			await driver.exec([setBaseCommand(keys, slug, id, def, n, false)])
+			await driver.exec([setBaseCommand(keys, slug, id, def, n)])
 		}
 		return
 	}
@@ -172,7 +172,8 @@ const restoreFromSnapshot = async (
 		return false
 	}
 	const snap = requestSnapshot(req, `${slug}:${id}:${snapshotName(def)}`)
-	if (snap === null || snap === undefined) {
+	// A count snapshot of 0 has nothing to restore: zero-count reads stay free
+	if (snap === null || snap === undefined || (isCountSnapshot(def) && !countOf(snap))) {
 		return false
 	}
 	// A pending (not yet synced) change means KV is authoritative and the value is empty on

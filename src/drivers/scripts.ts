@@ -9,7 +9,8 @@ import type { ScriptName } from './types.js'
  * isMember } (index score = SCARD + the base count, when a base key is given). A base key that is
  * missing or holds `~{SCARD}` is not initialised: the member still changes, but no index or dirty
  * write, and the reply gets a third element (1). set_base KEYS[set, index, base, dirty] ARGV[docId,
- * snapshot] → count: initialises the base from the snapshot count, then re-scores and marks dirty.
+ * snapshot] → count: initialises the base from the snapshot count (marking dirty if the count then
+ * differs from it), and re-scores.
  * list_remove KEYS[list, dirty] ARGV[docId, itemId] → removed (0|1) guarded_write ARGV[guards JSON,
  * commands JSON] → failed guard indexes.
  */
@@ -121,14 +122,18 @@ return { changed, isMember }
 	set_base: `
 local b = redis.call('GET', KEYS[3])
 local base = tonumber(b)
+local snapshot = math.floor(tonumber(ARGV[2]))
+local initialised = false
 if not base then
   local survivors = (b and tonumber(string.sub(b, 2))) or redis.call('SCARD', KEYS[1])
-  base = math.max(0, tonumber(ARGV[2]) - survivors)
+  base = math.max(0, snapshot - survivors)
   redis.call('SET', KEYS[3], string.format('%d', base))
+  initialised = true
 end
 local count = redis.call('SCARD', KEYS[1]) + base
 if KEYS[2] ~= '' then redis.call('ZADD', KEYS[2], count, ARGV[1]) end
-if KEYS[4] ~= '' then redis.call('SADD', KEYS[4], ARGV[1]) end
+-- Members changed while the base was lost: the snapshot is behind
+if initialised and count ~= snapshot and KEYS[4] ~= '' then redis.call('SADD', KEYS[4], ARGV[1]) end
 return count
 `,
 }

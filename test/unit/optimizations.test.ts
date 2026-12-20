@@ -139,6 +139,27 @@ describe.each([
 		).resolves.toStrictEqual([5])
 	})
 
+	test('set_base marks dirty only when it initialises a count that differs from the snapshot', async () => {
+		const d = make()
+		const setBase = async (snapshot: number) =>
+			d.exec([['script', 'set_base', ['s', '', 'base', 'dirty'], ['doc', snapshot]]])
+		const dirty = async () => d.exec([['smembers', 'dirty']])
+		// A clean restore (count == snapshot) is not a change
+		await expect(setBase(5)).resolves.toStrictEqual([5])
+		await expect(dirty()).resolves.toStrictEqual([[]])
+		// A numeric base: only re-scores, marks nothing
+		await d.exec([['sadd', 's', 'a']])
+		await expect(setBase(5)).resolves.toStrictEqual([6])
+		await expect(dirty()).resolves.toStrictEqual([[]])
+		// Members changed while the base was lost: the restored count differs, so it is synced
+		await d.exec([
+			['del', 'base'],
+			['script', 'set_member', ['s', '', '', 'base'], ['doc', 'b', 'add']],
+		])
+		await expect(setBase(5)).resolves.toStrictEqual([6])
+		await expect(dirty()).resolves.toStrictEqual([['doc']])
+	})
+
 	test('list_remove script removes an item by id server-side', async () => {
 		const d = make()
 		await d.exec([

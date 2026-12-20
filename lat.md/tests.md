@@ -53,7 +53,7 @@ Every operator gives the same answer whether a KV condition is resolved as an id
 
 The `incr`, `set_member` and `list_remove` scripts, plus `SINTER`, `SUNION` and `SPOP`, keep values, index scores and dirty marks together on both JavaScript engines ([[atomic-api#One command per write]]).
 
-Given a base key, `set_member` adds the base to the score, or with a missing or non-numeric base changes the member only and flags its reply; `set_base` subtracts the survivors and re-scores.
+Given a base key, `set_member` adds the base to the score, or with a missing or non-numeric base changes the member only and flags its reply; `set_base` subtracts the survivors, floors a fractional snapshot, re-scores, and marks dirty only when the count it initialised differs from the snapshot.
 
 ### Upstash scripts and read-your-writes
 
@@ -249,6 +249,12 @@ A count-synced `kvSet` snapshots a number and restores the count, not members, o
 
 Indexed and unindexed sets are covered; `where`, `sort` and reindex stay right after a reseed, `clear` leaves a base of 0 that a later add doesn't undo, and document delete drops the base.
 
+### Count-synced set recovery
+
+A failed base initialisation is logged and the write (single or in a pipeline) still returns its result; a later read or write restores the base and marks the change dirty ([[sync#Count-only set snapshots#Initialising the base]]).
+
+Also covered: a retried write with nothing to change, a dirty id synced while its base was lost, and a clean restore marking nothing dirty.
+
 ### Count-synced sets after a loss
 
 The first write after a KV loss restores the count before counting itself, through the method and `kv.pipeline`, and concurrent first writes all count ([[sync#Count-only set snapshots#Initialising the base]]).
@@ -303,7 +309,9 @@ A sync run makes one database update per document for all its dirty fields, and 
 
 ### Count-synced set write cost
 
-An add to an initialised count-synced set is one script in one round trip; the first after a loss adds exactly one database read and one more script ([[sync#Count-only set snapshots#Initialising the base]]).
+An add to an initialised count-synced set is one script in one round trip; the first after a loss adds exactly one database read (in the request) and one more script ([[sync#Count-only set snapshots#Initialising the base]]).
+
+Reading a page of zero-count documents (snapshot 0 or none, base set or not) is one round trip with no scripts or index writes.
 
 ### Unchanged update cost
 

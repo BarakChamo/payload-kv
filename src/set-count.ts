@@ -42,7 +42,8 @@ export const readSetCount = async (
 
 /**
  * @description The atomic script that initialises a count-synced set's base from its snapshot
- * count (unless already set) and re-scores its index entry; marks the document dirty if asked.
+ * count (unless already set) and re-scores its index entry. It marks the document dirty only when
+ * the count it initialised differs from the snapshot (members changed while the base was lost).
  */
 export const setBaseCommand = (
 	keys: Keys,
@@ -50,7 +51,6 @@ export const setBaseCommand = (
 	id: number | string,
 	def: SetDef,
 	snapshot: number,
-	dirty: boolean,
 ): KVCommand => [
 	'script',
 	'set_base',
@@ -58,7 +58,7 @@ export const setBaseCommand = (
 		keys.field(slug, id, def.name),
 		def.index ? keys.fieldIndex(slug, def.name) : '',
 		keys.setBase(slug, id, def.name),
-		dirty ? keys.dirty(slug, def.name) : '',
+		keys.dirty(slug, def.name),
 	],
 	[String(id), String(snapshot)],
 ]

@@ -83,19 +83,21 @@ const setBase: Script = async (ctx, keys, args) => {
 	const [set = '', index = '', base = '', dirty = ''] = keys
 	const [docId = '', snapshot = '0'] = args
 	const stored = await ctx.run(['get', base])
+	const target = Math.floor(Number(snapshot))
 	let n = luaNumber(stored)
+	const initialises = n === null
 	if (n === null) {
 		const survivors =
 			luaNumber(typeof stored === 'string' ? stored.slice(1) : null) ??
 			((await ctx.run(['scard', set])) as number)
-		n = Math.max(0, Math.trunc(Number(snapshot) - survivors))
+		n = Math.max(0, target - survivors)
 		await ctx.run(['set', base, String(n)])
 	}
 	const count = ((await ctx.run(['scard', set])) as number) + n
 	if (index) {
 		await ctx.run(['zadd', index, count, docId])
 	}
-	if (dirty) {
+	if (initialises && count !== target && dirty) {
 		await ctx.run(['sadd', dirty, docId])
 	}
 	return count

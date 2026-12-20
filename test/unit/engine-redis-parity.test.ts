@@ -84,6 +84,14 @@ describe.each(drivers)('command engine matches Redis: %s', (_name, make) => {
 		await expect(
 			d.exec([['script', 'set_base', ['s', 'idx', 'mark', ''], ['doc', 10]]]),
 		).resolves.toStrictEqual([10])
+		// A fractional snapshot is floored before it is stored or scored
+		await expect(
+			d.exec([
+				['script', 'set_base', ['s2', 'idx2', 'b2', ''], ['doc', '7.5']],
+				['get', 'b2'],
+				['zscore', 'idx2', 'doc'],
+			]),
+		).resolves.toStrictEqual([7, '7', 7])
 	})
 
 	test('sorted set members may be named like Object.prototype properties', async () => {

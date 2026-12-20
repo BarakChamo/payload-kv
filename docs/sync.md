@@ -35,8 +35,9 @@ kvSet({ name: 'likes', expose: 'count', index: true, sync: { mode: 'count' } })
 
 **After a Redis loss** the count is restored from the snapshot, whichever comes first:
 
-- **The first read** of the document restores it (and its index entry, so `where` and `sort` work).
-- **The first write** (`add`, `remove`, `toggle`, also in `kv.pipeline`) restores it before counting itself. That write costs one extra database read (the snapshot) and one extra KV call, once per document. A document's very first write does the same, with a count of 0.
+- **The first read** of the document restores it (and its index entry, so `where` and `sort` work). For an indexed set, a read only notices a loss when the index entry is gone or 0; if only the base count was lost, the next write restores it.
+- **The first write** (`add`, `remove`, `toggle`, also in `kv.pipeline`) restores it before counting itself. That costs one extra database read (the snapshot) and one extra KV call, once per document per loss (per op in a pipeline). A document's very first write does the same, with a count of 0.
+- **If that restore fails** (say the database read throws), the write still succeeds and returns its result; the failure is logged and the next read or write tries again, paying the extra read again until it works.
 
 New members then count on top, and the next sync keeps the restored count. A sync never writes a count it hasn't restored.
 
