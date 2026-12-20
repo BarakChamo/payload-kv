@@ -183,5 +183,39 @@ test('bench', async () => {
 		t.api('POST', `/posts/${p.id}/kv/likes/toggle`, { as: 'alice' }),
 	)
 	await measure('sync (100 dirty views)', async () => kv.sync())
+	const all = await t.payload.find({
+		collection: 'posts',
+		limit: 100,
+		context: { skipKV: true },
+		...O,
+	})
+	const ids = all.docs.map((doc) => doc.id)
+	const many = { collection: 'posts', ids } as const
+	await measure('kv.getMany 100 posts (overrideAccess)', async () =>
+		kv.getMany({ ...many, field: 'views', ...O }),
+	)
+	await measure('kv.getMany 100 posts as alice (access enforced)', async () =>
+		kv.getMany({ ...many, field: 'views', overrideAccess: false, user: t.users.alice as never }),
+	)
+	await measure('kv.hasMany 100 posts (overrideAccess)', async () =>
+		kv.hasMany({ ...many, field: 'likes', member: 'u1', ...O }),
+	)
+	await measure('kv.has x100 concurrently', async () =>
+		Promise.all(
+			ids.map(async (id) =>
+				kv.has({ collection: 'posts', field: 'likes', id, member: 'u1', ...O }),
+			),
+		),
+	)
+	await measure('kv.pipeline incr + incr + add', async () =>
+		kv.pipeline(
+			[
+				{ collection: 'posts', field: 'views', id: p.id, op: 'incr' },
+				{ collection: 'posts', field: 'views', id: defined(ids[1], 'a second post'), op: 'incr' },
+				{ collection: 'posts', field: 'likes', id: p.id, member: 'u2', op: 'add' },
+			],
+			O,
+		),
+	)
 	expect(1).toBe(1)
 }, 600_000)

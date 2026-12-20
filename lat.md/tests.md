@@ -259,7 +259,7 @@ Also covered: a retried write with nothing to change, a dirty id synced while it
 
 The first write after a KV loss restores the count before counting itself, through the method and `kv.pipeline`, and concurrent first writes all count ([[sync#Count-only set snapshots#Initialising the base]]).
 
-Also covered: removing a non-member, a base or index entry lost on its own, a dirty sibling field, and a crash before `set_base`; no case lowers the count or the snapshot.
+Also covered: a read restoring while a write lands (forced in both orders), removing a non-member, a base or index entry lost on its own, a dirty sibling field, and a crash before `set_base`; no case lowers the count or the snapshot.
 
 ### Skipping KV reads on auth
 
@@ -309,7 +309,7 @@ A sync run makes one database update per document for all its dirty fields, and 
 
 ### Count-synced set write cost
 
-An add to an initialised count-synced set is one script in one round trip; the first after a loss adds exactly one database read (in the request) and one more script ([[sync#Count-only set snapshots#Initialising the base]]).
+An add to an initialised count-synced set is one script in one round trip, a new document's first add included (its base is set on create); the first after a loss adds exactly one database read (in the request) and one more script ([[sync#Count-only set snapshots#Initialising the base]]).
 
 Reading a page of zero-count documents (snapshot 0 or none, base set or not) is one round trip with no scripts or index writes.
 

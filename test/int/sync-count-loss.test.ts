@@ -7,7 +7,7 @@ import type { TestContext } from '../helpers/payload.js'
 
 let t: TestContext
 const O = { overrideAccess: true } as const
-const { counts, indexScore, k, lost, raw, read } = countSyncTools(() => t)
+const { beforeSetBase, counts, indexScore, k, lost, raw, read } = countSyncTools(() => t)
 
 beforeAll(async () => {
 	t = await setupTestPayload({ collections: (collections) => [...collections, Episodes] })
@@ -41,6 +41,33 @@ describe("kvSet sync: { mode: 'count' } after a KV loss", () => {
 		)
 		await expect(counts(id)).resolves.toMatchObject({ likes: 7 })
 		await expect(indexScore(id)).resolves.toBe(7)
+	})
+
+	test('a read restoring while a write lands, in either order, counts every member once', async () => {
+		const kv = getKV(t.payload)
+		const add = async (id: number | string) =>
+			Promise.all(
+				FIELDS.map(async (field) =>
+					kv.add({ collection: 'episodes', field, id, member: 'new', ...O }),
+				),
+			)
+		// The write lands between the read's checks and its restore
+		const a = await lost(3)
+		const undoA = beforeSetBase(async () => add(a))
+		await read(a)
+		undoA()
+		// The read restores between the write and the write's own initialisation
+		const b = await lost(3)
+		const undoB = beforeSetBase(async () => read(b))
+		await add(b)
+		undoB()
+		await expect(counts(a)).resolves.toStrictEqual({ fans: 4, likes: 4 })
+		await expect(counts(b)).resolves.toStrictEqual({ fans: 4, likes: 4 })
+		await expect(indexScore(a)).resolves.toBe(4)
+		await expect(indexScore(b)).resolves.toBe(4)
+		await kv.sync()
+		await expect(raw(a)).resolves.toMatchObject({ fansSnapshot: 4, likesSnapshot: 4 })
+		await expect(raw(b)).resolves.toMatchObject({ fansSnapshot: 4, likesSnapshot: 4 })
 	})
 
 	test('removing a non-member before any read after a loss keeps the count and the snapshot', async () => {

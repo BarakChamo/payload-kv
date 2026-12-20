@@ -22,6 +22,10 @@ Measured with `npm run test:bench` on the in-memory driver.
 | GraphQL mutation with 10 `kv` aliases on one document       | 10          | 10                        | one database count in total (was 10 `find`s)                                                                        |
 | Document update that doesn't change KV values               | 0           | 0 (was 6)                 | unchanged values aren't rewritten                                                                                   |
 | Sync 100 dirty documents                                    | 2           | 1 `MGET` + list reads     | one database update per document, run in parallel                                                                   |
+| `getMany`, one field on 100 documents                       | 1           | 1 `MGET`                  | no database query with `overrideAccess`; one `find` with access enforced                                            |
+| `hasMany` on 100 documents, or 100 concurrent `has` calls   | 1           | 100                       | one membership check per document, in one pipeline (was 100 requests for `has`)                                     |
+| `pipeline` of 3 writes on 2 documents                       | 1           | 3                         | one atomic batch (was 3 round trips)                                                                                |
+| `add` on a count-synced set (`sync: { mode: 'count' }`)     | 1           | 1                         | the first write after a KV loss adds one database read and one command                                              |
 
 ## How reads stay cheap
 

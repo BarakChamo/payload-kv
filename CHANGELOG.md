@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.1 (2026-12-20)
+
+### Performance
+
+- **Count-synced sets** (`sync: { mode: 'count' }`): a document's first `add`, `remove` or `toggle` no longer costs a database read and a second KV call. The set's base count is written when the document is created (one small KV write after the commit), so every member write is one call. Documents created before this release, or before you turned count mode on, still pay that cost once.
+- `kv.pipeline` restores the counts of several count-synced sets after a KV loss in parallel instead of one after another.
+- No change to existing operations: the benchmark's round trips, KV commands and database calls are the same as in 0.5.0 for every operation it measured. [Performance](docs/performance.md) now lists `getMany`, `hasMany`, `pipeline` and count-synced writes.
+
 ## 0.6.0 (2026-12-20)
 
 ### Features

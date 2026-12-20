@@ -1,5 +1,6 @@
 import type { CollectionConfig } from 'payload'
 
+import type { KVDriver } from '../../src/drivers/types.js'
 import { getKV, kvSet, kvSetHas } from '../../src/index.js'
 import type { TestContext } from './payload.js'
 
@@ -84,5 +85,22 @@ export const countSyncTools = (context: () => TestContext) => {
 		return id
 	}
 
-	return { counts, episode, indexScore, k, lost, raw, read, wipe }
+	/** @description Runs `fn` just before the next `set_base` script is sent. Returns the undo. */
+	const beforeSetBase = (fn: () => Promise<unknown>) => {
+		const driver = context().driver as { exec: KVDriver['exec'] }
+		const { exec } = driver
+		let ran = false
+		driver.exec = async (cmds, options) => {
+			if (!ran && cmds.some((c) => c[0] === 'script' && c[1] === 'set_base')) {
+				ran = true
+				await fn()
+			}
+			return exec.call(driver, cmds, options)
+		}
+		return () => {
+			driver.exec = exec
+		}
+	}
+
+	return { beforeSetBase, counts, episode, indexScore, k, lost, raw, read, wipe }
 }

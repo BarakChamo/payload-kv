@@ -121,6 +121,8 @@ describe("kvSet sync: { mode: 'count' }", () => {
 			data: { fansSnapshot: 7 },
 			returning: false,
 		})
+		// As for a document from before count mode: no base yet
+		await wipe(id)
 		await expect(read(id)).resolves.toMatchObject({ fans: 7 })
 		const service = getService(t.payload)
 		const def = defined(service.fieldDef('episodes', 'fans'), 'fans definition')
@@ -147,6 +149,27 @@ describe('count-synced set write cost', () => {
 		const next = await add('b')
 		expect(t.stats).toMatchObject({ byOp: { script: 1 }, trips: 1 })
 		expect(next.calls).toStrictEqual({})
+	})
+
+	test("a new document's first add is one command: its base is set when it is created", async () => {
+		const id = await episode(0)
+		await expect(t.driver.exec([['get', k('b', id, 'likes')]])).resolves.toStrictEqual(['0'])
+		t.resetStats()
+		const { calls } = await dbCalls(async () =>
+			getKV(t.payload).add({ collection: 'episodes', field: 'likes', id, member: 'a', ...O }),
+		)
+		expect(t.stats).toMatchObject({ byOp: { script: 1 }, trips: 1 })
+		// No snapshot read (only the existence check of a first write to this id)
+		expect(Object.keys(calls)).toStrictEqual(['count:episodes'])
+		// A document created with a count (an import) starts from it
+		const seeded = (await t.payload.create({
+			collection: SLUG,
+			data: { title: 'E', likesSnapshot: 40 } as never,
+			...O,
+		})) as { id: number | string }
+		await expect(t.driver.exec([['get', k('b', seeded.id, 'likes')]])).resolves.toStrictEqual([
+			'40',
+		])
 	})
 
 	test('reading zero-count documents is one round trip per page, with no scripts or index writes', async () => {
