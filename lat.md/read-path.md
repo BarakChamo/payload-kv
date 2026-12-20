@@ -15,6 +15,8 @@ The flush runs on the next macrotask (`setImmediate` on Node), after every docum
 - Batches over [[src/batcher.ts#MAX_COMMANDS_PER_REQUEST]] commands are split and sent in parallel.
 - When a multi-command request fails, each command is re-sent alone, so one failing read rejects only its own callers.
 
+The atomic API's reads (`get`, `has`, `members`, `list`, `ttl`, `getMany`, `hasMany`) use the same batcher, so concurrent calls share one round trip. See [[atomic-api#Multi-document reads]].
+
 ## Skipped reads
 
 Reads that cannot affect the response are never sent.

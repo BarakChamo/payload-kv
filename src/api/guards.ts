@@ -7,10 +7,10 @@ import { KVError } from './errors.js'
 import type { Resolved } from './types.js'
 
 /** @description Throws unless the resolved field is one of `kinds`. */
-export function expectKind<K extends KVFieldDef['kind']>(
-	r: Resolved,
+export function expectKind<R extends { def: KVFieldDef }, K extends KVFieldDef['kind']>(
+	r: R,
 	...kinds: K[]
-): asserts r is Resolved & { def: Extract<KVFieldDef, { kind: K }> } {
+): asserts r is R & { def: Extract<KVFieldDef, { kind: K }> } {
 	if (!kinds.includes(r.def.kind as K)) {
 		throw new KVError(`operation not supported on ${r.def.kind} field "${r.def.name}"`)
 	}

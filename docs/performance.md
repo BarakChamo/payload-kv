@@ -58,4 +58,5 @@ KV fields that aren't selected cost nothing:
 
 - **Hot fields.** `cacheTTL: '1s'` on a field serves repeated reads from process memory; see [Fields](fields.md#reads).
 - **KV-collection writes.** Payload opens a (needless) database transaction around them. Pass `disableTransaction: true` in hot Local API paths.
+- **Many documents.** `getMany` / `hasMany` read one field on N documents in one round trip, with no database query under `overrideAccess` and one with access enforced; concurrent `has` / `get` calls batch the same way. `pipeline` sends M writes in one round trip. See [Atomic API](atomic-api.md#many-documents-at-once).
 - **Atomic ops with `overrideAccess`.** The existence check is cached for 30 seconds by default (`verifyDocuments.cacheTTL`), so high-volume `incr`s don't touch your database.

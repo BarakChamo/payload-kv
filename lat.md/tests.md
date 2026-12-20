@@ -159,6 +159,14 @@ A field's own `afterRead` hooks see the KV value, `required`, `validate` and `ha
 
 A `hidden` KV field sends no KV read when its documents are read, while `getKV(payload).get` still returns it ([[read-path#Skipped reads]]).
 
+### Multi-document reads
+
+`getMany` and `hasMany` key results by the ids as given, read defaults for missing documents under `overrideAccess`, and with access enforced leave out unreadable or missing ids, apply field read access, and refuse collections without read access ([[atomic-api#Multi-document reads]]).
+
+### Pipelined writes
+
+`pipeline` returns each op's result as its method would, writes nothing when any op is invalid or refused, ignores per-op access options, and returns `[]` for no ops ([[atomic-api#Prepared writes and pipelines]]).
+
 ### Atomic REST
 
 The REST endpoints apply access control, and viewers cannot touch documents they cannot read ([[atomic-api#REST and GraphQL]]).
@@ -262,6 +270,14 @@ Access checks cost one database count per document per request, shared by GraphQ
 ### Atomic write cost
 
 `incr`, `toggle` and list removal are one command each, clamping is atomic, existence checks are cached, and transaction-held writes go out as one batch at commit.
+
+### Batched atomic reads
+
+Concurrent `has` calls share one round trip (one `SMISMEMBER` per set), and `getMany` / `hasMany` over N ids cost one round trip plus no database call with `overrideAccess`, or one `find` with access enforced.
+
+### Pipeline cost
+
+A pipeline of writes on several documents is one round trip with no database call once existence is cached.
 
 ### Sync cost
 

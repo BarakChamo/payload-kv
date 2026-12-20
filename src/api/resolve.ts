@@ -21,7 +21,10 @@ export type ResolveContext = {
  * `user` given alongside applies to this operation only, never to the caller's request. A
  * partial `req` (e.g. `{ transactionID }`) is completed into a local request that keeps it.
  */
-const requestFor = async (payload: Payload, args: KVOpArgs): Promise<PayloadRequest> => {
+export const requestFor = async (
+	payload: Payload,
+	args: Pick<KVOpArgs, 'req' | 'user'>,
+): Promise<PayloadRequest> => {
 	if (args.req?.payload) {
 		const req = args.req as PayloadRequest
 		if (args.user === undefined) {
@@ -136,6 +139,27 @@ const assertExists = async (
 	}
 }
 
+/** @description The field's own `access.read` rule, if it has one. */
+export const fieldReadRule = (def: KVFieldDef) =>
+	(def as { access?: { read?: (a: unknown) => unknown } }).access?.read
+
+/** @description Whether the field's read rule lets `req` read it on this document. */
+export const fieldReadAllowed = async (
+	rule: (a: unknown) => unknown,
+	id: number | string,
+	doc: null | Record<string, unknown> | undefined,
+	req: PayloadRequest,
+): Promise<boolean> =>
+	Boolean(
+		await rule({
+			id,
+			data: doc ?? undefined,
+			doc: doc ?? undefined,
+			req,
+			siblingData: doc ?? undefined,
+		}),
+	)
+
 /** @description The field's own read access, given the document as in Payload. */
 const checkFieldReadAccess = async (
 	{ payload }: ResolveContext,
@@ -144,8 +168,8 @@ const checkFieldReadAccess = async (
 	id: number | string,
 	req: PayloadRequest,
 ) => {
-	const readAccess = (def as { access?: { read?: (a: unknown) => unknown } }).access?.read
-	if (!readAccess) {
+	const rule = fieldReadRule(def)
+	if (!rule) {
 		return
 	}
 	// Field access gets the document, as it does in Payload (only loaded when there is a rule)
@@ -154,15 +178,7 @@ const checkFieldReadAccess = async (
 		req,
 		where: { id: { equals: id } },
 	})
-	if (
-		!(await readAccess({
-			id,
-			data: doc ?? undefined,
-			doc: doc ?? undefined,
-			req,
-			siblingData: doc ?? undefined,
-		}))
-	) {
+	if (!(await fieldReadAllowed(rule, id, doc, req))) {
 		throw new Forbidden(req.t)
 	}
 }
@@ -217,10 +233,26 @@ const checkAccess = async (
 }
 
 /** @description A finite number, and an integer unless the collection has a custom number id. */
-const possibleNumericID = (payload: Payload, slug: string, id: number | string): boolean => {
+export const possibleNumericID = (payload: Payload, slug: string, id: number | string): boolean => {
 	const { customIDType } = payload.collections[slug as CollectionSlug] as { customIDType?: string }
 	return customIDType === 'number' ? Number.isFinite(id) : Number.isSafeInteger(id)
 }
+
+/** @description The KV field an operation targets; a 404 KVError when there is none. */
+export const kvFieldOf = (
+	service: KVService,
+	args: Pick<KVOpArgs, 'collection' | 'field'>,
+): KVFieldDef => {
+	const def = service.fieldDef(args.collection, args.field)
+	if (!def || !['counter', 'list', 'set', 'value'].includes(def.kind)) {
+		throw new KVError(`"${args.field}" is not a KV field of "${args.collection}"`, 404)
+	}
+	return def
+}
+
+/** @description Same default as the installed Payload's Local API (v3: true, v4: false). */
+export const overridesAccess = (args: Pick<KVOpArgs, 'overrideAccess'>): boolean =>
+	args.overrideAccess ?? payloadMajorVersion() === 3
 
 /**
  * @description Resolves an operation's field, request and document id, running the access checks
@@ -233,13 +265,9 @@ export const resolveTarget = async (
 	value?: unknown,
 ): Promise<Resolved> => {
 	const { service } = ctx
-	const def = service.fieldDef(args.collection, args.field)
-	if (!def || !['counter', 'list', 'set', 'value'].includes(def.kind)) {
-		throw new KVError(`"${args.field}" is not a KV field of "${args.collection}"`, 404)
-	}
+	const def = kvFieldOf(service, args)
 	const req = await requestFor(ctx.payload, args)
-	// Same default as the installed Payload's Local API (v3: true, v4: false)
-	const overrideAccess = args.overrideAccess ?? payloadMajorVersion() === 3
+	const overrideAccess = overridesAccess(args)
 	const id = service.castID(args.collection, String(args.id))
 	if (service.numericIDs(args.collection) && !possibleNumericID(ctx.payload, args.collection, id)) {
 		// The database would reject it (e.g. Postgres): no such document

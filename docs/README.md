@@ -12,6 +12,7 @@ New here? Start with the [quick start](../README.md#quick-start).
 | [Drivers](drivers.md)                         | Upstash, Vercel KV, Cloudflare Workers KV, memory, and writing your own                                            |
 | [Configuration](configuration.md)             | Every plugin option, and Payload 3 vs 4                                                                            |
 | [Performance](performance.md)                 | Measured costs, and how to keep reads cheap                                                                        |
+| [Recipes](recipes.md)                         | Claim a key once with a TTL (dedupe, idempotency), and cached documents with live KV values                        |
 
 ## Examples
 
