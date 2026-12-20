@@ -31,10 +31,21 @@ kvSet({ name: 'likes', expose: 'count', index: true, sync: { mode: 'count' } })
 ```
 
 - The snapshot column is a `number`, and a sync run writes the current count.
-- After a Redis loss, the count is restored from the snapshot (and its index entry, so `where` and `sort` work). New members count on top of it.
-- **Membership is not restored.** `has`, `kvSetHas` and `members` don't know members added before the loss, so such a member can be added again (and counted twice), and removing one changes nothing.
 - `mode: 'count'` needs `expose: 'count'` (the default) and only works on `kvSet`; anything else fails when the config is built.
-- Switching an existing field between modes changes the snapshot column from JSON to number: on Postgres and SQLite, that needs a migration. An array snapshot left over from `'members'` mode is read as its length.
+
+**After a Redis loss** the count is restored from the snapshot, whichever comes first:
+
+- **The first read** of the document restores it (and its index entry, so `where` and `sort` work).
+- **The first write** (`add`, `remove`, `toggle`, also in `kv.pipeline`) restores it before counting itself. That write costs one extra database read (the snapshot) and one extra KV call, once per document. A document's very first write does the same, with a count of 0.
+
+New members then count on top, and the next sync keeps the restored count. A sync never writes a count it hasn't restored.
+
+**What it gives up:**
+
+- **Membership is not restored.** `has`, `kvSetHas` and `members` don't know members added before the loss, so such a member can be added again (and counted twice), and removing one changes nothing.
+- **Partial losses give an approximate count.** If Redis loses only some of a document's keys, the count is rebuilt as the snapshot minus the members that survived, so changes since the last sync may be off.
+
+**Switching modes.** Run a sync before switching an existing field. The snapshot column changes between JSON and number, which on Postgres and SQLite needs a migration that won't carry the old values over; on MongoDB, an array left over from `'members'` mode is read as its length. Switching from `'count'` back to `'members'` drops any restored counts (only real members are counted again) and leaves the base keys behind in KV.
 
 ## Running it
 

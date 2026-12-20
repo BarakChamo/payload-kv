@@ -66,7 +66,9 @@ export class KVApi {
 
 	/** @description Sends one prepared write and reads its result. */
 	private async run<T>(prepared: PreparedWrite<T>): Promise<T> {
-		return prepared.result(await this.write(prepared.commands))
+		const replies = await this.write(prepared.commands)
+		await prepared.after?.(replies)
+		return prepared.result(replies)
 	}
 
 	/** @description The kind of a KV field (`counter`, `list`, `set`, `value`, ...), or undefined. */
@@ -123,7 +125,10 @@ export class KVApi {
 		let offset = 0
 		const results: unknown[] = []
 		for (const p of prepared) {
-			results.push(p.result(replies.slice(offset, offset + p.commands.length)))
+			const own = replies.slice(offset, offset + p.commands.length)
+			// In order: two first writes to one lost set must not race to initialise it
+			await p.after?.(own)
+			results.push(p.result(own))
 			offset += p.commands.length
 		}
 		return results as never

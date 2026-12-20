@@ -8,7 +8,7 @@ Counters, lists and sets change through atomic operations rather than document s
 
 Each write is a single atomic command, so the value, its index and its sync dirty mark can never disagree.
 
-`incr`, set membership changes and list item removal run as server-side scripts ([[src/drivers/scripts.ts#LUA_SCRIPTS]]). The `incr` script increments, clamps to `min`/`max`, updates the index and marks the document dirty for [[sync]] in one step. Large and float counters keep full precision.
+`incr`, set membership changes and list item removal run as server-side scripts ([[src/drivers/scripts.ts#LUA_SCRIPTS]]); `set_base` initialises a count-synced set's base ([[sync#Count-only set snapshots]]). The `incr` script increments, clamps to `min`/`max`, updates the index and marks the document dirty for [[sync]] in one step. Large and float counters keep full precision.
 
 [[src/api/guards.ts#assertAtomic]] refuses counter, list and set writes on drivers without atomic support unless `allowNonAtomic` is set. See [[drivers#Cloudflare Workers KV]].
 

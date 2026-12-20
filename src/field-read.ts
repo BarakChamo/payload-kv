@@ -6,6 +6,8 @@ import { decodeValue, encodeValue, toNumber } from './drivers/types.js'
 import { isCountSnapshot, isSynced, snapshotName } from './fields.js'
 import type { Keys } from './keys.js'
 import { requestSnapshot } from './request-context.js'
+import type { SetDef } from './set-count.js'
+import { countOf, readCountSnapshot, readSetCount, setBaseCommand } from './set-count.js'
 import type { KVFieldDef } from './types.js'
 
 /** @description What reading and restoring KV fields needs from the service. */
@@ -35,38 +37,6 @@ export const scoreOfValue = (def: KVFieldDef, value: unknown): null | number => 
 }
 
 /**
- * @description The member count of a set field: from its index when indexed, else SCARD (plus the
- * restored base count of a count-synced set).
- */
-const readSetCount = async (
-	{ batcher, keys }: FieldReadContext,
-	slug: string,
-	id: number | string,
-	def: Extract<KVFieldDef, { kind: 'set' }>,
-	key: string,
-): Promise<null | number> => {
-	// The index holds the member count (kept by the same atomic script as the set), so one
-	// ZMSCORE answers the whole page; a missing entry means no members
-	let n: null | number
-	if (def.index) {
-		n = toNumber(await batcher.load(['zscore', keys.fieldIndex(slug, def.name), String(id)]))
-	} else {
-		const [size, base] = await Promise.all([
-			batcher.load(['scard', key]),
-			isCountSnapshot(def) ? batcher.load(['get', keys.setBase(slug, id, def.name)]) : null,
-		])
-		n = (toNumber(size) ?? 0) + (toNumber(base) ?? 0)
-	}
-	if (!n) {
-		return null
-	}
-	return n
-}
-
-/** @description A count snapshot as a number (an array is one written before count mode). */
-const countOf = (raw: unknown): null | number => toNumber(Array.isArray(raw) ? raw.length : raw)
-
-/**
  * @description The stored value of a field (batched), `null` when missing, or `undefined` for a
  * kind that has no KV value of its own.
  */
@@ -91,11 +61,9 @@ const readStored = async (
 		return raw?.length ? raw.map((item) => decodeValue(item)) : null
 	}
 	if (def.kind === 'set') {
-		if (def.expose === 'members') {
-			const raw = (await batcher.load(['smembers', key])) as null | string[]
-			return raw?.length ? [...raw].toSorted() : null
-		}
-		return readSetCount(ctx, slug, id, def, key)
+		// Set counts go through readSetCount
+		const raw = (await batcher.load(['smembers', key])) as null | string[]
+		return raw?.length ? [...raw].toSorted() : null
 	}
 	return undefined
 }
@@ -121,21 +89,15 @@ const reseedSet = async (
 	{ driver, keys }: FieldReadContext,
 	slug: string,
 	id: number | string,
-	def: Extract<KVFieldDef, { kind: 'set' }>,
+	def: SetDef,
 	snap: unknown,
 ): Promise<void> => {
 	const key = keys.field(slug, id, def.name)
 	if (isCountSnapshot(def)) {
+		// One atomic step; members are not restored. Not a change, so not marked dirty
 		const n = countOf(snap)
-		const [exists] = await driver.exec([['exists', key]])
-		if (!n || n < 0 || exists) {
-			return
-		}
-		const [ok] = await driver.exec([
-			['set', keys.setBase(slug, id, def.name), String(n), { nx: true }],
-		])
-		if (ok === 'OK' && def.index) {
-			await driver.exec([['zadd', keys.fieldIndex(slug, def.name), n, String(id)]])
+		if (n !== null) {
+			await driver.exec([setBaseCommand(keys, slug, id, def, n, false)])
 		}
 		return
 	}
@@ -195,6 +157,40 @@ export const reseedField = async (
 }
 
 /**
+ * @description Re-seeds a lost value from the request's snapshot, unless the field has a pending
+ * change. Returns whether it did.
+ */
+const restoreFromSnapshot = async (
+	ctx: FieldReadContext,
+	slug: string,
+	id: number | string,
+	def: KVFieldDef,
+	req: Partial<PayloadRequest> | undefined,
+): Promise<boolean> => {
+	const sync = 'sync' in def && typeof def.sync === 'object' ? def.sync : undefined
+	if (!isSynced(def) || sync?.hydrateOnMiss === false) {
+		return false
+	}
+	const snap = requestSnapshot(req, `${slug}:${id}:${snapshotName(def)}`)
+	if (snap === null || snap === undefined) {
+		return false
+	}
+	// A pending (not yet synced) change means KV is authoritative and the value is empty on
+	// purpose (cleared, last member removed): only a lost key is restored from the snapshot.
+	// Pending includes a sync round that popped the id but has not written the snapshot yet.
+	const pending = await Promise.all([
+		ctx.batcher.load(['sismember', ctx.keys.dirty(slug, def.name), String(id)]),
+		ctx.batcher.load(['sismember', ctx.keys.syncing(slug, def.name), String(id)]),
+		ctx.batcher.load(['get', ctx.keys.popping(slug)]),
+	])
+	if (pending.some(Number)) {
+		return false
+	}
+	await reseedField(ctx, slug, id, def, snap)
+	return true
+}
+
+/**
  * @description Reads a field from KV, restoring a lost key from the request's snapshot and
  * filling in the field's empty value.
  */
@@ -209,29 +205,15 @@ export const readFieldFromKV = async (
 	if (def.kind !== 'counter' && def.kind !== 'list' && def.kind !== 'set' && def.kind !== 'value') {
 		return undefined
 	}
-	const value = await readStored(ctx, slug, id, def, key)
-
-	if (value === null && isSynced(def)) {
-		const sync = 'sync' in def && typeof def.sync === 'object' ? def.sync : {}
-		if (sync.hydrateOnMiss !== false) {
-			const snap = requestSnapshot(req, `${slug}:${id}:${snapshotName(def)}`)
-			if (snap !== null && snap !== undefined) {
-				// A pending (not yet synced) change means KV is authoritative and the value is empty on
-				// purpose (cleared, last member removed): only a lost key is restored from the snapshot.
-				// Pending includes a sync round that popped the id but has not written the snapshot yet.
-				const pending = await Promise.all([
-					ctx.batcher.load(['sismember', ctx.keys.dirty(slug, def.name), String(id)]),
-					ctx.batcher.load(['sismember', ctx.keys.syncing(slug, def.name), String(id)]),
-					ctx.batcher.load(['get', ctx.keys.popping(slug)]),
-				])
-				if (!pending.some(Number)) {
-					await reseedField(ctx, slug, id, def, snap)
-					return ctx.readField(slug, id, def)
-				}
-			}
-		}
+	const counted =
+		def.kind === 'set' && def.expose !== 'members'
+			? await readSetCount(ctx, slug, id, def, key)
+			: undefined
+	const value = counted ? counted.n : await readStored(ctx, slug, id, def, key)
+	// A count-synced set whose base was lost has a value, but not the whole count
+	if ((value === null || counted?.lost) && (await restoreFromSnapshot(ctx, slug, id, def, req))) {
+		return ctx.readField(slug, id, def)
 	}
-
 	return value === null ? emptyValue(def) : value
 }
 
@@ -261,7 +243,7 @@ export const readSnapshotRaw = async (
 ): Promise<unknown> => {
 	const key = ctx.keys.field(slug, id, def.name)
 	if (def.kind === 'set' && isCountSnapshot(def)) {
-		return readSetCount(ctx, slug, id, def, key)
+		return readCountSnapshot(ctx, slug, id, def)
 	}
 	const command = snapshotCommandFor(key, def)
 	return command ? ctx.batcher.load(command) : undefined

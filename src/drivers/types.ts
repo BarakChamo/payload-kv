@@ -51,7 +51,7 @@ export type KVCommand =
  * @description Server-side atomic operations. Redis drivers run them as Lua scripts (one round trip);
  * the command engine (memory / Cloudflare) runs equivalent JavaScript. See `scripts.ts`.
  */
-export type ScriptName = 'guarded_write' | 'incr' | 'list_remove' | 'set_member'
+export type ScriptName = 'guarded_write' | 'incr' | 'list_remove' | 'set_base' | 'set_member'
 
 /**
  * @description A condition checked atomically right before a `guarded` batch of writes runs.

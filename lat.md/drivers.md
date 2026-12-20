@@ -66,7 +66,7 @@ The plugin's development fallback stays file-free, so it never writes into a pro
 Every key lives under `{prefix}:v1:` from [[src/keys.ts#createKeys]], so the layout can be versioned and several environments can share one database with different prefixes.
 
 - `f:{slug}:{id}:{field}` — an attached field's value, counter, list or set.
-- `b:{slug}:{id}:{field}` — a count-synced set's base count, restored from its snapshot ([[sync#Count-only set snapshots]]).
+- `b:{slug}:{id}:{field}` — a count-synced set's base count; missing or `~{survivors}` until initialised from its snapshot ([[sync#Count-only set snapshots]]).
 - `i:{slug}:{field}` — a field's sorted-set index; `d:{slug}:{field}` — its sync dirty set; `s:{slug}:{field}` — ids a sync round has in flight; `p:{slug}` — the count of rounds popping ids.
 - `c:{slug}:…` — KV collection documents, indexes, join indexes, manifests and expiry.
 - `kv:{key}` — Payload's built-in KV.

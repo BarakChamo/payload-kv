@@ -41,6 +41,22 @@ const incr: Script = async (ctx, keys, args) => {
 	return String(v)
 }
 
+/** @description Lua's `tonumber` on a reply: blank strings are not numbers (unlike `Number('')`). */
+const luaNumber = (value: unknown): null | number =>
+	typeof value === 'string' && value.trim() === '' ? null : toNumber(value)
+
+/**
+ * @description A count-synced set's base: a missing one (marked with the surviving SCARD) or one
+ * holding that mark is not initialised.
+ */
+const readBase = async (ctx: EngineContext, base: string, set: string) => {
+	const stored = await ctx.run(['get', base])
+	if (stored === null || stored === undefined) {
+		await ctx.run(['set', base, `~${String(await ctx.run(['scard', set]))}`])
+	}
+	return { stored, uninit: luaNumber(stored) === null }
+}
+
 const setMember: Script = async (ctx, keys, args) => {
 	const [set = '', index = '', dirty = '', base = ''] = keys
 	const [docId = '', member = '', modeArg = 'add'] = args
@@ -48,18 +64,41 @@ const setMember: Script = async (ctx, keys, args) => {
 	if (mode === 'toggle') {
 		mode = (await ctx.run(['sismember', set, member])) ? 'remove' : 'add'
 	}
+	const { stored, uninit } = base ? await readBase(ctx, base, set) : { stored: null, uninit: false }
 	const changed = (await ctx.run([mode === 'add' ? 'sadd' : 'srem', set, member])) as number
-	if (changed === 1) {
+	if (changed === 1 && !uninit) {
 		if (index) {
 			const size = (await ctx.run(['scard', set])) as number
-			const restored = base ? (toNumber(await ctx.run(['get', base])) ?? 0) : 0
-			await ctx.run(['zadd', index, size + restored, docId])
+			await ctx.run(['zadd', index, size + (luaNumber(stored) ?? 0), docId])
 		}
 		if (dirty) {
 			await ctx.run(['sadd', dirty, docId])
 		}
 	}
-	return [changed, mode === 'add' ? 1 : 0]
+	const isMember = mode === 'add' ? 1 : 0
+	return uninit ? [changed, isMember, 1] : [changed, isMember]
+}
+
+const setBase: Script = async (ctx, keys, args) => {
+	const [set = '', index = '', base = '', dirty = ''] = keys
+	const [docId = '', snapshot = '0'] = args
+	const stored = await ctx.run(['get', base])
+	let n = luaNumber(stored)
+	if (n === null) {
+		const survivors =
+			luaNumber(typeof stored === 'string' ? stored.slice(1) : null) ??
+			((await ctx.run(['scard', set])) as number)
+		n = Math.max(0, Math.trunc(Number(snapshot) - survivors))
+		await ctx.run(['set', base, String(n)])
+	}
+	const count = ((await ctx.run(['scard', set])) as number) + n
+	if (index) {
+		await ctx.run(['zadd', index, count, docId])
+	}
+	if (dirty) {
+		await ctx.run(['sadd', dirty, docId])
+	}
+	return count
 }
 
 /** @description Whether a stored list item is the JSON object with `id` equal to `itemId`. */
@@ -93,6 +132,7 @@ const listRemove: Script = async (ctx, keys, args) => {
 const scripts: Record<string, Script> = {
 	incr,
 	list_remove: listRemove,
+	set_base: setBase,
 	set_member: setMember,
 }
 

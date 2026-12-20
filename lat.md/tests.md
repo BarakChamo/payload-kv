@@ -53,7 +53,7 @@ Every operator gives the same answer whether a KV condition is resolved as an id
 
 The `incr`, `set_member` and `list_remove` scripts, plus `SINTER`, `SUNION` and `SPOP`, keep values, index scores and dirty marks together on both JavaScript engines ([[atomic-api#One command per write]]).
 
-`set_member` adds a count-synced set's base count to the index score only when given its key, and reads a missing or non-numeric base as 0.
+Given a base key, `set_member` adds the base to the score, or with a missing or non-numeric base changes the member only and flags its reply; `set_base` subtracts the survivors and re-scores.
 
 ### Upstash scripts and read-your-writes
 
@@ -245,9 +245,15 @@ Sync fills snapshot columns without touching other data, hydrate-on-miss restore
 
 ### Count-synced sets
 
-A count-synced `kvSet` snapshots a number and restores the count, not members, after a KV loss; later adds count on top so the next sync keeps it ([[sync#Count-only set snapshots]]).
+A count-synced `kvSet` snapshots a number and restores the count, not members, on the first read after a KV loss ([[sync#Count-only set snapshots]]).
 
-Indexed and unindexed sets are covered; `where`, `sort` and reindex stay right after a reseed, and `clear` and document delete drop the base.
+Indexed and unindexed sets are covered; `where`, `sort` and reindex stay right after a reseed, `clear` leaves a base of 0 that a later add doesn't undo, and document delete drops the base.
+
+### Count-synced sets after a loss
+
+The first write after a KV loss restores the count before counting itself, through the method and `kv.pipeline`, and concurrent first writes all count ([[sync#Count-only set snapshots#Initialising the base]]).
+
+Also covered: removing a non-member, a base or index entry lost on its own, a dirty sibling field, and a crash before `set_base`; no case lowers the count or the snapshot.
 
 ### Skipping KV reads on auth
 
@@ -294,6 +300,10 @@ A pipeline of writes on several documents is one round trip with no database cal
 ### Sync cost
 
 A sync run makes one database update per document for all its dirty fields, and retries failed updates on the next run ([[sync#Sync run]]).
+
+### Count-synced set write cost
+
+An add to an initialised count-synced set is one script in one round trip; the first after a loss adds exactly one database read and one more script ([[sync#Count-only set snapshots#Initialising the base]]).
 
 ### Unchanged update cost
 

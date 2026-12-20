@@ -39,11 +39,30 @@ Two gaps remain. A sync process that dies mid-round leaves its ids in flight, so
 
 `sync: { mode: 'count' }` on a `kvSet` ([[src/fields.ts#isCountSnapshot]]) snapshots only the member count into a `number` column, for sets too big to copy.
 
-The count is a stored base plus `SCARD`. The base key ([[src/keys.ts#createKeys]] `setBase`, `b:{slug}:{id}:{field}`) is missing until a reseed, so it reads as 0 and existing data needs no migration. On a miss, [[src/field-read.ts#reseedSet]] sets the base from the snapshot with `SET NX` (only when the set key is absent too) and writes it to the index; members are not restored. The `set_member` script adds the base to the index score, the unindexed read adds a batched `GET` of the base, sync reads the count through [[src/field-read.ts#readSnapshotRaw]], and `clear`, document delete and reindex include the base.
+The count is a stored base plus `SCARD` ([[src/set-count.ts]]). The base key (`b:{slug}:{id}:{field}`, [[drivers#Key layout]]) holds a number once initialised. Missing, or holding the `~{survivors}` mark, it means "not initialised yet, or lost", never zero; Lua and the JavaScript engine both treat any non-number that way.
 
 Syncing `SCARD` alone would be wrong: after a loss, the first new member makes it 1 and the next sync would overwrite the restored count.
 
-Known limit: lost members stay lost, so `has` and `kvSetHas` read false for them, they can be added again and counted twice, and removing one changes nothing. Config validation ([[src/field-defs.ts#validateSnapshot]]) allows the mode only on a `kvSet` with `expose: 'count'`. An array snapshot from members mode decodes as its length ([[src/field-read.ts#decodeSnapshotValue]]).
+### Initialising the base
+
+The base is set by the atomic `set_base` script ([[src/set-count.ts#setBaseCommand]]): base = max(0, snapshot − survivors), then the index entry is re-scored, so it also repairs a missing or stale one.
+
+- **On a write.** `set_member` sees the base is not initialised: it changes the member but writes no score and no dirty mark, records the members that survived (`~{SCARD}`, first writer only), and flags its reply. The write's follow-up step reads the snapshot column (one database read; a missing document or column counts as 0) and runs `set_base` with the dirty mark ([[src/api/members.ts#initBase]]). Concurrent first writers share one survivor mark, so each new member counts once. A crash before `set_base` leaves the document clean, so sync keeps the snapshot and the next write retries. `kv.pipeline` runs these steps in order after its one round trip.
+- **On a read.** [[src/field-read.ts#reseedSet]] runs `set_base` without the dirty mark (a restore is not a change) when the read finds the count empty, or, for unindexed sets, the base not initialised ([[src/set-count.ts#readSetCount]] already `GET`s it). Indexed reads stay one `ZMSCORE`, so a base lost on its own is restored by the next write. The pending guards of [[sync#Hydrate on miss]] apply.
+
+A new document's first write takes the same path, with a snapshot of 0.
+
+### Writes, sync and maintenance
+
+`clear` deletes the members and sets the base to 0, so a later write does not restore the snapshot. Document delete removes the base key. Reindex scores `SCARD` + base and does not initialise bases.
+
+Sync reads `SCARD` + base ([[src/set-count.ts#readCountSnapshot]]), not the index, and writes a count column only when that field is dirty for the document and its base is initialised ([[src/sync.ts#writeSnapshots]]); otherwise the column keeps its value. A dirty sibling field therefore never overwrites a count snapshot.
+
+### Limits
+
+Lost members stay lost: `has` and `kvSetHas` read false for them, they can be added again and counted twice, and removing one changes nothing. With only part of the keys lost, the count is approximate.
+
+Config validation ([[src/field-defs.ts#validateSnapshot]]) allows the mode only on a `kvSet` with `expose: 'count'`. An array snapshot from members mode decodes as its length ([[src/set-count.ts#countOf]]), which only happens on MongoDB.
 
 ## TTL values cannot sync
 

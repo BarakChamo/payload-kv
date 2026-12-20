@@ -1,9 +1,44 @@
 import { Forbidden } from 'payload'
 
+import { isCountSnapshot, snapshotName } from '../fields.js'
+import { countOf, setBaseCommand } from '../set-count.js'
+import type { KVFieldDef } from '../types.js'
 import { assertAtomic, baseKeyOf, dirtyKeyOf, expectKind, indexKeyOf, memberOf } from './guards.js'
 import type { ResolveContext } from './resolve.js'
 import { resolveTarget } from './resolve.js'
-import type { KVOpArgs, PreparedWrite } from './types.js'
+import type { KVOpArgs, PreparedWrite, Resolved } from './types.js'
+
+/**
+ * @description After the first write to a count-synced set since its base was lost (the script's
+ * third reply element), initialises the base from the snapshot column (one database read; none or
+ * a missing document counts as 0) and re-scores. Until then nothing is marked dirty, so a crash in
+ * between leaves the snapshot alone and the next write retries.
+ */
+const initBase = async (
+	{ payload, service }: ResolveContext,
+	r: Resolved & { def: Extract<KVFieldDef, { kind: 'set' }> },
+	[reply]: unknown[],
+): Promise<void> => {
+	const [changed, , uninit] = (reply as number[] | undefined) ?? []
+	if (!uninit) {
+		return
+	}
+	const column = snapshotName(r.def)
+	const { docs } = await payload.db.find({
+		collection: r.slug as never,
+		limit: 1,
+		pagination: false,
+		select: { [column]: true },
+		where: { id: { equals: service.castID(r.slug, String(r.id)) } },
+	} as never)
+	const snapshot = countOf((docs[0] as Record<string, unknown> | undefined)?.[column]) ?? 0
+	const cmd = setBaseCommand(service.keys, r.slug, r.id, r.def, snapshot, Boolean(changed))
+	try {
+		await service.driver.exec([cmd])
+	} finally {
+		service.invalidateWritten([cmd])
+	}
+}
 
 /**
  * @description Set add / remove / toggle with the member count index and dirty mark, as one atomic
@@ -40,6 +75,7 @@ export const prepareMembership = async (
 				[String(r.id), memberOf(args, r.req), op],
 			],
 		],
+		after: isCountSnapshot(r.def) ? async (replies) => initBase(ctx, r, replies) : undefined,
 		result: ([result]) => {
 			const [changed, isMember] = (result as [number, number] | undefined) ?? [0, 0]
 			return { changed: Boolean(changed), isMember: Boolean(isMember) }

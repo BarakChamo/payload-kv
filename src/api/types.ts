@@ -42,8 +42,15 @@ export type KVPipelineResult<O> = O extends { op: 'incr' }
 				? T & { createdAt: string; id: string }
 				: unknown
 
-/** @description A validated write: its commands, and how its result reads from their replies. */
-export type PreparedWrite<T> = { commands: KVCommand[]; result: (replies: unknown[]) => T }
+/**
+ * @description A validated write: its commands, how its result reads from their replies, and an
+ * optional follow-up run once they are written.
+ */
+export type PreparedWrite<T> = {
+	after?: ((replies: unknown[]) => Promise<void>) | undefined
+	commands: KVCommand[]
+	result: (replies: unknown[]) => T
+}
 
 /** @description Arguments of `getMany` / `hasMany`: one field on several documents. */
 export type KVManyArgs = Omit<KVOpArgs, 'id'> & { ids: readonly (number | string)[] }

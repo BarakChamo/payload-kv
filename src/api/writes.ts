@@ -1,3 +1,4 @@
+import type { KVCommand } from '../drivers/types.js'
 import { encodeValue, toNumber } from '../drivers/types.js'
 import { ulid } from '../utils/ulid.js'
 import { KVError } from './errors.js'
@@ -46,10 +47,12 @@ export const prepareClear = async (
 	args: KVOpArgs,
 ): Promise<PreparedWrite<void>> => {
 	const r = await resolveTarget(ctx, args, 'clear')
+	const base = baseKeyOf(ctx.service, r)
 	return {
 		commands: [
-			// A count-synced set's restored base count goes too
-			['del', r.key, ...[baseKeyOf(ctx.service, r)].filter(Boolean)],
+			['del', r.key],
+			// A count-synced set's base becomes a real 0, so no later write restores the snapshot
+			...(base ? [['set', base, '0'] satisfies KVCommand] : []),
 			...ctx.service.sideEffects(r.slug, r.id, r.def, r.def.kind === 'set' ? 0 : null),
 		],
 		// oxlint-disable-next-line eslint/no-empty-function -- clear returns nothing, like its method
@@ -144,7 +147,7 @@ export const prepareRemove = async (
 		}
 	}
 	const p = await prepareMembership(ctx, args, 'remove')
-	return { commands: p.commands, result: (replies) => p.result(replies).changed }
+	return { ...p, result: (replies) => p.result(replies).changed }
 }
 
 /**
@@ -179,7 +182,7 @@ export const preparePipelineOp = async (
 			const { op: name } = args
 			const p = await prepareMembership(ctx, args, name)
 			return {
-				commands: p.commands,
+				...p,
 				result: (replies) => {
 					const { changed, isMember } = p.result(replies)
 					return name === 'add' ? changed : isMember
