@@ -66,6 +66,34 @@ describe.each(drivers)('command engine matches Redis: %s', (_name, make) => {
 		await expect(d.exec([['incrbyfloat', 'f', 1]])).rejects.toThrow(/NaN or Infinity/u)
 	})
 
+	test('set_member treats a missing or non-numeric base as not initialised, and takes 3 keys as before', async () => {
+		const d = make()
+		const add = async (keys: string[], member: string) =>
+			d.exec([['script', 'set_member', keys, ['doc', member, 'add']]])
+		await expect(add(['s', 'idx', '', 'missing'], 'u1')).resolves.toStrictEqual([[1, 1, 1]])
+		await d.exec([['set', 'junk', 'abc']])
+		await expect(add(['s', 'idx', '', 'junk'], 'u2')).resolves.toStrictEqual([[1, 1, 1]])
+		await expect(d.exec([['get', 'junk']])).resolves.toStrictEqual(['abc'])
+		await expect(add(['s', 'idx', ''], 'u3')).resolves.toStrictEqual([[1, 1]])
+		await expect(d.exec([['zscore', 'idx', 'doc']])).resolves.toStrictEqual([3])
+		await expect(
+			d.exec([['script', 'set_base', ['s', 'idx', 'junk', ''], ['doc', 5]]]),
+		).resolves.toStrictEqual([5])
+		// A bare mark has no survivor count (Lua's tonumber('') is nil): the live SCARD is used
+		await d.exec([['set', 'mark', '~']])
+		await expect(
+			d.exec([['script', 'set_base', ['s', 'idx', 'mark', ''], ['doc', 10]]]),
+		).resolves.toStrictEqual([10])
+		// A fractional snapshot is floored before it is stored or scored
+		await expect(
+			d.exec([
+				['script', 'set_base', ['s2', 'idx2', 'b2', ''], ['doc', '7.5']],
+				['get', 'b2'],
+				['zscore', 'idx2', 'doc'],
+			]),
+		).resolves.toStrictEqual([7, '7', 7])
+	})
+
 	test('sorted set members may be named like Object.prototype properties', async () => {
 		const d = make()
 		const names = ['toString', '__proto__', 'constructor']

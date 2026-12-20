@@ -11,9 +11,9 @@ import {
 import {
 	decodeSnapshotValue,
 	readFieldFromKV,
+	readSnapshotRaw,
 	reseedField,
 	scoreOfValue,
-	snapshotCommandFor,
 } from './field-read.js'
 import { isSynced } from './fields.js'
 import type { Keys } from './keys.js'
@@ -247,13 +247,9 @@ export class KVService {
 		return reseedField(this, slug, id, def, snap)
 	}
 
-	/** @description Full value used for write-behind snapshots (lists and sets are read completely). */
-	public snapshotCommand(
-		slug: string,
-		id: number | string,
-		def: KVFieldDef,
-	): KVCommand | undefined {
-		return snapshotCommandFor(this.keys, slug, id, def)
+	/** @description Reads the raw value of a write-behind snapshot (batched). */
+	public async readSnapshot(slug: string, id: number | string, def: KVFieldDef): Promise<unknown> {
+		return readSnapshotRaw(this, slug, id, def)
 	}
 
 	public readonly decodeSnapshot = decodeSnapshotValue

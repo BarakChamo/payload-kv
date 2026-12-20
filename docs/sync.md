@@ -9,7 +9,7 @@ kvPlugin({ sync: { schedule: '*/5 * * * *' } }) // every 5 minutes, via Payload 
 
 ## How it works
 
-`sync: true` (or `sync: { field, hydrateOnMiss }`) adds a hidden snapshot column named `{name}Snapshot` to the collection. Then:
+`sync: true` (or `sync: { field, hydrateOnMiss }`, plus `mode` for sets: see [Count-only sets](#count-only-sets)) adds a hidden snapshot column named `{name}Snapshot` to the collection. Then:
 
 1. Every KV write marks the document dirty.
 2. A sync run copies the current values into the snapshot columns, without touching `updatedAt`.
@@ -21,6 +21,32 @@ kvPlugin({ sync: { schedule: '*/5 * * * *' } }) // every 5 minutes, via Payload 
    - If a sync run fails part-way, every id it took goes back to the dirty set.
 
 A `kvValue` with a `ttl` can't be synced: the snapshot would bring expired values back.
+
+## Count-only sets
+
+By default a synced `kvSet` snapshots every member id as a JSON array. For a big set that only shows its count (likes on a viral post), that row gets huge. Snapshot just the count instead:
+
+```ts
+kvSet({ name: 'likes', expose: 'count', index: true, sync: { mode: 'count' } })
+```
+
+- The snapshot column is a `number`, and a sync run writes the current count.
+- `mode: 'count'` needs `expose: 'count'` (the default) and only works on `kvSet`; anything else fails when the config is built.
+
+**After a Redis loss** the count is restored from the snapshot, whichever comes first:
+
+- **The first read** of the document restores it (and its index entry, so `where` and `sort` work). For an indexed set, a read only notices a loss when the index entry is gone or 0; if only the base count was lost, the next write restores it.
+- **The first write** (`add`, `remove`, `toggle`, also in `kv.pipeline`) restores it before counting itself. That costs one extra database read (the snapshot) and one extra KV call, once per document per loss (per op in a pipeline). A document's very first write does the same, with a count of 0.
+- **If that restore fails** (say the database read throws), the write still succeeds and returns its result; the failure is logged and the next read or write tries again, paying the extra read again until it works.
+
+New members then count on top, and the next sync keeps the restored count. A sync never writes a count it hasn't restored.
+
+**What it gives up:**
+
+- **Membership is not restored.** `has`, `kvSetHas` and `members` don't know members added before the loss, so such a member can be added again (and counted twice), and removing one changes nothing.
+- **Partial losses give an approximate count.** If Redis loses only some of a document's keys, the count is rebuilt as the snapshot minus the members that survived, so changes since the last sync may be off.
+
+**Switching modes.** Run a sync before switching an existing field. The snapshot column changes between JSON and number, which on Postgres and SQLite needs a migration that won't carry the old values over; on MongoDB, an array left over from `'members'` mode is read as its length. Switching from `'count'` back to `'members'` drops any restored counts (only real members are counted again) and leaves the base keys behind in KV.
 
 ## Running it
 

@@ -33,6 +33,8 @@ export type KVSyncOptions = {
 	field?: string
 	/** @description When the KV key is missing, serve (and re-seed) the snapshot. Default `true`. */
 	hydrateOnMiss?: boolean
+	/** @description For kvSet: snapshot the `'members'` (default) or only the `'count'` (see docs). */
+	mode?: 'count' | 'members'
 }
 
 type KVFieldCommon = {
@@ -207,10 +209,7 @@ export type KVPluginOptions = {
 	builtinKV?: boolean
 	/** @description Root KV collections, by slug (or `custom: { kv }` on the collection). */
 	collections?: Record<string, KVCollectionOptions | true>
-	/**
-	 * @description Disable the plugin while keeping the schema stable (KV fields resolve to
-	 * defaults).
-	 */
+	/** @description Disable the plugin, keeping the schema stable (KV fields resolve to defaults). */
 	disabled?: boolean
 	/**
 	 * @description Where KV data lives. Defaults to Upstash / Vercel KV when `UPSTASH_REDIS_REST_URL` +

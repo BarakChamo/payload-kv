@@ -79,6 +79,87 @@ describe.each([
 		).resolves.toStrictEqual([1, ['u1']])
 	})
 
+	test('set_member / set_base: a count-synced set counts only once its base is initialised', async () => {
+		const d = make()
+		const run = async (member: string, base = 'base') =>
+			d.exec([['script', 'set_member', ['s', 'idx', 'dirty', base], ['doc', member, 'add']]])
+		const setBase = async (snapshot: number, dirty = 'dirty') =>
+			d.exec([['script', 'set_base', ['s', 'idx', 'base', dirty], ['doc', snapshot]]])
+		// No base: the member is added, but no score or dirty mark, and the reply says so
+		await expect(run('u1')).resolves.toStrictEqual([[1, 1, 1]])
+		await expect(run('u2')).resolves.toStrictEqual([[1, 1, 1]])
+		await expect(
+			d.exec([
+				['get', 'base'],
+				['zscore', 'idx', 'doc'],
+				['smembers', 'dirty'],
+			]),
+		).resolves.toStrictEqual(['~0', null, []])
+		// The base is the snapshot minus the members that survived the loss (none here)
+		await expect(setBase(50)).resolves.toStrictEqual([52])
+		await expect(
+			d.exec([
+				['get', 'base'],
+				['zscore', 'idx', 'doc'],
+				['smembers', 'dirty'],
+			]),
+		).resolves.toStrictEqual(['50', 52, ['doc']])
+		await expect(run('u3')).resolves.toStrictEqual([[1, 1]])
+		await expect(d.exec([['zscore', 'idx', 'doc']])).resolves.toStrictEqual([53])
+		// Once set, set_base keeps the base and only re-scores (repairs a lost index entry)
+		await d.exec([['zrem', 'idx', 'doc']])
+		await expect(setBase(10, '')).resolves.toStrictEqual([53])
+		await expect(d.exec([['zscore', 'idx', 'doc']])).resolves.toStrictEqual([53])
+		// '' (not count mode) ignores the base
+		await expect(run('u4', '')).resolves.toStrictEqual([[1, 1]])
+		await expect(d.exec([['zscore', 'idx', 'doc']])).resolves.toStrictEqual([4])
+	})
+
+	test('set_base subtracts the members that survived the loss of the base', async () => {
+		const d = make()
+		await d.exec([['sadd', 's', 'a', 'b', 'c']])
+		// Read path: no marker, so the live SCARD are the survivors
+		await expect(
+			d.exec([['script', 'set_base', ['s', '', 'base', ''], ['doc', 50]]]),
+		).resolves.toStrictEqual([50])
+		await expect(d.exec([['get', 'base']])).resolves.toStrictEqual(['47'])
+		// Write path: the first write marked 3 survivors; later adds count on top
+		await d.exec([
+			['del', 'base'],
+			['script', 'set_member', ['s', '', '', 'base'], ['doc', 'd', 'add']],
+			['script', 'set_member', ['s', '', '', 'base'], ['doc', 'e', 'add']],
+		])
+		await expect(
+			d.exec([['script', 'set_base', ['s', '', 'base', ''], ['doc', 50]]]),
+		).resolves.toStrictEqual([52])
+		// Never below 0
+		await d.exec([['del', 'base']])
+		await expect(
+			d.exec([['script', 'set_base', ['s', '', 'base', ''], ['doc', 1]]]),
+		).resolves.toStrictEqual([5])
+	})
+
+	test('set_base marks dirty only when it initialises a count that differs from the snapshot', async () => {
+		const d = make()
+		const setBase = async (snapshot: number) =>
+			d.exec([['script', 'set_base', ['s', '', 'base', 'dirty'], ['doc', snapshot]]])
+		const dirty = async () => d.exec([['smembers', 'dirty']])
+		// A clean restore (count == snapshot) is not a change
+		await expect(setBase(5)).resolves.toStrictEqual([5])
+		await expect(dirty()).resolves.toStrictEqual([[]])
+		// A numeric base: only re-scores, marks nothing
+		await d.exec([['sadd', 's', 'a']])
+		await expect(setBase(5)).resolves.toStrictEqual([6])
+		await expect(dirty()).resolves.toStrictEqual([[]])
+		// Members changed while the base was lost: the restored count differs, so it is synced
+		await d.exec([
+			['del', 'base'],
+			['script', 'set_member', ['s', '', '', 'base'], ['doc', 'b', 'add']],
+		])
+		await expect(setBase(5)).resolves.toStrictEqual([6])
+		await expect(dirty()).resolves.toStrictEqual([['doc']])
+	})
+
 	test('list_remove script removes an item by id server-side', async () => {
 		const d = make()
 		await d.exec([

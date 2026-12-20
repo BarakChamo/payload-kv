@@ -5,7 +5,12 @@ import type { ScriptName } from './types.js'
  * passed as '' so every script has a fixed key layout.
  *
  * Incr KEYS[value, index, dirty] ARGV[docId, by, float(1|0), min|'', max|''] → new value (string)
- * set_member KEYS[set, index, dirty] ARGV[docId, member, add|remove|toggle] → { changed, isMember }
+ * set_member KEYS[set, index, dirty, base] ARGV[docId, member, add|remove|toggle] → { changed,
+ * isMember } (index score = SCARD + the base count, when a base key is given). A base key that is
+ * missing or holds `~{SCARD}` is not initialised: the member still changes, but no index or dirty
+ * write, and the reply gets a third element (1). set_base KEYS[set, index, base, dirty] ARGV[docId,
+ * snapshot] → count: initialises the base from the snapshot count (marking dirty if the count then
+ * differs from it), and re-scores.
  * list_remove KEYS[list, dirty] ARGV[docId, itemId] → removed (0|1) guarded_write ARGV[guards JSON,
  * commands JSON] → failed guard indexes.
  */
@@ -85,19 +90,51 @@ local mode = ARGV[3]
 if mode == 'toggle' then
   if redis.call('SISMEMBER', KEYS[1], ARGV[2]) == 1 then mode = 'remove' else mode = 'add' end
 end
+local base = KEYS[4] or ''
+local uninit = false
+if base ~= '' then
+  local b = redis.call('GET', base)
+  if not tonumber(b) then
+    uninit = true
+    -- The members that survived the loss, so set_base does not count them twice
+    if not b then redis.call('SET', base, '~' .. redis.call('SCARD', KEYS[1])) end
+  end
+end
 local changed
 if mode == 'add' then
   changed = redis.call('SADD', KEYS[1], ARGV[2])
 else
   changed = redis.call('SREM', KEYS[1], ARGV[2])
 end
-if changed == 1 then
-  if KEYS[2] ~= '' then redis.call('ZADD', KEYS[2], redis.call('SCARD', KEYS[1]), ARGV[1]) end
+if changed == 1 and not uninit then
+  if KEYS[2] ~= '' then
+    local size = redis.call('SCARD', KEYS[1])
+    if base ~= '' then size = size + tonumber(redis.call('GET', base)) end
+    redis.call('ZADD', KEYS[2], size, ARGV[1])
+  end
   if KEYS[3] ~= '' then redis.call('SADD', KEYS[3], ARGV[1]) end
 end
 local isMember = 0
 if mode == 'add' then isMember = 1 end
+if uninit then return { changed, isMember, 1 } end
 return { changed, isMember }
+`,
+	set_base: `
+local b = redis.call('GET', KEYS[3])
+local base = tonumber(b)
+local snapshot = math.floor(tonumber(ARGV[2]))
+local initialised = false
+if not base then
+  local survivors = (b and tonumber(string.sub(b, 2))) or redis.call('SCARD', KEYS[1])
+  base = math.max(0, snapshot - survivors)
+  redis.call('SET', KEYS[3], string.format('%d', base))
+  initialised = true
+end
+local count = redis.call('SCARD', KEYS[1]) + base
+if KEYS[2] ~= '' then redis.call('ZADD', KEYS[2], count, ARGV[1]) end
+-- Members changed while the base was lost: the snapshot is behind
+if initialised and count ~= snapshot and KEYS[4] ~= '' then redis.call('SADD', KEYS[4], ARGV[1]) end
+return count
 `,
 }
 

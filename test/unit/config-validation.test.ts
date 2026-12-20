@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest'
 
 import { cloudflareKVDriver } from '../../src/drivers/cloudflare.js'
 import { memoryDriver } from '../../src/drivers/memory.js'
-import { kvCounter, kvJoin, kvPlugin, kvRef, kvSetHas, kvValue } from '../../src/index.js'
+import { kvCounter, kvJoin, kvPlugin, kvRef, kvSet, kvSetHas, kvValue } from '../../src/index.js'
 import { apply, collectionOf, db, fieldNames, Res } from './config-fakes.js'
 
 const taskSlugs = (config: Config): string[] | undefined =>
@@ -123,6 +123,28 @@ describe('plugin configuration', () => {
 				},
 			]),
 		).not.toThrow()
+	})
+
+	test("sync mode: 'count' only on a kvSet exposing its count, with a number snapshot column", () => {
+		const count = { mode: 'count' } as const
+		expect(() => apply([{ slug: 'p', fields: [kvCounter({ name: 'c', sync: count })] }])).toThrow(
+			/sync.mode .* kvSet/u,
+		)
+		expect(() =>
+			apply([{ slug: 'p', fields: [kvSet({ name: 's', sync: { mode: 'all' as never } })] }]),
+		).toThrow(/sync.mode/u)
+		expect(() =>
+			apply([{ slug: 'p', fields: [kvSet({ name: 's', expose: 'members', sync: count })] }]),
+		).toThrow(/expose: 'count'/u)
+		const config = apply([
+			{
+				slug: 'p',
+				fields: [kvSet({ name: 'a', sync: count }), kvSet({ name: 'b', sync: true })],
+			},
+		])
+		const columns = collectionOf(config, 'p').fields as { name?: string; type: string }[]
+		expect(columns.find((f) => f.name === 'aSnapshot')?.type).toBe('number')
+		expect(columns.find((f) => f.name === 'bSnapshot')?.type).toBe('json')
 	})
 
 	test('non-atomic drivers need allowNonAtomic for counters, lists, sets and indexes', () => {

@@ -1,7 +1,7 @@
 import type { Payload, PayloadRequest } from 'payload'
 
 import type { KVCommand } from './drivers/types.js'
-import { isSynced, snapshotName } from './fields.js'
+import { isCountSnapshot, isSynced, snapshotName } from './fields.js'
 import type { KVService } from './service.js'
 import type { KVFieldDef } from './types.js'
 import { CONTEXT_SYNC } from './types.js'
@@ -85,9 +85,11 @@ const writeSnapshots = async (
 	const values = await Promise.all(
 		ids.flatMap((id) =>
 			syncedDefs.map(async (def) =>
-				service.batcher.load(
-					defined(service.snapshotCommand(slug, id, def), 'snapshot command of a synced field'),
-				),
+				// A count snapshot is only written for its own change: a dirty sibling field must not
+				// overwrite it while the count is not restored. `undefined` keeps the column as is.
+				isCountSnapshot(def) && !dirtyBy.get(id)?.includes(def)
+					? undefined
+					: service.readSnapshot(slug, id, def),
 			),
 		),
 	)
@@ -103,7 +105,10 @@ const writeSnapshots = async (
 		const index = ids.indexOf(id)
 		const data: Record<string, unknown> = { updatedAt: updatedAt.get(id) }
 		for (const [d, def] of syncedDefs.entries()) {
-			data[snapshotName(def)] = service.decodeSnapshot(def, values[index * syncedDefs.length + d])
+			const value = values[index * syncedDefs.length + d]
+			if (value !== undefined || !isCountSnapshot(def)) {
+				data[snapshotName(def)] = service.decodeSnapshot(def, value)
+			}
 		}
 		const dirtyDefs = defined(dirtyBy.get(id), 'dirty fields of a popped id')
 		try {

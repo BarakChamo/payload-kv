@@ -53,6 +53,8 @@ Every operator gives the same answer whether a KV condition is resolved as an id
 
 The `incr`, `set_member` and `list_remove` scripts, plus `SINTER`, `SUNION` and `SPOP`, keep values, index scores and dirty marks together on both JavaScript engines ([[atomic-api#One command per write]]).
 
+Given a base key, `set_member` adds the base to the score, or with a missing or non-numeric base changes the member only and flags its reply; `set_base` subtracts the survivors, floors a fractional snapshot, re-scores, and marks dirty only when the count it initialised differs from the snapshot.
+
 ### Upstash scripts and read-your-writes
 
 Scripts go as `EVAL` first, then `EVALSHA`, falling back on `NOSCRIPT` in pipelines and MULTI; the latest `upstash-sync-token` is sent back unless disabled.
@@ -121,7 +123,7 @@ Every key is namespaced by the prefix and versioned under `v1` ([[drivers#Key la
 
 Invalid KV collection features, database relationships into KV collections, misplaced KV fields and non-atomic drivers without `allowNonAtomic` are all rejected at config time ([[overview#Plugin wiring]]).
 
-Job tasks are registered only when needed, `jobs: false` registers none, and it rejects `sync.schedule`.
+Job tasks are registered only when needed, `jobs: false` registers none, and it rejects `sync.schedule`. `sync.mode` is accepted only on a `kvSet` exposing its count, which gets a `number` snapshot column.
 
 ### Driver selection
 
@@ -158,6 +160,16 @@ A field's own `afterRead` hooks see the KV value, `required`, `validate` and `ha
 ### Hidden KV fields
 
 A `hidden` KV field sends no KV read when its documents are read, while `getKV(payload).get` still returns it ([[read-path#Skipped reads]]).
+
+### Multi-document reads
+
+`getMany` and `hasMany` key results by the ids as given and read defaults under `overrideAccess`; with access enforced they drop unreadable, trashed or missing ids, apply field read access and refuse collections without read access ([[atomic-api#Multi-document reads]]).
+
+Numeric ids given both as numbers and strings are both kept only when readable, and a KV field in a read access Where fails as it does in `get`.
+
+### Pipelined writes
+
+`pipeline` returns each op's result as its method would, writes nothing when any op is invalid or refused, ignores per-op access options, and returns `[]` for no ops ([[atomic-api#Prepared writes and pipelines]]).
 
 ### Atomic REST
 
@@ -231,6 +243,24 @@ When the KV collection's access cannot be answered by indexes, `kvJoin` filters 
 
 Sync fills snapshot columns without touching other data, hydrate-on-miss restores lost values but never cleared ones, and the job task and endpoint auth work ([[sync]]).
 
+### Count-synced sets
+
+A count-synced `kvSet` snapshots a number and restores the count, not members, on the first read after a KV loss ([[sync#Count-only set snapshots]]).
+
+Indexed and unindexed sets are covered; `where`, `sort` and reindex stay right after a reseed, `clear` leaves a base of 0 that a later add doesn't undo, and document delete drops the base.
+
+### Count-synced set recovery
+
+A failed base initialisation is logged and the write (single or in a pipeline) still returns its result; a later read or write restores the base and marks the change dirty ([[sync#Count-only set snapshots#Initialising the base]]).
+
+Also covered: a retried write with nothing to change, a dirty id synced while its base was lost, and a clean restore marking nothing dirty.
+
+### Count-synced sets after a loss
+
+The first write after a KV loss restores the count before counting itself, through the method and `kv.pipeline`, and concurrent first writes all count ([[sync#Count-only set snapshots#Initialising the base]]).
+
+Also covered: removing a non-member, a base or index entry lost on its own, a dirty sibling field, and a crash before `set_base`; no case lowers the count or the snapshot.
+
 ### Skipping KV reads on auth
 
 With `skipKVOnAuth: 'local'`, a Local API read of an auth collection with `overrideAccess` and no user reads no KV, a read with a user does, and `context.skipKV` forces either way ([[read-path#Skipped reads]]).
@@ -263,9 +293,25 @@ Access checks cost one database count per document per request, shared by GraphQ
 
 `incr`, `toggle` and list removal are one command each, clamping is atomic, existence checks are cached, and transaction-held writes go out as one batch at commit.
 
+### Batched atomic reads
+
+Concurrent `has` calls share one round trip (one `SMISMEMBER` per set), and `getMany` / `hasMany` over N ids cost one round trip plus no database call with `overrideAccess`, or one `find` with access enforced.
+
+A field read rule loads documents in that query without KV reads; concurrent `list` / `members` / `ttl` and the recipe's `getMany` ×2 + `hasMany` also share one round trip.
+
+### Pipeline cost
+
+A pipeline of writes on several documents is one round trip with no database call once existence is cached.
+
 ### Sync cost
 
 A sync run makes one database update per document for all its dirty fields, and retries failed updates on the next run ([[sync#Sync run]]).
+
+### Count-synced set write cost
+
+An add to an initialised count-synced set is one script in one round trip; the first after a loss adds exactly one database read (in the request) and one more script ([[sync#Count-only set snapshots#Initialising the base]]).
+
+Reading a page of zero-count documents (snapshot 0 or none, base set or not) is one round trip with no scripts or index writes.
 
 ### Unchanged update cost
 

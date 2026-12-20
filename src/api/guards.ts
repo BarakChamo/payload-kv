@@ -1,16 +1,16 @@
 import type { PayloadRequest } from 'payload'
 
-import { isSynced } from '../fields.js'
+import { isCountSnapshot, isSynced } from '../fields.js'
 import type { KVService } from '../service.js'
 import type { KVFieldDef } from '../types.js'
 import { KVError } from './errors.js'
 import type { Resolved } from './types.js'
 
 /** @description Throws unless the resolved field is one of `kinds`. */
-export function expectKind<K extends KVFieldDef['kind']>(
-	r: Resolved,
+export function expectKind<R extends { def: KVFieldDef }, K extends KVFieldDef['kind']>(
+	r: R,
 	...kinds: K[]
-): asserts r is Resolved & { def: Extract<KVFieldDef, { kind: K }> } {
+): asserts r is R & { def: Extract<KVFieldDef, { kind: K }> } {
 	if (!kinds.includes(r.def.kind as K)) {
 		throw new KVError(`operation not supported on ${r.def.kind} field "${r.def.name}"`)
 	}
@@ -48,3 +48,6 @@ export const indexKeyOf = (service: KVService, r: Resolved): string =>
 
 export const dirtyKeyOf = (service: KVService, r: Resolved): string =>
 	isSynced(r.def) ? service.keys.dirty(r.slug, r.def.name) : ''
+
+export const baseKeyOf = (service: KVService, r: Resolved): string =>
+	isCountSnapshot(r.def) ? service.keys.setBase(r.slug, r.id, r.def.name) : ''

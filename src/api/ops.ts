@@ -1,24 +1,46 @@
 import type { Payload, PayloadRequest } from 'payload'
 
 import type { KVCommand } from '../drivers/types.js'
-import { decodeValue, encodeValue, toNumber } from '../drivers/types.js'
+import { decodeValue } from '../drivers/types.js'
 import type { KVService } from '../service.js'
 import { getService } from '../service.js'
 import type { KVFieldDef } from '../types.js'
 import type { Duration } from '../utils/duration.js'
-import { ulid } from '../utils/ulid.js'
 import type { KVConditionalArgs, KVConditionalResult } from './conditional.js'
 import { conditionalWrite, touchValue } from './conditional.js'
-import { KVError } from './errors.js'
-import { assertAtomic, dirtyKeyOf, expectKind, indexKeyOf, memberOf } from './guards.js'
+import { expectKind, memberOf } from './guards.js'
 import { pruneStores, reindexField, reindexStore } from './maintenance.js'
-import { setMembership } from './members.js'
+import { getMany, hasMany } from './many.js'
+import { prepareMembership } from './members.js'
 import type { ResolveContext } from './resolve.js'
 import { resolveTarget } from './resolve.js'
-import type { KVListResult, KVOpArgs } from './types.js'
+import type {
+	KVListResult,
+	KVManyArgs,
+	KVOpArgs,
+	KVPipelineOp,
+	KVPipelineOptions,
+	KVPipelineResult,
+	PreparedWrite,
+} from './types.js'
+import {
+	prepareClear,
+	prepareIncr,
+	preparePipelineOp,
+	preparePush,
+	prepareRemove,
+	prepareSet,
+} from './writes.js'
 
 export type { KVConditionalArgs, KVConditionalResult } from './conditional.js'
-export type { KVListResult, KVOpArgs } from './types.js'
+export type {
+	KVListResult,
+	KVManyArgs,
+	KVOpArgs,
+	KVPipelineOp,
+	KVPipelineOptions,
+	KVPipelineResult,
+} from './types.js'
 
 /** @description The Local API for KV fields. Get it with `getKV(payload)`. */
 export class KVApi {
@@ -34,9 +56,19 @@ export class KVApi {
 
 	/** @description Runs write commands atomically and drops cached reads of the written keys. */
 	private async write(commands: KVCommand[]): Promise<unknown[]> {
-		const results = await this.service.driver.exec(commands, { atomic: true })
-		this.service.invalidateWritten(commands)
-		return results
+		try {
+			return await this.service.driver.exec(commands, { atomic: true })
+		} finally {
+			// A failing command does not undo the others in the batch
+			this.service.invalidateWritten(commands)
+		}
+	}
+
+	/** @description Sends one prepared write and reads its result. */
+	private async run<T>(prepared: PreparedWrite<T>): Promise<T> {
+		const replies = await this.write(prepared.commands)
+		await prepared.after?.(replies)
+		return prepared.result(replies)
 	}
 
 	/** @description The kind of a KV field (`counter`, `list`, `set`, `value`, ...), or undefined. */
@@ -50,69 +82,71 @@ export class KVApi {
 		return this.service.readField(r.slug, r.id, r.def, r.req)
 	}
 
+	/**
+	 * @description Values of one field on several documents in one round trip, keyed by the ids as
+	 * given. With access enforced, one database query; unreadable or missing documents are left out.
+	 * With `overrideAccess`, no database query: ids are not checked to exist.
+	 */
+	public async getMany(args: KVManyArgs): Promise<Map<number | string, unknown>> {
+		return getMany(this.ctx, args)
+	}
+
+	/** @description `has` for several documents in one round trip; documents left out as in `getMany`. */
+	public async hasMany(
+		args: KVManyArgs & { member?: number | string | undefined },
+	): Promise<Map<number | string, boolean>> {
+		return hasMany(this.ctx, args)
+	}
+
+	/**
+	 * @description Runs several writes (any documents and fields) in one atomic round trip. Every op
+	 * is resolved, access-checked and validated first: if one is rejected, nothing is written.
+	 * Returns each op's result, as its method would.
+	 */
+	public async pipeline<const T extends readonly KVPipelineOp[]>(
+		ops: T,
+		options: KVPipelineOptions = {},
+	): Promise<{ -readonly [K in keyof T]: KVPipelineResult<T[K]> }> {
+		const settled = await Promise.allSettled(
+			ops.map(async (op) => preparePipelineOp(this.ctx, op, options)),
+		)
+		const prepared: PreparedWrite<unknown>[] = []
+		for (const s of settled) {
+			if (s.status === 'rejected') {
+				// The first rejected op in order, so the error doesn't depend on timing
+				throw s.reason
+			}
+			prepared.push(s.value)
+		}
+		if (prepared.length === 0) {
+			return [] as never
+		}
+		const replies = await this.write(prepared.flatMap((p) => p.commands))
+		let offset = 0
+		const results: unknown[] = []
+		for (const p of prepared) {
+			const own = replies.slice(offset, offset + p.commands.length)
+			// In order: two first writes to one lost set must not race to initialise it
+			await p.after?.(own)
+			results.push(p.result(own))
+			offset += p.commands.length
+		}
+		return results as never
+	}
+
 	/** @description Atomically increments a counter. Returns the new value. */
 	public async incr(args: KVOpArgs & { by?: number | undefined }): Promise<number> {
-		const by = args.by ?? 1
-		if (typeof by !== 'number' || !Number.isFinite(by)) {
-			throw new KVError('"by" must be a finite number')
-		}
-		const r = await resolveTarget(this.ctx, args, 'incr', by)
-		expectKind(r, 'counter')
-		assertAtomic(this.service, r.def)
-		if (!r.def.float && !Number.isInteger(by)) {
-			throw new KVError(`"${r.def.name}" only accepts integer increments (set float: true)`)
-		}
-		// One atomic script: increment, clamp, index (absolute score, so it can't drift), dirty mark
-		const [result] = await this.write([
-			[
-				'script',
-				'incr',
-				[r.key, r.def.index ? indexKeyOf(this.service, r) : '', dirtyKeyOf(this.service, r)],
-				[String(r.id), by, r.def.float ? 1 : 0, r.def.min ?? '', r.def.max ?? ''],
-			],
-		])
-		return toNumber(result) ?? 0
+		return this.run(await prepareIncr(this.ctx, args))
 	}
 
 	/** @description Sets a counter or value field. */
 	public async set(args: KVOpArgs & { value: unknown }): Promise<unknown> {
-		const r = await resolveTarget(this.ctx, args, 'set', args.value)
-		expectKind(r, 'counter', 'value')
-		if (args.value === null || args.value === undefined) {
-			await this.clear(args)
-			return null
-		}
-		let stored: string
-		let value = args.value
-		if (r.def.kind === 'counter') {
-			const n = toNumber(value)
-			if (n === null) {
-				throw new KVError(`"${r.def.name}" must be a number`)
-			}
-			if (!r.def.float && !Number.isInteger(n)) {
-				// INCRBY fails on a key holding a non-integer, so one bad set would break every later incr
-				throw new KVError(`"${r.def.name}" only accepts integers (set float: true)`)
-			}
-			value = n
-			stored = String(n)
-		} else {
-			stored = encodeValue(value)
-		}
-		const ttl = r.def.kind === 'value' ? r.def.ttl : undefined
-		await this.write([
-			['set', r.key, stored, ttl ? { ex: ttl } : undefined],
-			...this.service.sideEffects(r.slug, r.id, r.def, this.service.scoreOf(r.def, value)),
-		])
-		return value
+		return this.run(await prepareSet(this.ctx, args))
 	}
 
 	/** @description Removes the stored value (the field reads as its default). */
 	public async clear(args: KVOpArgs): Promise<void> {
-		const r = await resolveTarget(this.ctx, args, 'clear')
-		await this.write([
-			['del', r.key],
-			...this.service.sideEffects(r.slug, r.id, r.def, r.def.kind === 'set' ? 0 : null),
-		])
+		return this.run(await prepareClear(this.ctx, args))
 	}
 
 	/**
@@ -122,22 +156,7 @@ export class KVApi {
 	public async push<T extends Record<string, unknown>>(
 		args: KVOpArgs & { item: T },
 	): Promise<T & { createdAt: string; id: string }> {
-		// Callers outside TypeScript (REST, GraphQL) can send anything
-		const candidate: unknown = args.item
-		if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) {
-			throw new KVError('"item" must be an object')
-		}
-		const r = await resolveTarget(this.ctx, args, 'push', args.item)
-		expectKind(r, 'list')
-		assertAtomic(this.service, r.def)
-		const item = { ...args.item, id: ulid(), createdAt: new Date().toISOString() }
-		const max = r.def.max ?? 1000
-		await this.write([
-			['lpush', r.key, encodeValue(item)],
-			['ltrim', r.key, 0, max - 1],
-			...this.service.markDirty(r.slug, r.id, r.def),
-		])
-		return item
+		return this.run(await preparePush(this.ctx, args))
 	}
 
 	/** @description Pages through a list (newest first). */
@@ -148,9 +167,9 @@ export class KVApi {
 		expectKind(r, 'list')
 		const offset = Math.max(0, args.offset ?? 0)
 		const limit = Math.min(1000, Math.max(1, args.limit ?? 10))
-		const [items, total] = (await this.service.driver.exec([
-			['lrange', r.key, offset, offset + limit - 1],
-			['llen', r.key],
+		const [items, total] = (await Promise.all([
+			this.service.batcher.load(['lrange', r.key, offset, offset + limit - 1]),
+			this.service.batcher.load(['llen', r.key]),
 		])) as [string[], number]
 		return {
 			hasMore: offset + items.length < total,
@@ -165,7 +184,7 @@ export class KVApi {
 	 * user's id.
 	 */
 	public async add(args: KVOpArgs & { member?: number | string | undefined }): Promise<boolean> {
-		const { changed } = await setMembership(this.ctx, args, 'add')
+		const { changed } = await this.run(await prepareMembership(this.ctx, args, 'add'))
 		return changed
 	}
 
@@ -174,26 +193,7 @@ export class KVApi {
 	 * removed.
 	 */
 	public async remove(args: KVOpArgs & { member?: number | string | undefined }): Promise<boolean> {
-		const def = this.service.fieldDef(args.collection, args.field)
-		if (def?.kind === 'list') {
-			const r = await resolveTarget(this.ctx, args, 'remove', args.member)
-			assertAtomic(this.service, r.def)
-			if (args.member === undefined) {
-				throw new KVError('"member" (the item id) is required to remove a list item')
-			}
-			// Found and removed server-side: the list never travels to the application
-			const [removed] = await this.write([
-				[
-					'script',
-					'list_remove',
-					[r.key, dirtyKeyOf(this.service, r)],
-					[String(r.id), String(args.member)],
-				],
-			])
-			return Number(removed) > 0
-		}
-		const { changed } = await setMembership(this.ctx, args, 'remove')
-		return changed
+		return this.run(await prepareRemove(this.ctx, args))
 	}
 
 	/**
@@ -201,7 +201,7 @@ export class KVApi {
 	 * membership after the toggle.
 	 */
 	public async toggle(args: KVOpArgs & { member?: number | string | undefined }): Promise<boolean> {
-		const { isMember } = await setMembership(this.ctx, args, 'toggle')
+		const { isMember } = await this.run(await prepareMembership(this.ctx, args, 'toggle'))
 		return isMember
 	}
 
@@ -209,24 +209,22 @@ export class KVApi {
 	public async has(args: KVOpArgs & { member?: number | string | undefined }): Promise<boolean> {
 		const r = await resolveTarget(this.ctx, args, 'read')
 		expectKind(r, 'set')
-		const [isMember] = (await this.service.driver.exec([
-			['sismember', r.key, memberOf(args, r.req)],
-		])) as [number]
-		return Boolean(isMember)
+		// Batched: concurrent calls share one round trip (SISMEMBERs merge into SMISMEMBER)
+		return Boolean(await this.service.batcher.load(['sismember', r.key, memberOf(args, r.req)]))
 	}
 
 	/** @description All members of a set. */
 	public async members(args: KVOpArgs): Promise<string[]> {
 		const r = await resolveTarget(this.ctx, args, 'read')
 		expectKind(r, 'set')
-		const [members] = (await this.service.driver.exec([['smembers', r.key]])) as [string[]]
-		return [...members].toSorted()
+		const members = (await this.service.batcher.load(['smembers', r.key])) as null | string[]
+		return [...(members ?? [])].toSorted()
 	}
 
 	/** @description Remaining time to live of a value field in seconds (`null` = no expiry / missing). */
 	public async ttl(args: KVOpArgs): Promise<null | number> {
 		const r = await resolveTarget(this.ctx, args, 'read')
-		const [ms] = (await this.service.driver.exec([['pttl', r.key]])) as [number]
+		const ms = Number(await this.service.batcher.load(['pttl', r.key]))
 		return ms >= 0 ? Math.ceil(ms / 1000) : null
 	}
 
