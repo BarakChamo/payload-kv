@@ -1,7 +1,7 @@
 import type { Payload } from 'payload'
 
 import type { KVCommand } from './drivers/types.js'
-import { isSynced } from './fields.js'
+import { isCountSnapshot, isSynced } from './fields.js'
 import type { Keys } from './keys.js'
 import type { KVFieldDef } from './types.js'
 
@@ -54,6 +54,9 @@ export const cleanupCommandsFor = (
 	for (const def of defs.values()) {
 		if (['counter', 'list', 'set', 'value'].includes(def.kind)) {
 			cmds.push(['del', keys.field(slug, id, def.name)])
+			if (isCountSnapshot(def)) {
+				cmds.push(['del', keys.setBase(slug, id, def.name)])
+			}
 			if ('index' in def && def.index) {
 				cmds.push(['zrem', keys.fieldIndex(slug, def.name), String(id)])
 			}

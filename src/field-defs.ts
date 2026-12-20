@@ -59,17 +59,33 @@ const validateJoin = (
 	}
 }
 
+const validateSnapshot = (def: KVFieldDef, where: string) => {
+	if (def.kind === 'value' && def.ttl && isSynced(def)) {
+		fail(
+			`"${where}": a value with a ttl cannot be synced (the snapshot would bring expired values back)`,
+		)
+	}
+	const mode = 'sync' in def && typeof def.sync === 'object' ? def.sync.mode : undefined
+	if (mode === undefined) {
+		return
+	}
+	if (def.kind !== 'set' || !['count', 'members'].includes(mode)) {
+		fail(`"${where}": sync.mode must be 'count' or 'members', on a kvSet field`)
+	}
+	if (def.kind === 'set' && mode === 'count' && def.expose === 'members') {
+		fail(
+			`"${where}": sync: { mode: 'count' } needs expose: 'count' (members are not restored from a count snapshot)`,
+		)
+	}
+}
+
 const validateDef = (def: KVFieldDef, ctx: DefContext) => {
 	const where = `${ctx.slug}.${def.name}`
 	if (def.kind === 'counter' || def.kind === 'list' || def.kind === 'set') {
 		ctx.requireAtomic(`${def.kind} field "${where}"`)
 	}
 	validateIndex(def, where, ctx)
-	if (def.kind === 'value' && def.ttl && isSynced(def)) {
-		fail(
-			`"${where}": a value with a ttl cannot be synced (the snapshot would bring expired values back)`,
-		)
-	}
+	validateSnapshot(def, where)
 	if (def.kind === 'ref' && !ctx.kvSlugs.has(def.relationTo)) {
 		fail(`kvRef "${where}" must point to a KV collection ("${def.relationTo}" is not one)`)
 	}

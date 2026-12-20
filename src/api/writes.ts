@@ -1,7 +1,7 @@
 import { encodeValue, toNumber } from '../drivers/types.js'
 import { ulid } from '../utils/ulid.js'
 import { KVError } from './errors.js'
-import { assertAtomic, dirtyKeyOf, expectKind, indexKeyOf } from './guards.js'
+import { assertAtomic, baseKeyOf, dirtyKeyOf, expectKind, indexKeyOf } from './guards.js'
 import { prepareMembership } from './members.js'
 import type { ResolveContext } from './resolve.js'
 import { resolveTarget } from './resolve.js'
@@ -48,7 +48,8 @@ export const prepareClear = async (
 	const r = await resolveTarget(ctx, args, 'clear')
 	return {
 		commands: [
-			['del', r.key],
+			// A count-synced set's restored base count goes too
+			['del', r.key, ...[baseKeyOf(ctx.service, r)].filter(Boolean)],
 			...ctx.service.sideEffects(r.slug, r.id, r.def, r.def.kind === 'set' ? 0 : null),
 		],
 		// oxlint-disable-next-line eslint/no-empty-function -- clear returns nothing, like its method

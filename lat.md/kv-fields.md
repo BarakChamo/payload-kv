@@ -11,7 +11,7 @@ Each factory maps to one Redis data structure and one set of allowed writes.
 - [[src/fields.ts#kvCounter]]: a number in a string key, changed by `incr`, `set`, `clear`. Integer unless `float: true`; `min`, `max` and `defaultValue` must be integers too, checked at config time.
 - [[src/fields.ts#kvValue]]: any field type, optionally with a TTL. The only KV field written through document saves.
 - [[src/fields.ts#kvList]]: a capped list, newest first, trimmed to `max`. Reads return the newest `readLimit` items; `list` pages further.
-- [[src/fields.ts#kvSet]]: a set that reads as its member count (or members).
+- [[src/fields.ts#kvSet]]: a set that reads as its member count (or members). With `sync: { mode: 'count' }` its count may include a base restored from the snapshot ([[sync#Count-only set snapshots]]).
 - [[src/fields.ts#kvSetHas]]: whether the current user is in another `kvSet` field. Read-only.
 
 ## Writes go through the atomic API
@@ -38,7 +38,7 @@ Atomic API writes are different: they apply immediately even inside a transactio
 
 ## Delete cleanup
 
-Deleting a document removes all its KV keys and index entries after the commit, using [[src/service.ts#KVService#cleanupCommands]].
+Deleting a document removes all its KV keys and index entries after the commit, using [[src/service.ts#KVService#cleanupCommands]], including a count-synced set's base count.
 
 ## Indexed fields
 

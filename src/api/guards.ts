@@ -1,6 +1,6 @@
 import type { PayloadRequest } from 'payload'
 
-import { isSynced } from '../fields.js'
+import { isCountSnapshot, isSynced } from '../fields.js'
 import type { KVService } from '../service.js'
 import type { KVFieldDef } from '../types.js'
 import { KVError } from './errors.js'
@@ -48,3 +48,6 @@ export const indexKeyOf = (service: KVService, r: Resolved): string =>
 
 export const dirtyKeyOf = (service: KVService, r: Resolved): string =>
 	isSynced(r.def) ? service.keys.dirty(r.slug, r.def.name) : ''
+
+export const baseKeyOf = (service: KVService, r: Resolved): string =>
+	isCountSnapshot(r.def) ? service.keys.setBase(r.slug, r.id, r.def.name) : ''

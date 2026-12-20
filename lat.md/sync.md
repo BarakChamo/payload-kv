@@ -35,6 +35,16 @@ The snapshot is used only when the document is not dirty, not in flight, and no 
 
 Two gaps remain. A sync process that dies mid-round leaves its ids in flight, so they don't hydrate until the in-flight set expires, and their dirty marks are lost. A reader that loaded its snapshot before a whole round finished can still restore a stale value.
 
+## Count-only set snapshots
+
+`sync: { mode: 'count' }` on a `kvSet` ([[src/fields.ts#isCountSnapshot]]) snapshots only the member count into a `number` column, for sets too big to copy.
+
+The count is a stored base plus `SCARD`. The base key ([[src/keys.ts#createKeys]] `setBase`, `b:{slug}:{id}:{field}`) is missing until a reseed, so it reads as 0 and existing data needs no migration. On a miss, [[src/field-read.ts#reseedSet]] sets the base from the snapshot with `SET NX` (only when the set key is absent too) and writes it to the index; members are not restored. The `set_member` script adds the base to the index score, the unindexed read adds a batched `GET` of the base, sync reads the count through [[src/field-read.ts#readSnapshotRaw]], and `clear`, document delete and reindex include the base.
+
+Syncing `SCARD` alone would be wrong: after a loss, the first new member makes it 1 and the next sync would overwrite the restored count.
+
+Known limit: lost members stay lost, so `has` and `kvSetHas` read false for them, they can be added again and counted twice, and removing one changes nothing. Config validation ([[src/field-defs.ts#validateSnapshot]]) allows the mode only on a `kvSet` with `expose: 'count'`. An array snapshot from members mode decodes as its length ([[src/field-read.ts#decodeSnapshotValue]]).
+
 ## TTL values cannot sync
 
 A `kvValue` with a `ttl` cannot be synced: hydrate-on-miss would bring expired values back. This is rejected at config time.

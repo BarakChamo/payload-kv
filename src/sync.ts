@@ -83,13 +83,7 @@ const writeSnapshots = async (
 	const ids = [...dirtyBy.keys()]
 	// Through the read batcher: GETs of all documents merge into one MGET
 	const values = await Promise.all(
-		ids.flatMap((id) =>
-			syncedDefs.map(async (def) =>
-				service.batcher.load(
-					defined(service.snapshotCommand(slug, id, def), 'snapshot command of a synced field'),
-				),
-			),
-		),
+		ids.flatMap((id) => syncedDefs.map(async (def) => service.readSnapshot(slug, id, def))),
 	)
 	const updatedAt = await readUpdatedAt(ctx, ids)
 

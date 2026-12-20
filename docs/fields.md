@@ -24,7 +24,7 @@ Every KV field is a Payload `virtual` field: no database column, a normal field 
 | `kvCounter({ name, index?, sync?, float?, min?, max?, defaultValue?, cacheTTL? })` | `number`                                                                                           | `incr`, `set`, `clear`                                         |
 | `kvValue({ name, type, ttl?, index?, options? })`                                  | the field type (`text`, `number`, `date`, `checkbox`, `select`, `json`, …)                         | document create/update (`data.banner = '…'`), or `set`/`clear` |
 | `kvList({ name, fields, max?, readLimit? })`                                       | the newest `readLimit` items (default 10), each with `id` and `createdAt`                          | `push`, `remove`; page through it with `list`                  |
-| `kvSet({ name, expose?: 'count' \| 'members', index? })`                           | the member count (or the members)                                                                  | `add`, `remove`, `toggle`, `has`, `members`                    |
+| `kvSet({ name, expose?: 'count' \| 'members', index?, sync? })`                    | the member count (or the members)                                                                  | `add`, `remove`, `toggle`, `has`, `members`                    |
 | `kvSetHas({ name, set })`                                                          | `true` when the current user is in the set                                                         | —                                                              |
 | `kvRef({ name, relationTo, hasMany? })`                                            | a relationship to a [KV collection](kv-collections.md) document (populates with `depth`)           | document create/update                                         |
 | `kvJoin({ name, collection, on, limit?, sort? })`                                  | KV collection documents whose `on` field points here (populates with `depth`, read access applied) | —                                                              |
@@ -63,4 +63,4 @@ Anywhere you set a TTL or a cache time, use seconds (`900`) or a string with a u
 
 ## Durability
 
-KV fields live in KV. If you want a copy in your database, for backups, reporting or recovery after a Redis flush, turn on [write-behind sync](sync.md) per field with `sync: true`.
+KV fields live in KV. If you want a copy in your database, for backups, reporting or recovery after a Redis flush, turn on [write-behind sync](sync.md) per field with `sync: true`. For a big set that only shows its count, `sync: { mode: 'count' }` stores just the count ([what that gives up](sync.md#count-only-sets)).

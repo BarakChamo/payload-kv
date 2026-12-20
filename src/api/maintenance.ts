@@ -2,6 +2,7 @@ import { WRITE_ATTEMPTS } from '../collections/commands.js'
 import type { KVCollectionStore } from '../collections/store.js'
 import type { KVCommand } from '../drivers/types.js'
 import { decodeValue, toNumber } from '../drivers/types.js'
+import { isCountSnapshot } from '../fields.js'
 import type { KVService } from '../service.js'
 import type { KVFieldDef } from '../types.js'
 import { KVError } from './errors.js'
@@ -35,6 +36,8 @@ export const reindexStore = async (
 
 type IndexedDef = Extract<KVFieldDef, { index?: boolean }>
 type Target = {
+	/** @description The base count key of a count-synced set, else undefined. */
+	baseOf: ((id: string) => string) | undefined
 	def: IndexedDef
 	indexKey: string
 	keyOf: (id: string) => string
@@ -42,17 +45,19 @@ type Target = {
 }
 
 /** @description Index scores of the field's values for `ids` (null: no value, so no index entry). */
-const scoresOf = async ({ def, keyOf, service }: Target, ids: string[]) => {
-	const values = await service.driver.exec(
-		ids.map((id): KVCommand => (def.kind === 'set' ? ['scard', keyOf(id)] : ['get', keyOf(id)])),
+const scoresOf = async ({ baseOf, def, keyOf, service }: Target, ids: string[]) => {
+	if (def.kind === 'set') {
+		// As the set scripts: the member count plus any base count, 0 included
+		const values = await service.driver.exec([
+			...ids.map((id): KVCommand => ['scard', keyOf(id)]),
+			...(baseOf ? ids.map((id): KVCommand => ['get', baseOf(id)]) : []),
+		])
+		return ids.map((_id, i) => (toNumber(values[i]) ?? 0) + (toNumber(values[ids.length + i]) ?? 0))
+	}
+	const values = await service.driver.exec(ids.map((id): KVCommand => ['get', keyOf(id)]))
+	return values.map((raw): null | number =>
+		service.scoreOf(def, def.kind === 'counter' ? raw : decodeValue(raw)),
 	)
-	return values.map((raw): null | number => {
-		if (def.kind === 'set') {
-			// As the set scripts: the member count, 0 included
-			return toNumber(raw)
-		}
-		return service.scoreOf(def, def.kind === 'counter' ? raw : decodeValue(raw))
-	})
 }
 
 /**
@@ -114,20 +119,30 @@ export const reindexField = async (
 	if (!def || !('index' in def) || !def.index) {
 		throw new KVError(`"${args.field}" is not an indexed KV field of "${args.collection}"`)
 	}
-	const prefix = service.keys.field(args.collection, '', '').replace(/:$/u, '')
+	const baseOf = isCountSnapshot(def)
+		? (id: string) => service.keys.setBase(args.collection, id, def.name)
+		: undefined
 	const indexKey = service.keys.fieldIndex(args.collection, def.name)
-	const keys = await service.driver.keys(prefix)
-	const ids = new Set(
-		keys
-			.filter((k) => k.endsWith(`:${def.name}`))
-			.map((k) => k.slice(prefix.length).split(':').slice(0, -1).join(':')),
-	)
+	// A count-synced set may hold only a base count, with no member key
+	const prefixes = [service.keys.field(args.collection, '', '')]
+	if (baseOf) {
+		prefixes.push(service.keys.setBase(args.collection, '', ''))
+	}
+	const ids = new Set<string>()
+	for (const prefix of prefixes.map((p) => p.replace(/:$/u, ''))) {
+		for (const k of await service.driver.keys(prefix)) {
+			if (k.endsWith(`:${def.name}`)) {
+				ids.add(k.slice(prefix.length).split(':').slice(0, -1).join(':'))
+			}
+		}
+	}
 	// Entries without a value are checked too, so they are removed
 	const [entries] = (await service.driver.exec([['zrange', indexKey, 0, -1]])) as [string[]]
 	for (const id of entries) {
 		ids.add(id)
 	}
 	const target: Target = {
+		baseOf,
 		def,
 		indexKey,
 		keyOf: (id) => service.keys.field(args.collection, id, def.name),

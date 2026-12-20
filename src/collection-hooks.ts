@@ -14,7 +14,7 @@ import { collectionEndpoints } from './api/endpoints.js'
 import { isID, readHook, rememberHook } from './field-hooks.js'
 import type { FieldNode } from './field-tree.js'
 import { ignoreNested, mapTopLevel } from './field-tree.js'
-import { getKVFieldDef, isSynced, refStorageName, snapshotName } from './fields.js'
+import { getKVFieldDef, isCountSnapshot, isSynced, refStorageName, snapshotName } from './fields.js'
 import { applyQueryState, AttachedQuery, SORT_STATE } from './query/attached.js'
 import type { CountState, SortState } from './query/attached.js'
 import type { KVService } from './service.js'
@@ -127,7 +127,7 @@ const wireFields = (
 			const snap = snapshotName(def)
 			extraFields.push({
 				name: snap,
-				type: def.kind === 'counter' ? 'number' : 'json',
+				type: def.kind === 'counter' || isCountSnapshot(def) ? 'number' : 'json',
 				admin: { disabled: true },
 				hidden: true,
 			} as Field)

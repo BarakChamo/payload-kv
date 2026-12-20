@@ -3,7 +3,7 @@ import type { PayloadRequest } from 'payload'
 import type { ReadBatcher } from './batcher.js'
 import type { KVCommand, KVDriver } from './drivers/types.js'
 import { decodeValue, encodeValue, toNumber } from './drivers/types.js'
-import { isSynced, snapshotName } from './fields.js'
+import { isCountSnapshot, isSynced, snapshotName } from './fields.js'
 import type { Keys } from './keys.js'
 import { requestSnapshot } from './request-context.js'
 import type { KVFieldDef } from './types.js'
@@ -34,7 +34,10 @@ export const scoreOfValue = (def: KVFieldDef, value: unknown): null | number => 
 	return toNumber(value)
 }
 
-/** @description The member count of a set field: from its index when indexed, else SCARD. */
+/**
+ * @description The member count of a set field: from its index when indexed, else SCARD (plus the
+ * restored base count of a count-synced set).
+ */
 const readSetCount = async (
 	{ batcher, keys }: FieldReadContext,
 	slug: string,
@@ -44,14 +47,24 @@ const readSetCount = async (
 ): Promise<null | number> => {
 	// The index holds the member count (kept by the same atomic script as the set), so one
 	// ZMSCORE answers the whole page; a missing entry means no members
-	const n = def.index
-		? toNumber(await batcher.load(['zscore', keys.fieldIndex(slug, def.name), String(id)]))
-		: toNumber(await batcher.load(['scard', key]))
+	let n: null | number
+	if (def.index) {
+		n = toNumber(await batcher.load(['zscore', keys.fieldIndex(slug, def.name), String(id)]))
+	} else {
+		const [size, base] = await Promise.all([
+			batcher.load(['scard', key]),
+			isCountSnapshot(def) ? batcher.load(['get', keys.setBase(slug, id, def.name)]) : null,
+		])
+		n = (toNumber(size) ?? 0) + (toNumber(base) ?? 0)
+	}
 	if (!n) {
 		return null
 	}
 	return n
 }
+
+/** @description A count snapshot as a number (an array is one written before count mode). */
+const countOf = (raw: unknown): null | number => toNumber(Array.isArray(raw) ? raw.length : raw)
 
 /**
  * @description The stored value of a field (batched), `null` when missing, or `undefined` for a
@@ -103,17 +116,55 @@ const emptyValue = (
 	return def.defaultValue ?? null
 }
 
+/** @description Restores a lost set: its members, or for a count snapshot only its count (base). */
+const reseedSet = async (
+	{ driver, keys }: FieldReadContext,
+	slug: string,
+	id: number | string,
+	def: Extract<KVFieldDef, { kind: 'set' }>,
+	snap: unknown,
+): Promise<void> => {
+	const key = keys.field(slug, id, def.name)
+	if (isCountSnapshot(def)) {
+		const n = countOf(snap)
+		const [exists] = await driver.exec([['exists', key]])
+		if (!n || n < 0 || exists) {
+			return
+		}
+		const [ok] = await driver.exec([
+			['set', keys.setBase(slug, id, def.name), String(n), { nx: true }],
+		])
+		if (ok === 'OK' && def.index) {
+			await driver.exec([['zadd', keys.fieldIndex(slug, def.name), n, String(id)]])
+		}
+		return
+	}
+	if (!Array.isArray(snap) || snap.length === 0) {
+		return
+	}
+	const [exists] = await driver.exec([['exists', key]])
+	if (!exists) {
+		const members = (snap as unknown[]).map(String)
+		const cmds: KVCommand[] = [['sadd', key, ...members]]
+		if (def.index) {
+			cmds.push(['zadd', keys.fieldIndex(slug, def.name), members.length, String(id)])
+		}
+		await driver.exec(cmds, { atomic: true })
+	}
+}
+
 /**
  * @description Restores a missing KV value from its database snapshot (never overwrites a newer
  * value).
  */
 export const reseedField = async (
-	{ driver, keys }: FieldReadContext,
+	ctx: FieldReadContext,
 	slug: string,
 	id: number | string,
 	def: KVFieldDef,
 	snap: unknown,
 ): Promise<void> => {
+	const { driver, keys } = ctx
 	const key = keys.field(slug, id, def.name)
 	if (def.kind === 'counter') {
 		const n = toNumber(snap)
@@ -139,18 +190,7 @@ export const reseedField = async (
 			await driver.exec([['rpush', key, ...snap.map((item) => encodeValue(item))]])
 		}
 	} else if (def.kind === 'set') {
-		if (!Array.isArray(snap) || snap.length === 0) {
-			return
-		}
-		const [exists] = await driver.exec([['exists', key]])
-		if (!exists) {
-			const members = (snap as unknown[]).map(String)
-			const cmds: KVCommand[] = [['sadd', key, ...members]]
-			if (def.index) {
-				cmds.push(['zadd', keys.fieldIndex(slug, def.name), members.length, String(id)])
-			}
-			await driver.exec(cmds, { atomic: true })
-		}
+		await reseedSet(ctx, slug, id, def, snap)
 	}
 }
 
@@ -195,14 +235,8 @@ export const readFieldFromKV = async (
 	return value === null ? emptyValue(def) : value
 }
 
-/** @description Full value used for write-behind snapshots (lists and sets are read completely). */
-export const snapshotCommandFor = (
-	keys: Keys,
-	slug: string,
-	id: number | string,
-	def: KVFieldDef,
-): KVCommand | undefined => {
-	const key = keys.field(slug, id, def.name)
+/** @description The command reading a snapshot's full value (lists and sets completely). */
+const snapshotCommandFor = (key: string, def: KVFieldDef): KVCommand | undefined => {
 	if (def.kind === 'counter' || def.kind === 'value') {
 		return ['get', key]
 	}
@@ -213,6 +247,24 @@ export const snapshotCommandFor = (
 		return ['smembers', key]
 	}
 	return undefined
+}
+
+/**
+ * @description Reads the raw value a write-behind snapshot is made of (batched; lists and sets are
+ * read completely, count-synced sets as their count).
+ */
+export const readSnapshotRaw = async (
+	ctx: FieldReadContext,
+	slug: string,
+	id: number | string,
+	def: KVFieldDef,
+): Promise<unknown> => {
+	const key = ctx.keys.field(slug, id, def.name)
+	if (def.kind === 'set' && isCountSnapshot(def)) {
+		return readSetCount(ctx, slug, id, def, key)
+	}
+	const command = snapshotCommandFor(key, def)
+	return command ? ctx.batcher.load(command) : undefined
 }
 
 export const decodeSnapshotValue = (def: KVFieldDef, raw: unknown): unknown => {
@@ -226,6 +278,9 @@ export const decodeSnapshotValue = (def: KVFieldDef, raw: unknown): unknown => {
 		return Array.isArray(raw) && raw.length > 0
 			? (raw as unknown[]).map((item) => decodeValue(item))
 			: null
+	}
+	if (isCountSnapshot(def)) {
+		return countOf(raw)
 	}
 	if (def.kind === 'set') {
 		return Array.isArray(raw) && raw.length > 0

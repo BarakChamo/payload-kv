@@ -3,6 +3,7 @@
  *
  * Attached fields (on SQL documents):
  * f:{slug}:{id}:{field}         value / counter / list / set
+ * b:{slug}:{id}:{field}         count-synced set: members lost from KV (count = base + SCARD)
  * i:{slug}:{field}              sorted-set index (member = doc id, score = value)
  * d:{slug}:{field}              dirty set for write-behind sync.
  * s:{slug}:{field}              ids a sync round popped and has not written yet
@@ -95,6 +96,7 @@ export const createKeys = (prefix: string) => {
 		popping: (slug: string) => `${p}:p:${slug}`,
 		prefix: p,
 		range: (slug: string, field: string) => `${p}:c:${slug}:z:${field}`,
+		setBase: (slug: string, id: number | string, field: string) => `${p}:b:${slug}:${id}:${field}`,
 		syncing: (slug: string, field: string) => `${p}:s:${slug}:${field}`,
 	}
 }

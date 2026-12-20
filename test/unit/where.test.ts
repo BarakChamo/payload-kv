@@ -147,6 +147,8 @@ describe('key schema', () => {
 		const k = createKeys('app')
 		expect(k.field('posts', 1, 'views')).toBe('app:v1:f:posts:1:views')
 		expect(k.fieldIndex('posts', 'views')).toBe('app:v1:i:posts:views')
+		// Its own namespace, so no field name can collide with it
+		expect(k.setBase('posts', 1, 'likes')).toBe('app:v1:b:posts:1:likes')
 		expect(k.doc('res', 'x')).toBe('app:v1:c:res:d:x')
 		expect(k.eq('res', 'post', { relationTo: 'posts', value: 1 })).toBe(
 			'app:v1:c:res:e:post:posts|1',

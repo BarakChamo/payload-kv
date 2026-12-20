@@ -1,6 +1,6 @@
 import { Forbidden } from 'payload'
 
-import { assertAtomic, dirtyKeyOf, expectKind, indexKeyOf, memberOf } from './guards.js'
+import { assertAtomic, baseKeyOf, dirtyKeyOf, expectKind, indexKeyOf, memberOf } from './guards.js'
 import type { ResolveContext } from './resolve.js'
 import { resolveTarget } from './resolve.js'
 import type { KVOpArgs, PreparedWrite } from './types.js'
@@ -31,7 +31,12 @@ export const prepareMembership = async (
 			[
 				'script',
 				'set_member',
-				[r.key, r.def.index ? indexKeyOf(service, r) : '', dirtyKeyOf(service, r)],
+				[
+					r.key,
+					r.def.index ? indexKeyOf(service, r) : '',
+					dirtyKeyOf(service, r),
+					baseKeyOf(service, r),
+				],
 				[String(r.id), memberOf(args, r.req), op],
 			],
 		],

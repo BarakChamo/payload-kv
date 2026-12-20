@@ -53,6 +53,8 @@ Every operator gives the same answer whether a KV condition is resolved as an id
 
 The `incr`, `set_member` and `list_remove` scripts, plus `SINTER`, `SUNION` and `SPOP`, keep values, index scores and dirty marks together on both JavaScript engines ([[atomic-api#One command per write]]).
 
+`set_member` adds a count-synced set's base count to the index score only when given its key, and reads a missing or non-numeric base as 0.
+
 ### Upstash scripts and read-your-writes
 
 Scripts go as `EVAL` first, then `EVALSHA`, falling back on `NOSCRIPT` in pipelines and MULTI; the latest `upstash-sync-token` is sent back unless disabled.
@@ -121,7 +123,7 @@ Every key is namespaced by the prefix and versioned under `v1` ([[drivers#Key la
 
 Invalid KV collection features, database relationships into KV collections, misplaced KV fields and non-atomic drivers without `allowNonAtomic` are all rejected at config time ([[overview#Plugin wiring]]).
 
-Job tasks are registered only when needed, `jobs: false` registers none, and it rejects `sync.schedule`.
+Job tasks are registered only when needed, `jobs: false` registers none, and it rejects `sync.schedule`. `sync.mode` is accepted only on a `kvSet` exposing its count, which gets a `number` snapshot column.
 
 ### Driver selection
 
@@ -238,6 +240,12 @@ When the KV collection's access cannot be answered by indexes, `kvJoin` filters 
 ### Write-behind sync
 
 Sync fills snapshot columns without touching other data, hydrate-on-miss restores lost values but never cleared ones, and the job task and endpoint auth work ([[sync]]).
+
+### Count-synced sets
+
+A count-synced `kvSet` snapshots a number and restores the count, not members, after a KV loss; later adds count on top so the next sync keeps it ([[sync#Count-only set snapshots]]).
+
+Indexed and unindexed sets are covered; `where`, `sort` and reindex stay right after a reseed, and `clear` and document delete drop the base.
 
 ### Skipping KV reads on auth
 

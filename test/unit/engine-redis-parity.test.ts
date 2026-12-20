@@ -66,6 +66,19 @@ describe.each(drivers)('command engine matches Redis: %s', (_name, make) => {
 		await expect(d.exec([['incrbyfloat', 'f', 1]])).rejects.toThrow(/NaN or Infinity/u)
 	})
 
+	test('set_member reads a missing or non-numeric base as 0, and takes 3 keys as before', async () => {
+		const d = make()
+		const add = async (keys: string[], member: string) =>
+			d.exec([['script', 'set_member', keys, ['doc', member, 'add']]])
+		await add(['s', 'idx', '', 'missing'], 'u1')
+		await expect(d.exec([['zscore', 'idx', 'doc']])).resolves.toStrictEqual([1])
+		await d.exec([['set', 'junk', 'abc']])
+		await add(['s', 'idx', '', 'junk'], 'u2')
+		await expect(d.exec([['zscore', 'idx', 'doc']])).resolves.toStrictEqual([2])
+		await add(['s', 'idx', ''], 'u3')
+		await expect(d.exec([['zscore', 'idx', 'doc']])).resolves.toStrictEqual([3])
+	})
+
 	test('sorted set members may be named like Object.prototype properties', async () => {
 		const d = make()
 		const names = ['toString', '__proto__', 'constructor']

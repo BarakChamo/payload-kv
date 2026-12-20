@@ -79,6 +79,25 @@ describe.each([
 		).resolves.toStrictEqual([1, ['u1']])
 	})
 
+	test('set_member script: a base key adds its count to the index score', async () => {
+		const d = make()
+		const run = async (member: string, mode: string, base = 'base') =>
+			d.exec([['script', 'set_member', ['s', 'idx', '', base], ['doc', member, mode]]])
+		// No base yet: same score as without one
+		await run('u1', 'add')
+		await expect(d.exec([['zscore', 'idx', 'doc']])).resolves.toStrictEqual([1])
+		await d.exec([['set', 'base', '50']])
+		await expect(run('u2', 'add')).resolves.toStrictEqual([[1, 1]])
+		await expect(d.exec([['zscore', 'idx', 'doc']])).resolves.toStrictEqual([52])
+		// A no-op leaves the score alone; a removal recounts
+		await run('u2', 'add')
+		await run('u1', 'remove')
+		await expect(d.exec([['zscore', 'idx', 'doc']])).resolves.toStrictEqual([51])
+		// '' (not count mode) ignores the base key
+		await run('u3', 'add', '')
+		await expect(d.exec([['zscore', 'idx', 'doc']])).resolves.toStrictEqual([2])
+	})
+
 	test('list_remove script removes an item by id server-side', async () => {
 		const d = make()
 		await d.exec([

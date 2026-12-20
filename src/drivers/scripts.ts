@@ -5,7 +5,8 @@ import type { ScriptName } from './types.js'
  * passed as '' so every script has a fixed key layout.
  *
  * Incr KEYS[value, index, dirty] ARGV[docId, by, float(1|0), min|'', max|''] → new value (string)
- * set_member KEYS[set, index, dirty] ARGV[docId, member, add|remove|toggle] → { changed, isMember }
+ * set_member KEYS[set, index, dirty, base] ARGV[docId, member, add|remove|toggle] → { changed,
+ * isMember } (index score = SCARD + the base count, when a base key is given)
  * list_remove KEYS[list, dirty] ARGV[docId, itemId] → removed (0|1) guarded_write ARGV[guards JSON,
  * commands JSON] → failed guard indexes.
  */
@@ -92,7 +93,11 @@ else
   changed = redis.call('SREM', KEYS[1], ARGV[2])
 end
 if changed == 1 then
-  if KEYS[2] ~= '' then redis.call('ZADD', KEYS[2], redis.call('SCARD', KEYS[1]), ARGV[1]) end
+  if KEYS[2] ~= '' then
+    local size = redis.call('SCARD', KEYS[1])
+    if KEYS[4] and KEYS[4] ~= '' then size = size + (tonumber(redis.call('GET', KEYS[4])) or 0) end
+    redis.call('ZADD', KEYS[2], size, ARGV[1])
+  end
   if KEYS[3] ~= '' then redis.call('SADD', KEYS[3], ARGV[1]) end
 end
 local isMember = 0

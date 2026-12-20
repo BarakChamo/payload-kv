@@ -194,3 +194,7 @@ export const snapshotName = (def: KVFieldDef): string => {
 }
 
 export const isSynced = (def: KVFieldDef): boolean => 'sync' in def && Boolean(def.sync)
+
+/** @description A kvSet whose snapshot is only its member count (`sync: { mode: 'count' }`). */
+export const isCountSnapshot = (def: KVFieldDef): boolean =>
+	def.kind === 'set' && typeof def.sync === 'object' && def.sync.mode === 'count'

@@ -1,5 +1,6 @@
 import type { CommandTable, EngineContext } from './engine-context.js'
 import type { KVGuard } from './types.js'
+import { toNumber } from './types.js'
 
 /**
  * @description Script and guarded-batch commands of the command engine: JavaScript equivalents of
@@ -41,7 +42,7 @@ const incr: Script = async (ctx, keys, args) => {
 }
 
 const setMember: Script = async (ctx, keys, args) => {
-	const [set = '', index = '', dirty = ''] = keys
+	const [set = '', index = '', dirty = '', base = ''] = keys
 	const [docId = '', member = '', modeArg = 'add'] = args
 	let mode = modeArg
 	if (mode === 'toggle') {
@@ -51,7 +52,8 @@ const setMember: Script = async (ctx, keys, args) => {
 	if (changed === 1) {
 		if (index) {
 			const size = (await ctx.run(['scard', set])) as number
-			await ctx.run(['zadd', index, size, docId])
+			const restored = base ? (toNumber(await ctx.run(['get', base])) ?? 0) : 0
+			await ctx.run(['zadd', index, size + restored, docId])
 		}
 		if (dirty) {
 			await ctx.run(['sadd', dirty, docId])
