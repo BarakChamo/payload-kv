@@ -57,7 +57,7 @@ Given a base key, `set_member` adds the base to the score, or with a missing or 
 
 ### Upstash scripts and read-your-writes
 
-Scripts go as `EVAL` first, then `EVALSHA`, falling back on `NOSCRIPT` in pipelines and MULTI; the latest `upstash-sync-token` is sent back unless disabled.
+In pipelines, scripts go as `EVAL` first, then `EVALSHA`, falling back on `NOSCRIPT`; atomic batches always send `EVAL`. The latest `upstash-sync-token` is sent back unless disabled.
 
 ### ULID ordering
 

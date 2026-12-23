@@ -8,14 +8,15 @@ Rate limiting for a Payload app on the same Redis that `payload-kv` already uses
 - **Escalation:** a client with 20 rejected requests in 10 minutes is blocked from everything for 15 minutes. Blocks are documents in a collection stored only in KV, so admins can see them, lift them, or block a client by hand. They expire on their own.
 - **Reporting:** a `rateLimited` counter on each user counts how often the account was throttled. It's sortable, so admins can see who hits the limits most.
 
-| File                                             | What it shows                                                                                                     |
-| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
-| [`src/limiter.ts`](src/limiter.ts)               | The sliding-window limiter on the payload-kv driver: one atomic round trip per check                              |
-| [`src/limits.ts`](src/limits.ts)                 | The rules, `enforce(req, rule)`, the `withRateLimit` endpoint wrapper, and how clients are identified             |
-| [`src/collections.ts`](src/collections.ts)       | Where limits apply (login and create hooks), the `rateLimited` KV counter, and the `rate-limit-blocks` collection |
-| [`src/config.ts`](src/config.ts)                 | The Payload config, sharing the plugin's driver with the limiter                                                  |
-| [`src/payload.config.ts`](src/payload.config.ts) | A production setup: Postgres plus Upstash Redis                                                                   |
-| [`rate-limiting.test.ts`](rate-limiting.test.ts) | The limiter's window maths, and every rule end to end with a fake clock                                           |
+| File                                                                                 | What it shows                                                                                                     |
+| ------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| [`src/limiter.ts`](src/limiter.ts)                                                   | The sliding-window limiter on the payload-kv driver: one atomic round trip per check                              |
+| [`src/limits.ts`](src/limits.ts)                                                     | The rules, `enforce(req, rule)`, the `withRateLimit` endpoint wrapper, and how clients are identified             |
+| [`src/collections.ts`](src/collections.ts)                                           | Where limits apply (login and create hooks), the `rateLimited` KV counter, and the `rate-limit-blocks` collection |
+| [`src/config.ts`](src/config.ts)                                                     | The Payload config, sharing the plugin's driver with the limiter                                                  |
+| [`src/payload.config.ts`](src/payload.config.ts)                                     | A production setup: Postgres plus Upstash Redis                                                                   |
+| [`limiter.test.ts`](limiter.test.ts)                                                 | The limiter's window maths                                                                                        |
+| [`rate-limiting.test.ts`](rate-limiting.test.ts), [`blocks.test.ts`](blocks.test.ts) | Every rule, and blocks, end to end with a fake clock                                                              |
 
 ## How it works
 

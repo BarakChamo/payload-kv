@@ -1,6 +1,6 @@
 # Atomic API, REST and GraphQL
 
-Counters, lists and sets change through atomic operations, not document saves. Each write is a single atomic command on the KV store, so concurrent likes, views and comments never overwrite each other, and nothing touches your database.
+Counters, lists and sets change through atomic operations, not document saves. Each write is a single atomic command on the KV store, so concurrent likes, views and comments never overwrite each other, and nothing is written to your database.
 
 ## Local API
 
@@ -17,23 +17,24 @@ await kv.set({ collection: 'posts', id, field: 'banner', value: 'Sale' })
 await kv.get({ collection: 'posts', id, field: 'views' })
 ```
 
-| Operation                           | Fields                 | What it does                                                                            |
-| ----------------------------------- | ---------------------- | --------------------------------------------------------------------------------------- |
-| `get`                               | all                    | Reads the value (lists: the newest `readLimit` items)                                   |
-| `incr({ by })`                      | `kvCounter`            | Adds `by` (default 1), clamped to `min`/`max`; returns the new value                    |
-| `set({ value })`, `clear`           | `kvCounter`, `kvValue` | Overwrites or removes the value                                                         |
-| `push({ item })`                    | `kvList`               | Adds an item at the front, trims to `max`; returns it with `id` and `createdAt`         |
-| `list({ offset, limit })`           | `kvList`               | Pages through the list: `{ items, total, offset, hasMore }`                             |
-| `remove({ member })`                | `kvList`, `kvSet`      | Removes a list item by id, or a set member                                              |
-| `add`, `toggle`, `has({ member? })` | `kvSet`                | Membership; `member` defaults to the current user                                       |
-| `members`                           | `kvSet`                | All members                                                                             |
-| `ttl`                               | `kvValue`              | Seconds until the value expires                                                         |
-| `setIf({ expected, value })`        | `kvValue`              | Sets the value only if the stored one equals `expected`; returns `{ updated, current }` |
-| `clearIf({ expected })`             | `kvValue`              | Removes the value only if the stored one equals `expected`                              |
-| `touch({ ttl? })`                   | `kvValue`              | Restarts the expiry (the field's `ttl`, or `ttl`) without rewriting; `false` when empty |
-| `getMany({ ids })`                  | all                    | `get` for several documents: a `Map` keyed by the ids you passed                        |
-| `hasMany({ ids, member? })`         | `kvSet`                | `has` for several documents: a `Map` of booleans                                        |
-| `pipeline(ops, options?)`           | see below              | Several writes, any documents, in one atomic round trip                                 |
+| Operation                           | Fields                                | What it does                                                                                                                  |
+| ----------------------------------- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `get`                               | all                                   | Reads the value (lists: the newest `readLimit` items)                                                                         |
+| `incr({ by })`                      | `kvCounter`                           | Adds `by` (default 1), clamped to `min`/`max`; returns the new value                                                          |
+| `set({ value })`                    | `kvCounter`, `kvValue`                | Overwrites the value (`null` clears it)                                                                                       |
+| `clear`                             | all but `kvSetHas`, `kvRef`, `kvJoin` | Removes the value, all items or all members                                                                                   |
+| `push({ item })`                    | `kvList`                              | Adds an item at the front, trims to `max`; returns it with `id` and `createdAt`                                               |
+| `list({ offset, limit })`           | `kvList`                              | Pages through the list: `{ items, total, offset, hasMore }`; `limit` defaults to 10, up to 1000                               |
+| `remove({ member })`                | `kvList`, `kvSet`                     | Removes a list item by id, or a set member                                                                                    |
+| `add`, `toggle`, `has({ member? })` | `kvSet`                               | Membership; `member` defaults to the current user                                                                             |
+| `members`                           | `kvSet`                               | All members                                                                                                                   |
+| `ttl`                               | `kvValue`                             | Seconds until the value expires, or `null` if it has no expiry or no value                                                    |
+| `setIf({ expected, value })`        | `kvValue`                             | Sets the value only if the stored one equals `expected`; returns `{ updated, current }`                                       |
+| `clearIf({ expected })`             | `kvValue`                             | Removes the value only if the stored one equals `expected`                                                                    |
+| `touch({ ttl? })`                   | `kvValue`                             | Restarts the expiry (the field's `ttl`, or `ttl`) without rewriting; `false` when empty, an error if there is no `ttl` to use |
+| `getMany({ ids })`                  | all                                   | `get` for several documents: a `Map` keyed by the ids you passed                                                              |
+| `hasMany({ ids, member? })`         | `kvSet`                               | `has` for several documents: a `Map` of booleans                                                                              |
+| `pipeline(ops, options?)`           | see below                             | Several writes, any documents, in one atomic round trip                                                                       |
 
 Collection slugs autocomplete from your generated Payload types.
 
@@ -141,7 +142,7 @@ When access is overridden, the plugin still checks that the document exists (one
 
 ## REST
 
-Mounted on every collection with KV fields (turn off with `endpoints: false`). Access is always enforced. A `limit` or `offset` that isn't a non-negative integer is a 400; an id the collection could never hold (such as text for a numeric id) is a 404.
+Mounted on every collection with KV fields (turn off with `endpoints: false`). Access is always enforced. A `limit` or `offset` that isn't an integer is a 400 (out-of-range ones are clamped); an id the collection could never hold (such as text for a numeric id) is a 404.
 
 ```text
 GET  /api/posts/:id/kv/views
