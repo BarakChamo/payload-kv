@@ -45,7 +45,7 @@ Failures carry their HTTP status in [[src/drivers/cloudflare-types.ts#Cloudflare
 
 ## Memory and the command engine
 
-[[src/drivers/memory.ts#memoryDriver]] runs every command in process memory, for tests and local development. Data does not survive a restart or cross processes.
+[[src/drivers/memory.ts#memoryDriver]] runs every command in process memory, for tests and local development. Data does not cross processes, and survives a restart only with `file` ([[drivers#Memory and the command engine#Persistence]]).
 
 Both the memory and Cloudflare drivers run commands through the JavaScript engine from [[src/drivers/engine.ts#createEngine]], which implements strings, lists, sets, sorted sets, scripts and `guarded` over a value store. On real Redis the same scripts run as Lua ([[src/drivers/scripts.ts#LUA_SCRIPTS]]). Unit tests check that both agree. Like a Redis pipeline, a batch with a failing command still applies the others, then throws the first error; `INCRBY` refuses non-integer values as Redis does.
 

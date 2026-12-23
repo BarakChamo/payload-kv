@@ -118,7 +118,7 @@ buildConfig({ kv: payloadKVAdapter(driver) })
 
 ## Writing a driver
 
-A driver is a small object, so adding another backend (ioredis, Valkey, DynamoDB…) is straightforward:
+To add another backend (ioredis, Valkey, DynamoDB…), implement `KVDriver`:
 
 ```ts
 import type { KVDriver } from 'payload-kv'

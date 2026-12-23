@@ -4,10 +4,10 @@
 
 Fixes go into the latest release. payload-kv is pre-1.0, so upgrade to the newest `0.x` to get them.
 
-| Version        | Supported |
-| -------------- | --------- |
-| latest `0.1.x` | ✅        |
-| older          | ❌        |
+| Version              | Supported |
+| -------------------- | --------- |
+| latest `0.x` release | ✅        |
+| older                | ❌        |
 
 ## Reporting a vulnerability
 
@@ -25,7 +25,7 @@ You'll get an acknowledgement within a few days. Once a fix is released, the adv
 
 payload-kv sits between your users and your data, so the most serious issues are ones where it doesn't enforce what Payload would:
 
-- reading or writing a KV value past collection or field access control, through the Local API, REST, GraphQL or the atomic API (`incr`, `push`, `toggle`, `set`, …);
+- reading or writing a KV value past collection or field access control, through the Local API, REST, GraphQL or the atomic API (`incr`, `push`, `toggle`, `set`, `setIf`, `getMany`, `pipeline`, …);
 - learning values you can't read by filtering or sorting on them (`where`, `sort`, `count`);
 - `kvJoin` or KV-collection queries returning documents that read access should hide;
 - the `/api/_kv/sync` and `/api/_kv/prune` endpoints running without the cron secret or an admin;

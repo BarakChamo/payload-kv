@@ -61,7 +61,7 @@
 
 - **Ties in KV sorts** now keep Payload's default order (the collection's `defaultSort`, else newest first) on every path. Before, the database-first path could order them differently.
 - **`INCRBY` on the memory and Cloudflare drivers** refuses a non-integer increment or stored value, as Redis does, instead of producing a float.
-- **REST**: a `limit` or `offset` that isn't a non-negative integer is a 400 (was a 500), and an id the collection could never hold is a 404.
+- **REST**: a `limit` or `offset` that isn't an integer is a 400 (was a 500), and an id the collection could never hold is a 404.
 
 ### Fixes
 

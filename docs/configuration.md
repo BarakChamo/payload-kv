@@ -1,6 +1,6 @@
 # Configuration
 
-Every option has a default; `kvPlugin()` with no arguments is a complete setup once your KV store's environment variables are set.
+Every option has a default. Once your KV store's environment variables are set, `kvPlugin()` works with no arguments.
 
 ```ts
 kvPlugin({

@@ -72,6 +72,6 @@ After adding an index or a `kvJoin` to existing data, rebuild with `getKV(payloa
 
 ## Not supported
 
-Versions/drafts, auth, uploads, localized fields, `join` fields, and querying through relationships (`post.title`). Payload 4 turns versions on by default; the plugin turns them off for KV collections.
+Versions/drafts, auth, uploads, document locking, localized fields, `join` fields, `kv*` fields (the documents already live in KV), and querying through relationships (`post.title`). Payload 4 turns versions on by default; the plugin turns them off for KV collections.
 
 Payload still opens an (empty) database transaction around KV-collection writes. Pass `disableTransaction: true` in hot Local API paths.
